@@ -16,44 +16,65 @@ public:
 	bool IsInitialized() const { return m_Initialized; }
 
 	void BeginFrame(float r, float g, float b);
-	void EndFrame();                       // 플러시 + 후처리 통과
+	void EndFrame();   // 플러시 + 후처리 통과
 	void Flush();
 
-	void SetColorFilter(float r, float g, float b) { m_FR = r; m_FG = g; m_FB = b; }
+	void SetColorFilter(float r, float g, float b)
+	{
+		m_FR = r;
+		m_FG = g;
+		m_FB = b;
+	}
+
 	void SetFade(float f) { m_Fade = f; }
+
 	void SetTime(float t) { m_Time = t; }
 
 	void Rect(float cx, float cy, float w, float h, float r, float g, float b, float a = 1.f);
 	void Diamond(float cx, float cy, float w, float h, float r, float g, float b, float a = 1.f);
 	// 네 꼭짓점 색을 따로 주는 다이아몬드 (아래·왼·위·오른 순) — 타일 경계의 계단감 제거
 	void Diamond4(float cx, float cy, float w, float h, const float* rgba4);
-	void Tri(float x0, float y0, float x1, float y1, float x2, float y2,
-		float r, float g, float b, float a = 1.f);
-	void Quad(float x0, float y0, float x1, float y1, float x2, float y2, float x3, float y3,
-		float r, float g, float b, float a = 1.f);
+	void Tri(float x0, float y0, float x1, float y1, float x2, float y2, float r, float g, float b,
+			 float a = 1.f);
+	void Quad(float x0, float y0, float x1, float y1, float x2, float y2, float x3, float y3, float r,
+			  float g, float b, float a = 1.f);
 	void QuadC(float x0, float y0, float x1, float y1, float x2, float y2, float x3, float y3,
-		const float* rgba4);
-	void IsoBox(float sx, float sy, float hw, float hh, float height,
-		float r, float g, float b, float a = 1.f);
+			   const float* rgba4);
+	void IsoBox(float sx, float sy, float hw, float hh, float height, float r, float g, float b,
+				float a = 1.f);
 	// 타원 (부채꼴 분할)
-	void Ellipse(float cx, float cy, float rw, float rh, int segs,
-		float r, float g, float b, float a);
+	void Ellipse(float cx, float cy, float rw, float rh, int segs, float r, float g, float b, float a);
 	// 부드러운 접지 그림자 — 여러 겹으로 감쇠
 	void SoftShadow(float cx, float cy, float rw, float rh, float alpha);
 
 	GLuint CreateAlphaTexture(int w, int h);
 	void UpdateAlphaTexture(GLuint tex, int x, int y, int w, int h, const unsigned char* px);
-	void SetGlyphAtlas(GLuint tex) { if (tex != m_Atlas) { if (!m_GV.empty()) Flush(); m_Atlas = tex; } }
-	void GlyphQuad(float x, float y, float w, float h,
-		float u0, float v0, float u1, float v1,
-		float r, float g, float b, float a);
+
+	void SetGlyphAtlas(GLuint tex)
+	{
+		if (tex != m_Atlas)
+		{
+			if (!m_GV.empty()) Flush();
+			m_Atlas = tex;
+		}
+	}
+
+	void GlyphQuad(float x, float y, float w, float h, float u0, float v0, float u1, float v1, float r,
+				   float g, float b, float a);
 
 	int Width() const { return m_W; }
+
 	int Height() const { return m_H; }
+
 	int LastVertexCount() const { return m_VertsLastFrame; }
 
 private:
-	enum Mode { M_NONE, M_SHAPE, M_GLYPH };
+	enum Mode
+	{
+		M_NONE,
+		M_SHAPE,
+		M_GLYPH
+	};
 
 	void Initialize();
 	bool CreateTargets();
@@ -61,10 +82,16 @@ private:
 	bool AddShader(GLuint program, const char* text, GLenum type);
 	GLuint CompileShaders(const char* vs, const char* fs);
 	void EnsureMode(Mode m);
+
 	inline void PushV(float x, float y, float r, float g, float b, float a)
 	{
 		float* p = m_SVBuf + m_SVN;
-		p[0] = x; p[1] = y; p[2] = r; p[3] = g; p[4] = b; p[5] = a;
+		p[0] = x;
+		p[1] = y;
+		p[2] = r;
+		p[3] = g;
+		p[4] = b;
+		p[5] = a;
 		m_SVN += 6;
 	}
 

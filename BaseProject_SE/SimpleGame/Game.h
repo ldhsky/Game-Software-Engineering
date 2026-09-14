@@ -7,11 +7,28 @@
 
 class Renderer;
 
-enum GameState { GS_PLAY = 0, GS_DIALOG, GS_END };
+enum GameState
+{
+	GS_PLAY = 0,
+	GS_DIALOG,
+	GS_END
+};
 
-struct Light { float sx, sy, r, g, b, str; };
-struct Mote { float x, y, vx, vy, a, s; };
-struct Puff { float x, y, t, life; int type; };   // 0 먼지 1 물결
+struct Light
+{
+	float sx, sy, r, g, b, str;
+};
+
+struct Mote
+{
+	float x, y, vx, vy, a, s;
+};
+
+struct Puff
+{
+	float x, y, t, life;
+	int type;
+};	 // 0 먼지 1 물결
 
 class Game
 {
@@ -89,12 +106,12 @@ private:
 	// 지면 톤 노이즈 캐시 — 꼭짓점은 인접 타일과 공유되므로 한 번만 계산한다
 	static const int TC = 136;
 	float m_ToneCache[TC * TC];
-	int   m_ToneStamp[TC * TC];
-	int   m_Frame = 0;
-	int   m_TCX0 = 0, m_TCY0 = 0;
+	int m_ToneStamp[TC * TC];
+	int m_Frame = 0;
+	int m_TCX0 = 0, m_TCY0 = 0;
 	float m_CullX = 0.f, m_CullY = 0.f;
 	float m_Fps = 0.f, m_FpsAcc = 0.f;
-	int   m_FpsFrames = 0;
+	int m_FpsFrames = 0;
 
 	Light m_Lights[64];
 	int m_LightCount = 0;

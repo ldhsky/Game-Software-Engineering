@@ -17,10 +17,16 @@ public:
 	void Draw(float x, float y, const char* utf8, float cr, float cg, float cb, float ca = 1.f);
 	void DrawShadowed(float x, float y, const char* utf8, float cr, float cg, float cb, float ca = 1.f);
 	float Measure(const char* utf8);
+
 	int LineHeight() const { return m_Line; }
 
 private:
-	struct Glyph { float u0, v0, u1, v1; int w, h, bx, by, adv; };
+	struct Glyph
+	{
+		float u0, v0, u1, v1;
+		int w, h, bx, by, adv;
+	};
+
 	const Glyph* Get(wchar_t c);
 
 	Renderer* m_R = 0;

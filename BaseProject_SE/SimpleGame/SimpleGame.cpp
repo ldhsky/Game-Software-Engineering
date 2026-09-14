@@ -1,6 +1,7 @@
 ﻿/*
 등가의 장부 — 튜토리얼 레벨 프로토타입
-베이스: SimpleGame (Copyright 2022 Lee Taek Hee, Tech University of Korea)
+베이스: SimpleGame (Copyright 2022 Lee Taek Hee, Tech University of
+ * Korea)
 */
 
 #include "stdafx.h"
@@ -37,8 +38,15 @@ void Idle(void)
 	glutPostRedisplay();
 }
 
-void KeyDown(unsigned char key, int x, int y) { if (g_Game) g_Game->OnKeyDown(key); }
-void KeyUp(unsigned char key, int x, int y) { if (g_Game) g_Game->OnKeyUp(key); }
+void KeyDown(unsigned char key, int x, int y)
+{
+	if (g_Game) g_Game->OnKeyDown(key);
+}
+
+void KeyUp(unsigned char key, int x, int y)
+{
+	if (g_Game) g_Game->OnKeyUp(key);
+}
 
 int main(int argc, char** argv)
 {

@@ -9,13 +9,31 @@ const int CHUNK = 32;
 
 enum Ground : unsigned char
 {
-	G_GRASS = 0, G_DIRT, G_PATH, G_PLAZA, G_WATER, G_SHORE, G_MARSH
+	G_GRASS = 0,
+	G_DIRT,
+	G_PATH,
+	G_PLAZA,
+	G_WATER,
+	G_SHORE,
+	G_MARSH
 };
 
 enum Obj : unsigned char
 {
-	O_NONE = 0, O_TREE, O_PINE, O_HOUSE, O_FENCE, O_WELL, O_ROCK,
-	O_TUFT, O_FLOWER, O_REED, O_STUMP, O_LAMP, O_RUIN, O_CRATE
+	O_NONE = 0,
+	O_TREE,
+	O_PINE,
+	O_HOUSE,
+	O_FENCE,
+	O_WELL,
+	O_ROCK,
+	O_TUFT,
+	O_FLOWER,
+	O_REED,
+	O_STUMP,
+	O_LAMP,
+	O_RUIN,
+	O_CRATE
 };
 
 struct Chunk
@@ -23,21 +41,21 @@ struct Chunk
 	int cx, cy;
 	unsigned char g[CHUNK * CHUNK];
 	unsigned char o[CHUNK * CHUNK];
-	unsigned char v[CHUNK * CHUNK];   // 변주값 (색·크기 흔들림)
+	unsigned char v[CHUNK * CHUNK];	  // 변주값 (색·크기 흔들림)
 };
 
 struct Npc
 {
 	float hx, hy;
-	const char* name;              // 표시 이름 (한글)
+	const char* name;	// 표시 이름 (한글)
 	const char* const* lines;
 	int lineCount;
-	int recordId;                  // 0..2 마을 결손 기록, -1 아님
+	int recordId;	// 0..2 마을 결손 기록, -1 아님
 	bool isElder;
 	float phase;
 	float r, g, b;
 	unsigned char build;   // 0 마름 1 보통 2 다부짐
-	unsigned char hat;     // 0 없음 1 두건 2 챙모자 3 후드
+	unsigned char hat;	   // 0 없음 1 두건 2 챙모자 3 후드
 	bool child;
 };
 
@@ -58,6 +76,7 @@ public:
 	bool Blocked(int wx, int wy);
 
 	bool TakeRuin(int wx, int wy, int* recordIdx);
+
 	int LoadedChunks() const { return (int)m_Map.size(); }
 
 	Npc npcs[NPC_COUNT];
@@ -80,7 +99,7 @@ private:
 const char* const* World_ElderIntro(int* count);
 const char* const* World_ElderDone(int* count);
 const char* World_FieldRecord(int idx);
-int  World_RoadY(int wx);
-int  World_RoadX(int wy);
+int World_RoadY(int wx);
+int World_RoadX(int wy);
 float World_GroundTone(float x, float y);
 float World_Detail(float x, float y);

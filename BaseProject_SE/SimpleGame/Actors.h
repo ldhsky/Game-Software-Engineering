@@ -8,7 +8,7 @@ struct Beast
 	float vx, vy;
 	float timer, walk;
 	int kind;
-	int state;        // 0 배회 1 접근 2 도주
+	int state;	 // 0 배회 1 접근 2 도주
 	bool moving;
 };
 
@@ -20,6 +20,7 @@ public:
 	void Update(float dt, World& w, float px, float py);
 
 	int Count() const { return m_N; }
+
 	const Beast& At(int i) const { return m_B[i]; }
 
 private:

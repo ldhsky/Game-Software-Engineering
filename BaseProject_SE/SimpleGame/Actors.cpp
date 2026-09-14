@@ -24,14 +24,21 @@ void Beasts::Spawn(Beast& b, World& w, float px, float py)
 		unsigned char g = w.G((int)floorf(x + 0.5f), (int)floorf(y + 0.5f));
 		float r = Rnd();
 		int kind;
-		if (g == G_MARSH || g == G_SHORE) kind = (r < 0.55f) ? BK_BOAR : BK_CROW;
-		else if (r < 0.30f) kind = BK_WOLF;
-		else if (r < 0.68f) kind = BK_DEER;
-		else if (r < 0.86f) kind = BK_BOAR;
-		else kind = BK_CROW;
+		if (g == G_MARSH || g == G_SHORE)
+			kind = (r < 0.55f) ? BK_BOAR : BK_CROW;
+		else if (r < 0.30f)
+			kind = BK_WOLF;
+		else if (r < 0.68f)
+			kind = BK_DEER;
+		else if (r < 0.86f)
+			kind = BK_BOAR;
+		else
+			kind = BK_CROW;
 
-		b.x = x; b.y = y;
-		b.vx = 0.f; b.vy = 0.f;
+		b.x = x;
+		b.y = y;
+		b.vx = 0.f;
+		b.vy = 0.f;
 		b.kind = kind;
 		b.timer = Rnd() * 2.f;
 		b.walk = Rnd() * 10.f;
@@ -39,7 +46,8 @@ void Beasts::Spawn(Beast& b, World& w, float px, float py)
 		b.moving = false;
 		return;
 	}
-	b.x = px + 20.f; b.y = py + 20.f;
+	b.x = px + 20.f;
+	b.y = py + 20.f;
 }
 
 void Beasts::Init(World& w, float px, float py)
@@ -56,15 +64,27 @@ void Beasts::Update(float dt, World& w, float px, float py)
 
 		float dx = px - b.x, dy = py - b.y;
 		float d = sqrtf(dx * dx + dy * dy);
-		if (d > 46.f) { Spawn(b, w, px, py); continue; }
+		if (d > 46.f)
+		{
+			Spawn(b, w, px, py);
+			continue;
+		}
 
 		float speed = 1.5f;
 		switch (b.kind)
 		{
-		case BK_WOLF: speed = 2.6f; break;
-		case BK_DEER: speed = 3.4f; break;
-		case BK_BOAR: speed = 1.9f; break;
-		default:      speed = 3.0f; break;
+		case BK_WOLF:
+			speed = 2.6f;
+			break;
+		case BK_DEER:
+			speed = 3.4f;
+			break;
+		case BK_BOAR:
+			speed = 1.9f;
+			break;
+		default:
+			speed = 3.0f;
+			break;
 		}
 
 		b.timer -= dt;
@@ -73,24 +93,38 @@ void Beasts::Update(float dt, World& w, float px, float py)
 		if (b.kind == BK_WOLF && d < 11.f)
 		{
 			b.state = 1;
-			if (d > 4.f) { b.vx = dx / d; b.vy = dy / d; }
-			else { b.vx = -dy / d; b.vy = dx / d; }   // 주변을 돈다
+			if (d > 4.f)
+			{
+				b.vx = dx / d;
+				b.vy = dy / d;
+			}
+			else
+			{
+				b.vx = -dy / d;
+				b.vy = dx / d;
+			}	// 주변을 돈다
 		}
 		else if ((b.kind == BK_DEER || b.kind == BK_CROW) && d < 8.5f)
 		{
 			b.state = 2;
-			b.vx = -dx / d; b.vy = -dy / d;
+			b.vx = -dx / d;
+			b.vy = -dy / d;
 			speed *= 1.5f;
 		}
 		else if (b.timer <= 0.f)
 		{
 			b.state = 0;
 			b.timer = 1.4f + Rnd() * 3.2f;
-			if (Rnd() < 0.32f) { b.vx = 0.f; b.vy = 0.f; }
+			if (Rnd() < 0.32f)
+			{
+				b.vx = 0.f;
+				b.vy = 0.f;
+			}
 			else
 			{
 				float a = Rnd() * 6.2831853f;
-				b.vx = cosf(a); b.vy = sinf(a);
+				b.vx = cosf(a);
+				b.vy = sinf(a);
 			}
 		}
 
@@ -103,7 +137,13 @@ void Beasts::Update(float dt, World& w, float px, float py)
 
 		bool hitX = w.Blocked((int)floorf(nx + 0.5f), (int)floorf(b.y + 0.5f));
 		bool hitY = w.Blocked((int)floorf(b.x + 0.5f), (int)floorf(ny + 0.5f));
-		if (!hitX) b.x = nx; else b.vx = -b.vx;
-		if (!hitY) b.y = ny; else b.vy = -b.vy;
+		if (!hitX)
+			b.x = nx;
+		else
+			b.vx = -b.vx;
+		if (!hitY)
+			b.y = ny;
+		else
+			b.vy = -b.vy;
 	}
 }

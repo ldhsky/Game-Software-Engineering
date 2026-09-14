@@ -20,24 +20,28 @@ bool TextRenderer::Init(Renderer* r, int pixelHeight, const wchar_t* faceName)
 	BITMAPINFO bi = { 0 };
 	bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
 	bi.bmiHeader.biWidth = m_CellW;
-	bi.bmiHeader.biHeight = -m_CellH;      // top-down
+	bi.bmiHeader.biHeight = -m_CellH;	// top-down
 	bi.bmiHeader.biPlanes = 1;
 	bi.bmiHeader.biBitCount = 32;
 	bi.bmiHeader.biCompression = BI_RGB;
 
 	void* bits = 0;
 	HBITMAP bmp = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, &bits, NULL, 0);
-	if (!bmp) { DeleteDC(dc); return false; }
+	if (!bmp)
+	{
+		DeleteDC(dc);
+		return false;
+	}
 	SelectObject(dc, bmp);
 
 	const wchar_t* face = faceName ? faceName : L"맑은 고딕";
-	HFONT font = CreateFontW(-pixelHeight, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
-		DEFAULT_CHARSET, OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS,
-		ANTIALIASED_QUALITY, DEFAULT_PITCH | FF_DONTCARE, face);
+	HFONT font =
+		CreateFontW(-pixelHeight, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_TT_PRECIS,
+					CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH | FF_DONTCARE, face);
 	if (!font)
-		font = CreateFontW(-pixelHeight, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
-			DEFAULT_CHARSET, OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS,
-			ANTIALIASED_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Gulim");
+		font =
+			CreateFontW(-pixelHeight, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_TT_PRECIS,
+						CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Gulim");
 	SelectObject(dc, font);
 	SetBkMode(dc, TRANSPARENT);
 	SetTextColor(dc, RGB(255, 255, 255));
@@ -46,7 +50,9 @@ bool TextRenderer::Init(Renderer* r, int pixelHeight, const wchar_t* faceName)
 	GetTextMetricsW(dc, &tm);
 	m_Line = tm.tmHeight;
 
-	m_DC = dc; m_Bmp = bmp; m_Font = font;
+	m_DC = dc;
+	m_Bmp = bmp;
+	m_Font = font;
 	m_Bits = (unsigned char*)bits;
 	m_Gray = new unsigned char[(size_t)m_CellW * m_CellH];
 
@@ -58,10 +64,11 @@ bool TextRenderer::Init(Renderer* r, int pixelHeight, const wchar_t* faceName)
 void TextRenderer::Shutdown()
 {
 	if (m_Font) DeleteObject((HFONT)m_Font);
-	if (m_Bmp)  DeleteObject((HBITMAP)m_Bmp);
-	if (m_DC)   DeleteDC((HDC)m_DC);
+	if (m_Bmp) DeleteObject((HBITMAP)m_Bmp);
+	if (m_DC) DeleteDC((HDC)m_DC);
 	delete[] m_Gray;
-	m_Font = m_Bmp = m_DC = 0; m_Gray = 0;
+	m_Font = m_Bmp = m_DC = 0;
+	m_Gray = 0;
 }
 
 const TextRenderer::Glyph* TextRenderer::Get(wchar_t c)
@@ -105,8 +112,19 @@ const TextRenderer::Glyph* TextRenderer::Get(wchar_t c)
 		int gw = maxX - minX + 1;
 		int gh = maxY - minY + 1;
 
-		if (m_PenX + gw + 1 >= m_AtlasW) { m_PenX = 1; m_PenY += m_RowH + 1; m_RowH = 0; }
-		if (m_PenY + gh + 1 >= m_AtlasH) { m_PenX = 1; m_PenY = 1; m_RowH = 0; m_Map.clear(); }
+		if (m_PenX + gw + 1 >= m_AtlasW)
+		{
+			m_PenX = 1;
+			m_PenY += m_RowH + 1;
+			m_RowH = 0;
+		}
+		if (m_PenY + gh + 1 >= m_AtlasH)
+		{
+			m_PenX = 1;
+			m_PenY = 1;
+			m_RowH = 0;
+			m_Map.clear();
+		}
 
 		// 잘라낸 영역을 연속 버퍼로 모아 업로드
 		std::vector<unsigned char> tight((size_t)gw * gh);
@@ -118,7 +136,8 @@ const TextRenderer::Glyph* TextRenderer::Get(wchar_t c)
 		g.v0 = (float)m_PenY / m_AtlasH;
 		g.u1 = (float)(m_PenX + gw) / m_AtlasW;
 		g.v1 = (float)(m_PenY + gh) / m_AtlasH;
-		g.w = gw; g.h = gh;
+		g.w = gw;
+		g.h = gh;
 		g.bx = minX - PAD;
 		g.by = minY - PAD;
 
@@ -151,8 +170,7 @@ void TextRenderer::Draw(float x, float y, const char* utf8, float cr, float cg, 
 			// y는 줄 상단. 화면은 +y가 위쪽이므로 아래로 내려간다.
 			float gx = pen + g->bx;
 			float gy = y - g->by - g->h;
-			m_R->GlyphQuad(gx, gy, (float)g->w, (float)g->h,
-				g->u0, g->v0, g->u1, g->v1, cr, cg, cb, ca);
+			m_R->GlyphQuad(gx, gy, (float)g->w, (float)g->h, g->u0, g->v0, g->u1, g->v1, cr, cg, cb, ca);
 		}
 		pen += g->adv;
 	}

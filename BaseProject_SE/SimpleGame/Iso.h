@@ -1,4 +1,5 @@
 ﻿#pragma once
+
 // 아이소메트릭 좌표 변환 (2:1 쿼터뷰).
 // worldZ(화면상 높이)와 Depth(앞뒤 정렬)는 별개 개념이다. CLAUDE.md 4절 참조.
 namespace Iso
@@ -22,5 +23,8 @@ namespace Iso
 		*wy = (b - a) * 0.5f;
 	}
 
-	inline float Depth(float wx, float wy) { return wx + wy; }
-}
+	inline float Depth(float wx, float wy)
+	{
+		return wx + wy;
+	}
+}	// namespace Iso

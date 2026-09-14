@@ -21,13 +21,13 @@ Renderer::~Renderer()
 {
 	if (m_ShapeVBO) glDeleteBuffers(1, &m_ShapeVBO);
 	if (m_GlyphVBO) glDeleteBuffers(1, &m_GlyphVBO);
-	if (m_PostVBO)  glDeleteBuffers(1, &m_PostVBO);
+	if (m_PostVBO) glDeleteBuffers(1, &m_PostVBO);
 	if (m_ShapeVAO) glDeleteVertexArrays(1, &m_ShapeVAO);
 	if (m_GlyphVAO) glDeleteVertexArrays(1, &m_GlyphVAO);
-	if (m_PostVAO)  glDeleteVertexArrays(1, &m_PostVAO);
+	if (m_PostVAO) glDeleteVertexArrays(1, &m_PostVAO);
 	if (m_ShapeProg) glDeleteProgram(m_ShapeProg);
 	if (m_GlyphProg) glDeleteProgram(m_GlyphProg);
-	if (m_PostProg)  glDeleteProgram(m_PostProg);
+	if (m_PostProg) glDeleteProgram(m_PostProg);
 	if (m_SceneTex) glDeleteTextures(1, &m_SceneTex);
 	if (m_FBO) glDeleteFramebuffers(1, &m_FBO);
 	if (m_Atlas) glDeleteTextures(1, &m_Atlas);
@@ -81,8 +81,8 @@ void Renderer::Initialize()
 
 	// 후처리 전체화면 사각형
 	const float fq[] = {
-		-1.f, -1.f, 0.f, 0.f,   -1.f,  1.f, 0.f, 1.f,    1.f,  1.f, 1.f, 1.f,
-		-1.f, -1.f, 0.f, 0.f,    1.f,  1.f, 1.f, 1.f,    1.f, -1.f, 1.f, 0.f,
+		-1.f, -1.f, 0.f, 0.f, -1.f, 1.f, 0.f, 1.f, 1.f, 1.f,  1.f, 1.f,
+		-1.f, -1.f, 0.f, 0.f, 1.f,	1.f, 1.f, 1.f, 1.f, -1.f, 1.f, 0.f,
 	};
 	glGenVertexArrays(1, &m_PostVAO);
 	glGenBuffers(1, &m_PostVBO);
@@ -129,7 +129,8 @@ bool Renderer::CreateTargets()
 	}
 
 	// 블룸은 1/4 해상도에서 처리한다 — 전체 해상도 다중 탭보다 훨씬 싸다
-	m_BW = m_W / 4; m_BH = m_H / 4;
+	m_BW = m_W / 4;
+	m_BH = m_H / 4;
 	glGenTextures(1, &m_BloomTex);
 	glBindTexture(GL_TEXTURE_2D, m_BloomTex);
 	glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, m_BW, m_BH, 0, GL_RGBA, GL_FLOAT, 0);
@@ -160,7 +161,11 @@ bool Renderer::ReadFile(const char* filename, std::string* target)
 		return false;
 	}
 	std::string line;
-	while (getline(file, line)) { target->append(line); target->append("\n"); }
+	while (getline(file, line))
+	{
+		target->append(line);
+		target->append("\n");
+	}
 	return true;
 }
 
@@ -194,9 +199,17 @@ GLuint Renderer::CompileShaders(const char* vsPath, const char* fsPath)
 	if (program == 0) return 0;
 
 	std::string vs, fs;
-	if (!ReadFile(vsPath, &vs) || !ReadFile(fsPath, &fs)) { glDeleteProgram(program); return 0; }
+	if (!ReadFile(vsPath, &vs) || !ReadFile(fsPath, &fs))
+	{
+		glDeleteProgram(program);
+		return 0;
+	}
 	if (!AddShader(program, vs.c_str(), GL_VERTEX_SHADER) ||
-		!AddShader(program, fs.c_str(), GL_FRAGMENT_SHADER)) { glDeleteProgram(program); return 0; }
+		!AddShader(program, fs.c_str(), GL_FRAGMENT_SHADER))
+	{
+		glDeleteProgram(program);
+		return 0;
+	}
 
 	GLint ok = 0;
 	glLinkProgram(program);
@@ -265,7 +278,12 @@ void Renderer::EndFrame()
 
 void Renderer::Flush()
 {
-	if (!m_Initialized && !m_ShapeProg) { m_SVN = 0; m_GV.clear(); return; }
+	if (!m_Initialized && !m_ShapeProg)
+	{
+		m_SVN = 0;
+		m_GV.clear();
+		return;
+	}
 
 	if (m_SVN > 0)
 	{
@@ -303,28 +321,36 @@ void Renderer::EnsureMode(Mode m)
 
 /* ---------- 도형 ---------- */
 
-void Renderer::Tri(float x0, float y0, float x1, float y1, float x2, float y2,
-	float r, float g, float b, float a)
+void Renderer::Tri(float x0, float y0, float x1, float y1, float x2, float y2, float r, float g, float b,
+				   float a)
 {
 	EnsureMode(M_SHAPE);
-	if (m_SVN + 18 > m_SVCap) { Flush(); m_Mode = M_SHAPE; }
+	if (m_SVN + 18 > m_SVCap)
+	{
+		Flush();
+		m_Mode = M_SHAPE;
+	}
 	PushV(x0, y0, r, g, b, a);
 	PushV(x1, y1, r, g, b, a);
 	PushV(x2, y2, r, g, b, a);
 }
 
-void Renderer::Quad(float x0, float y0, float x1, float y1, float x2, float y2,
-	float x3, float y3, float r, float g, float b, float a)
+void Renderer::Quad(float x0, float y0, float x1, float y1, float x2, float y2, float x3, float y3, float r,
+					float g, float b, float a)
 {
 	Tri(x0, y0, x1, y1, x2, y2, r, g, b, a);
 	Tri(x0, y0, x2, y2, x3, y3, r, g, b, a);
 }
 
-void Renderer::QuadC(float x0, float y0, float x1, float y1, float x2, float y2,
-	float x3, float y3, const float* c)
+void Renderer::QuadC(float x0, float y0, float x1, float y1, float x2, float y2, float x3, float y3,
+					 const float* c)
 {
 	EnsureMode(M_SHAPE);
-	if (m_SVN + 36 > m_SVCap) { Flush(); m_Mode = M_SHAPE; }
+	if (m_SVN + 36 > m_SVCap)
+	{
+		Flush();
+		m_Mode = M_SHAPE;
+	}
 	PushV(x0, y0, c[0], c[1], c[2], c[3]);
 	PushV(x1, y1, c[4], c[5], c[6], c[7]);
 	PushV(x2, y2, c[8], c[9], c[10], c[11]);
@@ -351,18 +377,17 @@ void Renderer::Diamond4(float cx, float cy, float w, float h, const float* c)
 	QuadC(cx, cy - hh, cx - hw, cy, cx, cy + hh, cx + hw, cy, c);
 }
 
-void Renderer::IsoBox(float sx, float sy, float hw, float hh, float height,
-	float r, float g, float b, float a)
+void Renderer::IsoBox(float sx, float sy, float hw, float hh, float height, float r, float g, float b,
+					  float a)
 {
-	Quad(sx - hw, sy, sx, sy - hh, sx, sy - hh + height, sx - hw, sy + height,
-		r * 0.52f, g * 0.52f, b * 0.56f, a);
-	Quad(sx, sy - hh, sx + hw, sy, sx + hw, sy + height, sx, sy - hh + height,
-		r * 0.76f, g * 0.76f, b * 0.79f, a);
+	Quad(sx - hw, sy, sx, sy - hh, sx, sy - hh + height, sx - hw, sy + height, r * 0.52f, g * 0.52f,
+		 b * 0.56f, a);
+	Quad(sx, sy - hh, sx + hw, sy, sx + hw, sy + height, sx, sy - hh + height, r * 0.76f, g * 0.76f,
+		 b * 0.79f, a);
 	Diamond(sx, sy + height, hw * 2.f, hh * 2.f, r, g, b, a);
 }
 
-void Renderer::Ellipse(float cx, float cy, float rw, float rh, int segs,
-	float r, float g, float b, float a)
+void Renderer::Ellipse(float cx, float cy, float rw, float rh, int segs, float r, float g, float b, float a)
 {
 	if (segs < 6) segs = 6;
 	float prevX = cx + rw, prevY = cy;
@@ -371,7 +396,8 @@ void Renderer::Ellipse(float cx, float cy, float rw, float rh, int segs,
 		float t = 6.2831853f * i / segs;
 		float x = cx + cosf(t) * rw, y = cy + sinf(t) * rh;
 		Tri(cx, cy, prevX, prevY, x, y, r, g, b, a);
-		prevX = x; prevY = y;
+		prevX = x;
+		prevY = y;
 	}
 }
 
@@ -405,19 +431,23 @@ void Renderer::UpdateAlphaTexture(GLuint tex, int x, int y, int w, int h, const 
 	glTexSubImage2D(GL_TEXTURE_2D, 0, x, y, w, h, GL_RED, GL_UNSIGNED_BYTE, px);
 }
 
-void Renderer::GlyphQuad(float x, float y, float w, float h,
-	float u0, float v0, float u1, float v1,
-	float r, float g, float b, float a)
+void Renderer::GlyphQuad(float x, float y, float w, float h, float u0, float v0, float u1, float v1, float r,
+						 float g, float b, float a)
 {
 	EnsureMode(M_GLYPH);
-	const float vx[6] = { x,  x,     x + w, x,     x + w, x + w };
-	const float vy[6] = { y,  y + h, y + h, y,     y + h, y };
-	const float vu[6] = { u0, u0,    u1,    u0,    u1,    u1 };
-	const float vv[6] = { v1, v0,    v0,    v1,    v0,    v1 };
+	const float vx[6] = { x, x, x + w, x, x + w, x + w };
+	const float vy[6] = { y, y + h, y + h, y, y + h, y };
+	const float vu[6] = { u0, u0, u1, u0, u1, u1 };
+	const float vv[6] = { v1, v0, v0, v1, v0, v1 };
 	for (int i = 0; i < 6; ++i)
 	{
-		m_GV.push_back(vx[i]); m_GV.push_back(vy[i]);
-		m_GV.push_back(vu[i]); m_GV.push_back(vv[i]);
-		m_GV.push_back(r); m_GV.push_back(g); m_GV.push_back(b); m_GV.push_back(a);
+		m_GV.push_back(vx[i]);
+		m_GV.push_back(vy[i]);
+		m_GV.push_back(vu[i]);
+		m_GV.push_back(vv[i]);
+		m_GV.push_back(r);
+		m_GV.push_back(g);
+		m_GV.push_back(b);
+		m_GV.push_back(a);
 	}
 }
