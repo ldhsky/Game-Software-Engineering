@@ -166,6 +166,9 @@
     <ClInclude Include="Actors.h" />
     <ClInclude Include="Char.h" />
     <ClInclude Include="Game.h" />
+    <ClInclude Include="Level.h" />
+    <ClInclude Include="Mesh.h" />
+    <ClInclude Include="Rpg.h" />
     <ClInclude Include="Iso.h" />
     <ClInclude Include="Renderer.h" />
     <ClInclude Include="Text.h" />
@@ -177,6 +180,9 @@
     <ClCompile Include="Actors.cpp" />
     <ClCompile Include="Char.cpp" />
     <ClCompile Include="Game.cpp" />
+    <ClCompile Include="Level.cpp" />
+    <ClCompile Include="Mesh.cpp" />
+    <ClCompile Include="Rpg.cpp" />
     <ClCompile Include="Renderer.cpp" />
     <ClCompile Include="Text.cpp" />
     <ClCompile Include="World.cpp" />

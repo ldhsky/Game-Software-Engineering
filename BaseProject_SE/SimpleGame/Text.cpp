@@ -27,11 +27,13 @@ bool TextRenderer::Init(Renderer* r, int pixelHeight, const wchar_t* faceName)
 
 	void* bits = 0;
 	HBITMAP bmp = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, &bits, NULL, 0);
+
 	if (!bmp)
 	{
 		DeleteDC(dc);
 		return false;
 	}
+
 	SelectObject(dc, bmp);
 
 	const wchar_t* face = faceName ? faceName : L"맑은 고딕";
@@ -86,16 +88,19 @@ const TextRenderer::Glyph* TextRenderer::Get(wchar_t c)
 
 	// 알파 추출 및 바운딩 박스
 	int minX = m_CellW, minY = m_CellH, maxX = -1, maxY = -1;
+
 	for (int y = 0; y < m_CellH; ++y)
 	{
 		const unsigned char* src = m_Bits + (size_t)y * m_CellW * 4;
 		unsigned char* dst = m_Gray + (size_t)y * m_CellW;
+
 		for (int x = 0; x < m_CellW; ++x)
 		{
 			unsigned char v = src[x * 4];
 			if (src[x * 4 + 1] > v) v = src[x * 4 + 1];
 			if (src[x * 4 + 2] > v) v = src[x * 4 + 2];
 			dst[x] = v;
+
 			if (v)
 			{
 				if (x < minX) minX = x;
@@ -107,6 +112,7 @@ const TextRenderer::Glyph* TextRenderer::Get(wchar_t c)
 	}
 
 	Glyph g = { 0, 0, 0, 0, 0, 0, 0, 0, ext.cx };
+
 	if (maxX >= 0)
 	{
 		int gw = maxX - minX + 1;
@@ -118,6 +124,7 @@ const TextRenderer::Glyph* TextRenderer::Get(wchar_t c)
 			m_PenY += m_RowH + 1;
 			m_RowH = 0;
 		}
+
 		if (m_PenY + gh + 1 >= m_AtlasH)
 		{
 			m_PenX = 1;
@@ -161,10 +168,12 @@ void TextRenderer::Draw(float x, float y, const char* utf8, float cr, float cg, 
 	wchar_t buf[512];
 	int n = ToWide(utf8, buf, 512);
 	float pen = x;
+
 	for (int i = 0; i < n; ++i)
 	{
 		const Glyph* g = Get(buf[i]);
 		if (!g) continue;
+
 		if (g->w > 0)
 		{
 			// y는 줄 상단. 화면은 +y가 위쪽이므로 아래로 내려간다.
@@ -172,6 +181,7 @@ void TextRenderer::Draw(float x, float y, const char* utf8, float cr, float cg, 
 			float gy = y - g->by - g->h;
 			m_R->GlyphQuad(gx, gy, (float)g->w, (float)g->h, g->u0, g->v0, g->u1, g->v1, cr, cg, cb, ca);
 		}
+
 		pen += g->adv;
 	}
 }
@@ -187,10 +197,12 @@ float TextRenderer::Measure(const char* utf8)
 	wchar_t buf[512];
 	int n = ToWide(utf8, buf, 512);
 	float w = 0.f;
+
 	for (int i = 0; i < n; ++i)
 	{
 		const Glyph* g = Get(buf[i]);
 		if (g) w += g->adv;
 	}
+
 	return w;
 }

@@ -258,6 +258,7 @@ void DrawBeast(Renderer& R, float sx, float sy, float dirX, float dirY, float wa
 		headUp = 5.f;
 		break;
 	}
+
 	leg[0] = body[0] * 0.66f;
 	leg[1] = body[1] * 0.66f;
 	leg[2] = body[2] * 0.70f;

@@ -1,7 +1,7 @@
 ﻿/*
 등가의 장부 — 튜토리얼 레벨 프로토타입
-베이스: SimpleGame (Copyright 2022 Lee Taek Hee, Tech University of
- * Korea)
+베이스: SimpleGame (Copyright 2022 Lee Taek Hee, Tech University
+ * of Korea)
 */
 
 #include "stdafx.h"
@@ -64,6 +64,7 @@ int main(int argc, char** argv)
 		if (!hwnd) hwnd = GetActiveWindow();
 		if (hwnd) SetWindowTextW(hwnd, L"등가의 장부 — 튜토리얼 레벨");
 	}
+
 	glutSetOption(GLUT_ACTION_ON_WINDOW_CLOSE, GLUT_ACTION_GLUTMAINLOOP_RETURNS);
 
 	if (glewInit() != GLEW_OK)
@@ -73,6 +74,7 @@ int main(int argc, char** argv)
 	}
 
 	g_Renderer = new Renderer(WIN_W, WIN_H);
+
 	if (!g_Renderer->IsInitialized())
 	{
 		std::cout << "렌더러 초기화 실패 — Shaders 폴더 경로를 확인하십시오.\n";

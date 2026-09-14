@@ -1,5 +1,6 @@
 ﻿#include "stdafx.h"
 #include "Renderer.h"
+#include "Mesh.h"
 
 #include <fstream>
 #include <iostream>
@@ -43,7 +44,8 @@ void Renderer::Initialize()
 	m_GlyphProg = CompileShaders("./Shaders/Glyph.vs", "./Shaders/Glyph.fs");
 	m_PostProg = CompileShaders("./Shaders/Post.vs", "./Shaders/Post.fs");
 	m_BloomProg = CompileShaders("./Shaders/Post.vs", "./Shaders/Bloom.fs");
-	if (!m_ShapeProg || !m_GlyphProg || !m_PostProg || !m_BloomProg) return;
+	m_FxProg = CompileShaders("./Shaders/Fx.vs", "./Shaders/Fx.fs");
+	if (!m_ShapeProg || !m_GlyphProg || !m_PostProg || !m_BloomProg || !m_FxProg) return;
 
 	m_uShapeVP = glGetUniformLocation(m_ShapeProg, "u_HalfViewport");
 	m_uGlyphVP = glGetUniformLocation(m_GlyphProg, "u_HalfViewport");
@@ -58,6 +60,8 @@ void Renderer::Initialize()
 	m_uPostBloom = glGetUniformLocation(m_PostProg, "u_Bloom");
 	m_uBlScene = glGetUniformLocation(m_BloomProg, "u_Scene");
 	m_uBlTexel = glGetUniformLocation(m_BloomProg, "u_Texel");
+	m_uFxVP = glGetUniformLocation(m_FxProg, "u_HalfViewport");
+	m_uFxTime = glGetUniformLocation(m_FxProg, "u_Time");
 
 	glGenVertexArrays(1, &m_ShapeVAO);
 	glGenBuffers(1, &m_ShapeVBO);
@@ -78,6 +82,17 @@ void Renderer::Initialize()
 	glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(float) * 8, (void*)(sizeof(float) * 2));
 	glEnableVertexAttribArray(2);
 	glVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, sizeof(float) * 8, (void*)(sizeof(float) * 4));
+
+	// 효과 정점: 위치2 + UV2 + 파라미터4 + 색4
+	glGenVertexArrays(1, &m_FxVAO);
+	glGenBuffers(1, &m_FxVBO);
+	glBindVertexArray(m_FxVAO);
+	glBindBuffer(GL_ARRAY_BUFFER, m_FxVBO);
+	for (int i = 0; i < 4; ++i) glEnableVertexAttribArray(i);
+	glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, sizeof(float) * 12, (void*)0);
+	glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(float) * 12, (void*)(sizeof(float) * 2));
+	glVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, sizeof(float) * 12, (void*)(sizeof(float) * 4));
+	glVertexAttribPointer(3, 4, GL_FLOAT, GL_FALSE, sizeof(float) * 12, (void*)(sizeof(float) * 8));
 
 	// 후처리 전체화면 사각형
 	const float fq[] = {
@@ -144,28 +159,34 @@ bool Renderer::CreateTargets()
 	glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m_BloomTex, 0);
 	st = glCheckFramebufferStatus(GL_FRAMEBUFFER);
 	glBindFramebuffer(GL_FRAMEBUFFER, 0);
+
 	if (st != GL_FRAMEBUFFER_COMPLETE)
 	{
 		std::cout << "블룸 버퍼 생성 실패\n";
 		return false;
 	}
+
 	return true;
 }
 
 bool Renderer::ReadFile(const char* filename, std::string* target)
 {
 	std::ifstream file(filename);
+
 	if (file.fail())
 	{
 		std::cout << filename << " 파일을 열 수 없습니다.\n";
 		return false;
 	}
+
 	std::string line;
+
 	while (getline(file, line))
 	{
 		target->append(line);
 		target->append("\n");
 	}
+
 	return true;
 }
 
@@ -180,6 +201,7 @@ bool Renderer::AddShader(GLuint program, const char* text, GLenum type)
 
 	GLint ok = 0;
 	glGetShaderiv(obj, GL_COMPILE_STATUS, &ok);
+
 	if (!ok)
 	{
 		GLchar log[1024] = { 0 };
@@ -188,6 +210,7 @@ bool Renderer::AddShader(GLuint program, const char* text, GLenum type)
 		glDeleteShader(obj);
 		return false;
 	}
+
 	glAttachShader(program, obj);
 	glDeleteShader(obj);
 	return true;
@@ -199,11 +222,13 @@ GLuint Renderer::CompileShaders(const char* vsPath, const char* fsPath)
 	if (program == 0) return 0;
 
 	std::string vs, fs;
+
 	if (!ReadFile(vsPath, &vs) || !ReadFile(fsPath, &fs))
 	{
 		glDeleteProgram(program);
 		return 0;
 	}
+
 	if (!AddShader(program, vs.c_str(), GL_VERTEX_SHADER) ||
 		!AddShader(program, fs.c_str(), GL_FRAGMENT_SHADER))
 	{
@@ -214,6 +239,7 @@ GLuint Renderer::CompileShaders(const char* vsPath, const char* fsPath)
 	GLint ok = 0;
 	glLinkProgram(program);
 	glGetProgramiv(program, GL_LINK_STATUS, &ok);
+
 	if (!ok)
 	{
 		GLchar log[1024] = { 0 };
@@ -222,6 +248,7 @@ GLuint Renderer::CompileShaders(const char* vsPath, const char* fsPath)
 		glDeleteProgram(program);
 		return 0;
 	}
+
 	return program;
 }
 
@@ -296,6 +323,20 @@ void Renderer::Flush()
 		glDrawArrays(GL_TRIANGLES, 0, (GLsizei)(m_SVN / 6));
 		m_SVN = 0;
 	}
+
+	if (!m_FV.empty())
+	{
+		m_VertsLastFrame += (int)(m_FV.size() / 12);
+		glBindVertexArray(m_FxVAO);
+		glBindBuffer(GL_ARRAY_BUFFER, m_FxVBO);
+		glBufferData(GL_ARRAY_BUFFER, m_FV.size() * sizeof(float), m_FV.data(), GL_STREAM_DRAW);
+		glUseProgram(m_FxProg);
+		glUniform2f(m_uFxVP, m_W * 0.5f, m_H * 0.5f);
+		glUniform1f(m_uFxTime, m_Time);
+		glDrawArrays(GL_TRIANGLES, 0, (GLsizei)(m_FV.size() / 12));
+		m_FV.clear();
+	}
+
 	if (!m_GV.empty())
 	{
 		glBindVertexArray(m_GlyphVAO);
@@ -309,6 +350,7 @@ void Renderer::Flush()
 		glDrawArrays(GL_TRIANGLES, 0, (GLsizei)(m_GV.size() / 8));
 		m_GV.clear();
 	}
+
 	glBindVertexArray(0);
 	m_Mode = M_NONE;
 }
@@ -325,11 +367,13 @@ void Renderer::Tri(float x0, float y0, float x1, float y1, float x2, float y2, f
 				   float a)
 {
 	EnsureMode(M_SHAPE);
+
 	if (m_SVN + 18 > m_SVCap)
 	{
 		Flush();
 		m_Mode = M_SHAPE;
 	}
+
 	PushV(x0, y0, r, g, b, a);
 	PushV(x1, y1, r, g, b, a);
 	PushV(x2, y2, r, g, b, a);
@@ -346,11 +390,13 @@ void Renderer::QuadC(float x0, float y0, float x1, float y1, float x2, float y2,
 					 const float* c)
 {
 	EnsureMode(M_SHAPE);
+
 	if (m_SVN + 36 > m_SVCap)
 	{
 		Flush();
 		m_Mode = M_SHAPE;
 	}
+
 	PushV(x0, y0, c[0], c[1], c[2], c[3]);
 	PushV(x1, y1, c[4], c[5], c[6], c[7]);
 	PushV(x2, y2, c[8], c[9], c[10], c[11]);
@@ -391,6 +437,7 @@ void Renderer::Ellipse(float cx, float cy, float rw, float rh, int segs, float r
 {
 	if (segs < 6) segs = 6;
 	float prevX = cx + rw, prevY = cy;
+
 	for (int i = 1; i <= segs; ++i)
 	{
 		float t = 6.2831853f * i / segs;
@@ -439,6 +486,7 @@ void Renderer::GlyphQuad(float x, float y, float w, float h, float u0, float v0,
 	const float vy[6] = { y, y + h, y + h, y, y + h, y };
 	const float vu[6] = { u0, u0, u1, u0, u1, u1 };
 	const float vv[6] = { v1, v0, v0, v1, v0, v1 };
+
 	for (int i = 0; i < 6; ++i)
 	{
 		m_GV.push_back(vx[i]);
@@ -450,4 +498,92 @@ void Renderer::GlyphQuad(float x, float y, float w, float h, float u0, float v0,
 		m_GV.push_back(b);
 		m_GV.push_back(a);
 	}
+}
+
+/* ---------- 캐싱 메시 ---------- */
+
+void Renderer::DrawMesh(const Mesh& m, float sx, float sy, float mul, float addR, float addG, float addB,
+						float alpha, float sway, float scale)
+{
+	if (m.verts.empty()) return;
+
+	EnsureMode(M_SHAPE);
+
+	size_t need = m.verts.size() * 6;
+
+	if (m_SVN + need > m_SVCap)
+	{
+		Flush();
+		m_Mode = M_SHAPE;
+		if (need > m_SVCap) return;
+	}
+
+	for (size_t i = 0; i < m.verts.size(); ++i)
+	{
+		const MeshVertex& v = m.verts[i];
+		float x = v.x * scale;
+		float y = v.y * scale;
+
+		// 기준 높이 위쪽만 바람에 기울인다
+		if (sway != 0.f && y > m.swayBase) x += sway * (y - m.swayBase) * 0.022f;
+
+		PushV(sx + x, sy + y, v.r * mul + addR, v.g * mul + addG, v.b * mul + addB, v.a * alpha);
+	}
+}
+
+/* ---------- 셰이더 효과 ---------- */
+
+void Renderer::PushFx(float x, float y, float u, float v, int mode, float seed, float inten, float r, float g,
+					  float b, float a)
+{
+	m_FV.push_back(x);
+	m_FV.push_back(y);
+	m_FV.push_back(u);
+	m_FV.push_back(v);
+	m_FV.push_back((float)mode);
+	m_FV.push_back(seed);
+	m_FV.push_back(inten);
+	m_FV.push_back(0.f);
+	m_FV.push_back(r);
+	m_FV.push_back(g);
+	m_FV.push_back(b);
+	m_FV.push_back(a);
+}
+
+void Renderer::FxQuad(int mode, float cx, float cy, float w, float h, float u0, float v0, float u1, float v1,
+					  float seed, float inten, float r, float g, float b, float a)
+{
+	EnsureMode(M_FX);
+
+	float hw = w * 0.5f;
+	float hh = h * 0.5f;
+
+	PushFx(cx - hw, cy - hh, u0, v0, mode, seed, inten, r, g, b, a);
+	PushFx(cx - hw, cy + hh, u0, v1, mode, seed, inten, r, g, b, a);
+	PushFx(cx + hw, cy + hh, u1, v1, mode, seed, inten, r, g, b, a);
+	PushFx(cx - hw, cy - hh, u0, v0, mode, seed, inten, r, g, b, a);
+	PushFx(cx + hw, cy + hh, u1, v1, mode, seed, inten, r, g, b, a);
+	PushFx(cx + hw, cy - hh, u1, v0, mode, seed, inten, r, g, b, a);
+}
+
+void Renderer::FxDiamond(int mode, float cx, float cy, float w, float h, float u0, float v0, float u1,
+						 float v1, float seed, float inten, float r, float g, float b, float a)
+{
+	EnsureMode(M_FX);
+
+	float hw = w * 0.5f;
+	float hh = h * 0.5f;
+	float um = (u0 + u1) * 0.5f;
+	float vm = (v0 + v1) * 0.5f;
+
+	// 아래·왼·위·오른 꼭짓점에 월드 좌표를 물려 타일 경계 없이 이어지게 한다
+	PushFx(cx, cy - hh, u1, v1, mode, seed, inten, r, g, b, a);
+	PushFx(cx - hw, cy, u0, v1, mode, seed, inten, r, g, b, a);
+	PushFx(cx, cy + hh, u0, v0, mode, seed, inten, r, g, b, a);
+	PushFx(cx, cy - hh, u1, v1, mode, seed, inten, r, g, b, a);
+	PushFx(cx, cy + hh, u0, v0, mode, seed, inten, r, g, b, a);
+	PushFx(cx + hw, cy, u1, v0, mode, seed, inten, r, g, b, a);
+
+	(void)um;
+	(void)vm;
 }

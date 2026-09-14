@@ -2,6 +2,10 @@
 #include "Game.h"
 #include "Renderer.h"
 #include "Iso.h"
+#include "Mesh.h"
+#include "Rpg.h"
+
+#include <windows.h>
 
 #include "Dependencies\freeglut.h"
 
@@ -62,8 +66,13 @@ void Game::Init(Renderer* renderer, int windowW, int windowH)
 	m_World.EnsureAround(m_PX, m_PY, 3);
 	m_Beasts.Init(m_World, m_PX, m_PY);
 
+	m_Meshes.LoadOrBuild("Cache/models.bin");
+
 	m_F.Init(m_R, 17);
 	m_FB.Init(m_R, 27);
+
+	StatsInit(&m_Stats);
+	for (int i = 0; i < 48; ++i) m_Texts[i].alive = false;
 
 	m_PlayerStyle = MakeStyle(0.26f, 0.24f, 0.30f, 1, 3, false, 7u);
 	m_PlayerStyle.cloakOn = true;
@@ -89,6 +98,7 @@ void Game::Init(Renderer* renderer, int windowW, int windowH)
 		m_Motes[i].a = 0.06f + Frand() * 0.20f;
 		m_Motes[i].s = 1.f + Frand() * 2.4f;
 	}
+
 	for (int i = 0; i < 32; ++i) m_Puffs[i].life = 0.f;
 	for (int i = 0; i < TC * TC; ++i) m_ToneStamp[i] = -1;
 
@@ -107,11 +117,13 @@ void Game::OnKeyDown(unsigned char key)
 {
 	if (key >= 'A' && key <= 'Z') key = key - 'A' + 'a';
 	m_Keys[key] = true;
+
 	if (key == 27)
 	{
 		glutLeaveMainLoop();
 		return;
 	}
+
 	if (key == 'e')
 	{
 		if (m_State == GS_DIALOG)
@@ -119,7 +131,20 @@ void Game::OnKeyDown(unsigned char key)
 		else if (m_State == GS_PLAY)
 			TryInteract();
 	}
+
 	if (key == 9) m_LedgerOpen = !m_LedgerOpen;
+	if (key == 'c') m_StatOpen = !m_StatOpen;
+
+	if (m_State == GS_PLAY && m_Mode == MODE_LEVEL1)
+	{
+		if (key == ' ') DoAttack();
+		if (key == '1') SpendPoint(0);
+		if (key == '2') SpendPoint(1);
+		if (key == '3') SpendPoint(2);
+	}
+
+	// 개발용 — 튜토리얼을 건너뛰고 첫 레벨로 들어간다
+	if (key == '9' && m_Mode == MODE_TUTORIAL) EnterLevel1();
 }
 
 void Game::OnKeyUp(unsigned char key)
@@ -138,16 +163,19 @@ void Game::TryInteract()
 {
 	int best = -1;
 	float bestD = 2.0f;
+
 	for (int i = 0; i < NPC_COUNT; ++i)
 	{
 		float dx = m_World.npcs[i].hx - m_PX, dy = m_World.npcs[i].hy - m_PY;
 		float d = sqrtf(dx * dx + dy * dy);
+
 		if (d < bestD)
 		{
 			bestD = d;
 			best = i;
 		}
 	}
+
 	if (best >= 0)
 	{
 		const Npc& n = m_World.npcs[best];
@@ -160,13 +188,16 @@ void Game::TryInteract()
 			m_Lines = n.lines;
 			m_LineCount = n.lineCount;
 		}
+
 		m_State = GS_DIALOG;
 		return;
 	}
+
 	for (int dy = -1; dy <= 1; ++dy)
 		for (int dx = -1; dx <= 1; ++dx)
 		{
 			int tx = (int)floorf(m_PX + 0.5f) + dx, ty = (int)floorf(m_PY + 0.5f) + dy, idx = 0;
+
 			if (m_World.TakeRuin(tx, ty, &idx))
 			{
 				if (!m_FoundFragment[idx])
@@ -174,6 +205,7 @@ void Game::TryInteract()
 					m_FoundFragment[idx] = true;
 					++m_Fragments;
 				}
+
 				Toast(World_FieldRecord(idx));
 				return;
 			}
@@ -186,6 +218,7 @@ void Game::AdvanceDialog()
 	if (m_LineIdx < m_LineCount) return;
 
 	const Npc& n = m_World.npcs[m_TalkingTo];
+
 	if (n.recordId >= 0 && !m_Recorded[n.recordId])
 	{
 		m_Recorded[n.recordId] = true;
@@ -198,11 +231,15 @@ void Game::AdvanceDialog()
 	else if (n.isElder && m_RecordCount >= 3 && !m_Reported)
 	{
 		m_Reported = true;
-		m_State = GS_END;
-		m_EndTimer = 0.f;
+		m_State = GS_PLAY;
+		m_TalkingTo = -1;
+
 		if (m_R) m_R->SetColorFilter(0.18f, 0.96f, 1.f);
+
+		EnterLevel1();
 		return;
 	}
+
 	m_State = GS_PLAY;
 	m_TalkingTo = -1;
 }
@@ -229,12 +266,14 @@ void Game::Update(float dt)
 	if (m_R) m_R->SetTime(m_Time);
 	m_FpsAcc += dt;
 	++m_FpsFrames;
+
 	if (m_FpsAcc >= 0.4f)
 	{
 		m_Fps = m_FpsFrames / m_FpsAcc;
 		m_FpsAcc = 0.f;
 		m_FpsFrames = 0;
 	}
+
 	if (m_State == GS_END)
 		m_EndTimer += dt;
 	else
@@ -249,14 +288,17 @@ void Game::Update(float dt)
 	{
 		m_Motes[i].x += m_Motes[i].vx * dt;
 		m_Motes[i].y += m_Motes[i].vy * dt;
+
 		if (m_Motes[i].y > m_H * 0.5f)
 		{
 			m_Motes[i].y = -m_H * 0.5f;
 			m_Motes[i].x = (Frand() - 0.5f) * m_W;
 		}
+
 		if (m_Motes[i].x > m_W * 0.5f) m_Motes[i].x = -m_W * 0.5f;
 		if (m_Motes[i].x < -m_W * 0.5f) m_Motes[i].x = m_W * 0.5f;
 	}
+
 	for (int i = 0; i < 32; ++i)
 		if (m_Puffs[i].life > 0.f)
 		{
@@ -264,7 +306,16 @@ void Game::Update(float dt)
 			if (m_Puffs[i].t >= m_Puffs[i].life) m_Puffs[i].life = 0.f;
 		}
 
-	m_Beasts.Update(dt, m_World, m_PX, m_PY);
+	if (m_Mode == MODE_TUTORIAL)
+	{
+		m_Beasts.Update(dt, m_World, m_PX, m_PY);
+	}
+	else
+	{
+		m_Beasts.UpdateLevel(dt, &Game::LevelBlockedCb, this, m_PX, m_PY);
+		UpdateCombat(dt);
+		UpdateItems(dt);
+	}
 
 	if (m_State != GS_PLAY)
 	{
@@ -273,21 +324,25 @@ void Game::Update(float dt)
 	}
 
 	float mx = 0.f, my = 0.f;
+
 	if (m_Keys['w'])
 	{
 		mx -= 1.f;
 		my -= 1.f;
 	}
+
 	if (m_Keys['s'])
 	{
 		mx += 1.f;
 		my += 1.f;
 	}
+
 	if (m_Keys['a'])
 	{
 		mx -= 1.f;
 		my += 1.f;
 	}
+
 	if (m_Keys['d'])
 	{
 		mx += 1.f;
@@ -302,30 +357,31 @@ void Game::Update(float dt)
 	m_FaceY = my / len;
 	m_Walk += dt;
 
-	bool run = m_Keys[' '] != 0;
-	float speed = run ? 8.6f : 4.7f;
+	bool run = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
+	float speed = m_Stats.speed * (run ? 1.85f : 1.f);
 	float nx = m_PX + m_FaceX * speed * dt;
 	float ny = m_PY + m_FaceY * speed * dt;
 
-	if (!m_World.Blocked((int)floorf(nx + 0.5f), (int)floorf(m_PY + 0.5f))) m_PX = nx;
-	if (!m_World.Blocked((int)floorf(m_PX + 0.5f), (int)floorf(ny + 0.5f))) m_PY = ny;
+	if (!MapBlocked((int)floorf(nx + 0.5f), (int)floorf(m_PY + 0.5f))) m_PX = nx;
+	if (!MapBlocked((int)floorf(m_PX + 0.5f), (int)floorf(ny + 0.5f))) m_PY = ny;
 
 	// 발자국 먼지 / 물가 물결
 	m_StepTimer -= dt;
+
 	if (m_StepTimer <= 0.f)
 	{
 		m_StepTimer = run ? 0.16f : 0.28f;
 		int tx = (int)floorf(m_PX + 0.5f), ty = (int)floorf(m_PY + 0.5f);
-		unsigned char g = m_World.G(tx, ty);
-		bool nearWater = (m_World.G(tx + 1, ty) == G_WATER || m_World.G(tx, ty + 1) == G_WATER ||
-						  m_World.G(tx - 1, ty) == G_WATER || m_World.G(tx, ty - 1) == G_WATER);
+		unsigned char g = MapG(tx, ty);
+		bool nearWater = (MapG(tx + 1, ty) == G_WATER || MapG(tx, ty + 1) == G_WATER ||
+						  MapG(tx - 1, ty) == G_WATER || MapG(tx, ty - 1) == G_WATER);
 		if (g == G_SHORE && nearWater)
 			SpawnPuff(m_PX, m_PY, 1);
 		else if (g == G_PATH || g == G_DIRT || g == G_PLAZA)
 			SpawnPuff(m_PX, m_PY, 0);
 	}
 
-	m_World.EnsureAround(m_PX, m_PY, 3);
+	if (m_Mode == MODE_TUTORIAL) m_World.EnsureAround(m_PX, m_PY, 3);
 }
 
 /* ---------- 음영 ---------- */
@@ -339,6 +395,7 @@ float Game::FogT(float wx, float wy)
 void Game::LightAt(float sx, float sy, float* lr, float* lg, float* lb)
 {
 	float r = 0.f, g = 0.f, b = 0.f;
+
 	for (int i = 0; i < m_LightCount; ++i)
 	{
 		float dx = sx - m_Lights[i].sx, dy = sy - m_Lights[i].sy;
@@ -351,6 +408,7 @@ void Game::LightAt(float sx, float sy, float* lr, float* lg, float* lb)
 		g += m_Lights[i].g * f;
 		b += m_Lights[i].b * f;
 	}
+
 	*lr = r;
 	*lg = g;
 	*lb = b;
@@ -374,19 +432,22 @@ float Game::ToneAt(int i, int j)
 	int gi = i - m_TCX0, gj = j - m_TCY0;
 	if (gi < 0 || gj < 0 || gi >= TC || gj >= TC) return World_GroundTone(i + 0.5f, j + 0.5f);
 	int k = gj * TC + gi;
+
 	if (m_ToneStamp[k] != m_Frame)
 	{
 		m_ToneStamp[k] = m_Frame;
 		m_ToneCache[k] = World_GroundTone(i + 0.5f, j + 0.5f);
 	}
+
 	return m_ToneCache[k];
 }
 
 void Game::DrawGround(int tx, int ty, float sx, float sy, float lr, float lg, float lb)
 {
-	unsigned char g = m_World.G(tx, ty);
+	unsigned char g = MapG(tx, ty);
 
 	float r, gg, b;
+
 	switch (g)
 	{
 	case G_PATH:
@@ -433,10 +494,12 @@ void Game::DrawGround(int tx, int ty, float sx, float sy, float lr, float lg, fl
 	static const int CI[4] = { 0, -1, -1, 0 };
 	static const int CJ[4] = { 0, 0, -1, -1 };
 	float c[16];
+
 	for (int i = 0; i < 4; ++i)
 	{
 		float k = 0.80f + ToneAt(tx + CI[i], ty + CJ[i]) * 0.42f;
 		float rr = r * k, rg = gg * k, rb = b * k;
+
 		if (g == G_WATER)
 		{
 			float wx = tx + CI[i] + 0.5f, wy = ty + CJ[i] + 0.5f;
@@ -446,17 +509,31 @@ void Game::DrawGround(int tx, int ty, float sx, float sy, float lr, float lg, fl
 			rg += w * 1.15f;
 			rb += w * 1.9f;
 		}
+
 		c[i * 4 + 0] = Lerp(rr, FOG_R, t) + lr;
 		c[i * 4 + 1] = Lerp(rg, FOG_G, t) + lg;
 		c[i * 4 + 2] = Lerp(rb, FOG_B, t) + lb;
 		c[i * 4 + 3] = 1.f;
 	}
+
+	if (g == G_WATER)
+	{
+		// 물결과 커스틱은 프래그먼트 셰이더가 그린다. UV 로 월드 좌표를 넘겨 타일 경계를 없앤다.
+		float inten = (1.f - t) + lr * 0.5f;
+		m_R->FxDiamond(1, sx, sy, Iso::TILE_W, Iso::TILE_H, (float)tx - 0.5f, (float)ty - 0.5f,
+					   (float)tx + 0.5f, (float)ty + 0.5f, 0.f, inten, 1.f, 1.f, 1.f, 1.f);
+
+		if (t > 0.f) m_R->Diamond(sx, sy, Iso::TILE_W, Iso::TILE_H, FOG_R, FOG_G, FOG_B, t * 0.9f);
+
+		return;
+	}
+
 	m_R->Diamond4(sx, sy, Iso::TILE_W, Iso::TILE_H, c);
 }
 
 void Game::DrawGroundDetail(int tx, int ty, float sx, float sy)
 {
-	unsigned char g = m_World.G(tx, ty);
+	unsigned char g = MapG(tx, ty);
 	unsigned int h = Hsh(tx, ty, 17);
 	float t = FogT((float)tx, (float)ty);
 	if (t > 0.52f) return;	 // 멀리 있는 디테일은 생략
@@ -469,6 +546,7 @@ void Game::DrawGroundDetail(int tx, int ty, float sx, float sy)
 	if (g == G_GRASS || g == G_MARSH)
 	{
 		int n = (h % 100 < 46) ? 3 : 1;
+
 		for (int i = 0; i < n; ++i)
 		{
 			unsigned int hh = Hsh(tx, ty, 31 + i);
@@ -494,6 +572,7 @@ void Game::DrawGroundDetail(int tx, int ty, float sx, float sy)
 		}
 		// 자갈
 		int n = 2 + (h % 2);
+
 		for (int i = 0; i < n; ++i)
 		{
 			unsigned int hh = Hsh(tx, ty, 71 + i);
@@ -515,6 +594,7 @@ void Game::DrawGroundDetail(int tx, int ty, float sx, float sy)
 	else if (g == G_SHORE)
 	{
 		int n = 2 + (h % 3);
+
 		for (int i = 0; i < n; ++i)
 		{
 			unsigned int hh = Hsh(tx, ty, 91 + i);
@@ -524,7 +604,8 @@ void Game::DrawGroundDetail(int tx, int ty, float sx, float sy)
 			m_R->Ellipse(sx + ox, sy + oy, s, s * 0.5f, 7, 0.26f * fade + lr * 0.5f, 0.25f * fade + lg * 0.5f,
 						 0.22f * fade + lb * 0.5f, 0.6f);
 		}
-		if (m_World.G(tx, ty + 1) == G_WATER)
+
+		if (MapG(tx, ty + 1) == G_WATER)
 		{
 			float f = 0.5f + sinf(m_Time * 1.7f + tx * 0.8f) * 0.5f;
 			m_R->Diamond(sx, sy - 6.f, Iso::TILE_W * 0.78f, Iso::TILE_H * 0.30f, 0.40f, 0.46f, 0.48f,
@@ -552,7 +633,7 @@ void Game::DrawGroundDetail(int tx, int ty, float sx, float sy)
 
 void Game::DrawShadow(int tx, int ty, float sx, float sy)
 {
-	unsigned char o = m_World.O(tx, ty);
+	unsigned char o = MapO(tx, ty);
 	if (o == O_NONE) return;
 	float t = FogT((float)tx, (float)ty);
 	if (t > 0.58f) return;
@@ -594,223 +675,118 @@ void Game::DrawShadow(int tx, int ty, float sx, float sy)
 	}
 }
 
-/* ---------- 집 (재질) ---------- */
-
-void Game::DrawHouse(int tx, int ty, float sx, float sy)
-{
-	const float HW = 32.f, HH = 16.f;
-	float lr, lg, lb;
-	LightAt(sx, sy + 20.f, &lr, &lg, &lb);
-	float t = FogT((float)tx, (float)ty);
-	unsigned int h = Hsh(tx, ty, 5);
-
-	// 기초 석재
-	float st[3] = { 0.166f, 0.160f, 0.152f };
-	Shade((float)tx, (float)ty, sx, sy, &st[0], &st[1], &st[2]);
-	m_R->IsoBox(sx, sy, HW, HH, 9.f, st[0], st[1], st[2]);
-	// 석재 이음
-	for (int i = 0; i < 5; ++i)
-	{
-		float u = -0.85f + i * 0.42f;
-		m_R->Quad(sx + u * HW, sy + HH * (1.f - fabsf(u)) * 0.0f + 1.f, sx + u * HW + 1.2f, sy + 2.f,
-				  sx + u * HW + 1.2f, sy + 8.f, sx + u * HW, sy + 7.f, 0.f, 0.f, 0.f, 0.22f * (1.f - t));
-	}
-
-	// 회벽
-	float wl[3] = { 0.262f, 0.246f, 0.216f };
-	Shade((float)tx, (float)ty, sx, sy + 20.f, &wl[0], &wl[1], &wl[2]);
-	float y0 = 9.f, y1 = 38.f;
-	// 좌면
-	m_R->Quad(sx - HW, sy + y0, sx, sy - HH + y0, sx, sy - HH + y1, sx - HW, sy + y1, wl[0] * 0.60f,
-			  wl[1] * 0.60f, wl[2] * 0.64f);
-	// 우면
-	m_R->Quad(sx, sy - HH + y0, sx + HW, sy + y0, sx + HW, sy + y1, sx, sy - HH + y1, wl[0], wl[1], wl[2]);
-
-	// 목골조 — 기둥과 사재
-	float bm[3] = { 0.112f, 0.082f, 0.062f };
-	Shade((float)tx, (float)ty, sx, sy + 22.f, &bm[0], &bm[1], &bm[2]);
-	for (int i = 0; i <= 3; ++i)
-	{
-		float u = i / 3.f;
-		float bx = Lerp(sx - HW, sx, u), by = Lerp(sy + y0, sy - HH + y0, u);
-		m_R->Quad(bx, by, bx + 2.6f, by, bx + 2.6f, by + (y1 - y0), bx, by + (y1 - y0), bm[0], bm[1], bm[2]);
-		float cx2 = Lerp(sx, sx + HW, u), cy2 = Lerp(sy - HH + y0, sy + y0, u);
-		m_R->Quad(cx2, cy2, cx2 + 2.6f, cy2, cx2 + 2.6f, cy2 + (y1 - y0), cx2, cy2 + (y1 - y0), bm[0] * 1.25f,
-				  bm[1] * 1.25f, bm[2] * 1.25f);
-	}
-	// 수평 띠장
-	m_R->Quad(sx - HW, sy + y0 + 15.f, sx, sy - HH + y0 + 15.f, sx, sy - HH + y0 + 18.f, sx - HW,
-			  sy + y0 + 18.f, bm[0] * 0.9f, bm[1] * 0.9f, bm[2] * 0.9f);
-	m_R->Quad(sx, sy - HH + y0 + 15.f, sx + HW, sy + y0 + 15.f, sx + HW, sy + y0 + 18.f, sx,
-			  sy - HH + y0 + 18.f, bm[0] * 1.15f, bm[1] * 1.15f, bm[2] * 1.15f);
-	// 사재
-	m_R->Quad(sx + 4.f, sy - HH + y0 + 2.f, sx + 6.6f, sy - HH + y0 + 2.f, sx + HW - 4.f, sy + y1 - 4.f,
-			  sx + HW - 6.6f, sy + y1 - 4.f, bm[0] * 1.1f, bm[1] * 1.1f, bm[2] * 1.1f);
-
-	// 문
-	float dr[3] = { 0.128f, 0.094f, 0.070f };
-	Shade((float)tx, (float)ty, sx, sy + 16.f, &dr[0], &dr[1], &dr[2]);
-	float dx0 = sx + 12.f, dy0 = sy + y0 + 6.f;
-	m_R->Quad(dx0, dy0, dx0 + 12.f, dy0 + 6.f, dx0 + 12.f, dy0 + 24.f, dx0, dy0 + 18.f, dr[0], dr[1], dr[2]);
-	m_R->Ellipse(dx0 + 10.f, dy0 + 14.f, 1.4f, 1.4f, 6, 0.42f, 0.34f, 0.16f, 1.f);
-
-	// 창 — 따뜻한 빛 (HDR로 1을 넘겨 블룸이 걸린다)
-	float fl = 0.90f + sinf(m_Time * 2.7f + tx * 1.9f + ty) * 0.10f;
-	float wx0 = sx - 22.f, wy0 = sy + y0 + 12.f;
-	m_R->Quad(wx0, wy0, wx0 + 11.f, wy0 + 5.5f, wx0 + 11.f, wy0 + 17.f, wx0, wy0 + 11.5f, 2.05f * fl,
-			  1.42f * fl, 0.66f * fl);
-	m_R->Quad(wx0 + 4.6f, wy0 + 2.f, wx0 + 6.f, wy0 + 2.7f, wx0 + 6.f, wy0 + 13.f, wx0 + 4.6f, wy0 + 12.3f,
-			  0.10f, 0.07f, 0.05f);
-	// 창빛이 벽에 번지는 느낌
-	m_R->Ellipse(wx0 + 5.f, wy0 + 8.f, 16.f, 12.f, 10, 0.55f, 0.36f, 0.14f, 0.13f);
-
-	// 이엉 지붕 — 층층이 겹친 이엉
-	float rf[3] = { 0.196f, 0.104f, 0.084f };
-	Shade((float)tx, (float)ty, sx, sy + 50.f, &rf[0], &rf[1], &rf[2]);
-	float by = sy + y1;
-	const int ROWS = 7;
-	for (int i = 0; i < ROWS; ++i)
-	{
-		float u0 = i / (float)ROWS, u1 = (i + 1) / (float)ROWS;
-		float k = 0.82f + i * 0.05f + ((h >> i) & 3) * 0.012f;
-		// 좌사면
-		float ax0 = Lerp(sx - HW, sx, u0), ay0 = Lerp(by, by + 22.f, u0);
-		float ax1 = Lerp(sx - HW, sx, u1), ay1 = Lerp(by, by + 22.f, u1);
-		m_R->Quad(ax0, ay0 - HH * (1.f - u0) * 0.0f, ax1, ay1, ax1, ay1 - 15.f, ax0, ay0 - 15.f,
-				  rf[0] * k * 0.72f, rf[1] * k * 0.72f, rf[2] * k * 0.76f);
-		// 우사면
-		float bx0 = Lerp(sx + HW, sx, u0), by0 = Lerp(by, by + 22.f, u0);
-		float bx1 = Lerp(sx + HW, sx, u1), by1 = Lerp(by, by + 22.f, u1);
-		m_R->Quad(bx0, by0, bx1, by1, bx1, by1 - 15.f, bx0, by0 - 15.f, rf[0] * k, rf[1] * k, rf[2] * k);
-	}
-	// 능선
-	m_R->Quad(sx - 3.f, by + 20.f, sx + 3.f, by + 20.f, sx + 3.f, by + 24.f, sx - 3.f, by + 24.f,
-			  rf[0] * 1.35f, rf[1] * 1.35f, rf[2] * 1.3f);
-
-	// 굴뚝과 연기
-	float cx3 = sx + 16.f, cy3 = by + 14.f;
-	m_R->IsoBox(cx3, cy3, 6.f, 3.f, 14.f, st[0] * 1.1f, st[1] * 1.1f, st[2] * 1.1f);
-	for (int i = 0; i < 4; ++i)
-	{
-		float ph = m_Time * 0.42f + i * 0.25f + (h % 100) * 0.01f;
-		float k = ph - floorf(ph);
-		float rise = k * 46.f;
-		m_R->Ellipse(cx3 + sinf(ph * 3.f + i) * 7.f, cy3 + 16.f + rise, 4.f + k * 11.f, 2.6f + k * 7.f, 9,
-					 0.30f, 0.31f, 0.33f, (1.f - k) * 0.14f * (1.f - t));
-	}
-}
-
 /* ---------- 오브젝트 ---------- */
 
 void Game::DrawObject(int tx, int ty, float sx, float sy)
 {
-	unsigned char o = m_World.O(tx, ty);
+	unsigned char o = MapO(tx, ty);
 	if (o == O_NONE) return;
-	if (o == O_HOUSE)
-	{
-		DrawHouse(tx, ty, sx, sy);
-		return;
-	}
 
-	float v = m_World.V(tx, ty) / 255.f;
+	float v = MapV(tx, ty) / 255.f;
 	float sway = sinf(m_Time * 0.95f + tx * 0.7f + ty * 0.4f) * 1.9f;
 	float t = FogT((float)tx, (float)ty);
+
+	float mul, addR, addG, addB;
+	MeshTint((float)tx, (float)ty, sx, sy, &mul, &addR, &addG, &addB);
+
+	// 캐싱해 둔 모델이 있으면 그대로 올린다
+	const char* meshName = 0;
 
 	switch (o)
 	{
 	case O_TREE:
-	{
-		float r = 0.104f, g = 0.072f, b = 0.056f;
-		Shade((float)tx, (float)ty, sx, sy, &r, &g, &b);
-		m_R->IsoBox(sx, sy, 4.2f, 2.1f, 24.f + v * 9.f, r, g, b);
-		float base = 30.f + v * 11.f;
-		float cr = 0.070f, cg = 0.132f, cb = 0.094f;
-		Shade((float)tx, (float)ty, sx, sy + base, &cr, &cg, &cb);
-		// 잎덩이로 실루엣을 부순다 (멀면 개수를 줄인다)
-		m_R->Ellipse(sx + sway, sy + base + 8.f, 31.f, 19.f, 10, cr * 0.78f, cg * 0.78f, cb * 0.80f, 1.f);
-		m_R->Ellipse(sx + sway * 1.5f, sy + base + 26.f, 21.f, 15.f, 9, cr * 1.22f, cg * 1.22f, cb * 1.16f,
-					 1.f);
-		if (t < 0.45f)
-		{
-			m_R->Ellipse(sx - 13.f + sway * 1.2f, sy + base + 17.f, 17.f, 12.f, 8, cr * 0.92f, cg * 0.92f,
-						 cb * 0.94f, 1.f);
-			m_R->Ellipse(sx + 13.f + sway * 1.2f, sy + base + 19.f, 16.f, 12.f, 8, cr, cg, cb, 1.f);
-			m_R->Ellipse(sx - 4.f + sway * 1.7f, sy + base + 33.f, 12.f, 8.5f, 8, cr * 1.5f, cg * 1.5f,
-						 cb * 1.36f, 1.f);
-		}
+		meshName = "tree";
 		break;
-	}
 	case O_PINE:
-	{
-		float r = 0.092f, g = 0.066f, b = 0.052f;
-		Shade((float)tx, (float)ty, sx, sy, &r, &g, &b);
-		m_R->IsoBox(sx, sy, 3.2f, 1.6f, 15.f, r, g, b);
-		float cr = 0.050f, cg = 0.100f, cb = 0.080f;
-		Shade((float)tx, (float)ty, sx, sy + 46.f, &cr, &cg, &cb);
-		for (int i = 0; i < 5; ++i)
-		{
-			float w = 48.f - i * 9.f;
-			float y = sy + 14.f + i * 14.f;
-			float f = 1.f + i * 0.13f;
-			float ox = sway * (i * 0.35f);
-			m_R->Tri(sx - w * 0.5f + ox, y, sx + w * 0.5f + ox, y, sx + ox * 1.2f, y + 25.f, cr * f, cg * f,
-					 cb * f);
-			if (t < 0.45f)
-				m_R->Tri(sx - w * 0.32f + ox, y + 3.f, sx - w * 0.05f + ox, y + 3.f, sx - w * 0.2f + ox,
-						 y + 16.f, cr * f * 1.3f, cg * f * 1.3f, cb * f * 1.22f);
-		}
+		meshName = "pine";
 		break;
-	}
-	case O_FENCE:
-	{
-		float r = 0.172f, g = 0.146f, b = 0.116f;
-		Shade((float)tx, (float)ty, sx, sy, &r, &g, &b);
-		m_R->Quad(sx - 30.f, sy + 3.f, sx - 30.f, sy + 8.f, sx + 30.f, sy + 8.f, sx + 30.f, sy + 3.f, r, g,
-				  b);
-		m_R->Quad(sx - 30.f, sy + 11.f, sx - 30.f, sy + 15.f, sx + 30.f, sy + 15.f, sx + 30.f, sy + 11.f,
-				  r * 0.88f, g * 0.88f, b * 0.88f);
-		m_R->IsoBox(sx - 26.f, sy, 2.6f, 1.3f, 19.f, r * 1.1f, g * 1.1f, b * 1.1f);
-		m_R->IsoBox(sx + 26.f, sy, 2.6f, 1.3f, 19.f, r * 1.1f, g * 1.1f, b * 1.1f);
-		break;
-	}
-	case O_WELL:
-	{
-		float r = 0.204f, g = 0.198f, b = 0.190f;
-		Shade((float)tx, (float)ty, sx, sy, &r, &g, &b);
-		m_R->IsoBox(sx, sy, 19.f, 9.5f, 16.f, r, g, b);
-		for (int i = 0; i < 6; ++i)
-		{
-			float a = 6.2831853f * i / 6.f;
-			m_R->Ellipse(sx + cosf(a) * 15.f, sy + 8.f + sinf(a) * 7.f, 3.4f, 2.2f, 6, r * 1.2f, g * 1.2f,
-						 b * 1.2f, 1.f);
-		}
-		m_R->Diamond(sx, sy + 16.f, 27.f, 13.5f, 0.024f, 0.036f, 0.050f);
-		float rip = 0.5f + sinf(m_Time * 1.3f) * 0.5f;
-		m_R->Ellipse(sx, sy + 16.f, 4.f + rip * 6.f, 2.f + rip * 3.f, 10, 0.20f, 0.30f, 0.38f,
-					 0.25f * (1.f - rip));
-		m_R->IsoBox(sx - 15.f, sy, 2.2f, 1.1f, 42.f, r * 0.7f, g * 0.7f, b * 0.7f);
-		m_R->IsoBox(sx + 15.f, sy, 2.2f, 1.1f, 42.f, r * 0.7f, g * 0.7f, b * 0.7f);
-		float rr = 0.158f, rg = 0.084f, rb = 0.066f;
-		Shade((float)tx, (float)ty, sx, sy + 50.f, &rr, &rg, &rb);
-		for (int i = 0; i < 4; ++i)
-			m_R->Diamond(sx, sy + 46.f + i * 2.6f, 50.f - i * 9.f, 23.f - i * 4.f, rr * (1.f + i * 0.1f),
-						 rg * (1.f + i * 0.1f), rb * (1.f + i * 0.1f));
-		break;
-	}
 	case O_ROCK:
-	{
-		float r = 0.156f, g = 0.160f, b = 0.164f;
-		Shade((float)tx, (float)ty, sx, sy, &r, &g, &b);
-		m_R->Ellipse(sx - 3.f, sy + 4.f + v * 3.f, 12.f + v * 5.f, 8.f + v * 4.f, 9, r, g, b, 1.f);
-		m_R->Ellipse(sx - 5.f, sy + 8.f + v * 4.f, 7.f + v * 3.f, 4.5f, 8, r * 1.3f, g * 1.3f, b * 1.3f, 1.f);
-		m_R->Ellipse(sx + 8.f, sy + 2.f, 6.f, 4.f, 7, r * 1.1f, g * 1.1f, b * 1.1f, 1.f);
+		meshName = "rock";
+		break;
+	case O_STUMP:
+		meshName = "stump";
+		break;
+	case O_CRATE:
+		meshName = "crate";
+		break;
+	case O_FENCE:
+		meshName = "fence";
+		break;
+	case O_WELL:
+		meshName = "well";
+		break;
+	case O_HOUSE:
+		meshName = "house";
+		break;
+	case O_LAMP:
+		meshName = "lamp";
+		break;
+	case O_RUIN:
+		meshName = "ruin";
+		break;
+	default:
 		break;
 	}
+
+	if (meshName)
+	{
+		const Mesh* m = m_Meshes.Find(meshName);
+
+		if (m)
+		{
+			float scale = 1.f;
+			if (o == O_TREE || o == O_PINE) scale = 0.92f + v * 0.20f;
+
+			m_R->DrawMesh(*m, sx, sy, mul, addR, addG, addB, 1.f, sway, scale);
+		}
+
+		// 모델 위에 얹는 셰이더 효과
+		if (o == O_LAMP)
+		{
+			float f2 = 1.f - t;
+			m_R->FxQuad(2, sx + 8.f, sy + 50.f, 150.f, 150.f, 0.f, 0.f, 1.f, 1.f, (float)(tx * 3 + ty), 0.55f,
+						1.00f, 0.72f, 0.34f, 0.90f * f2);
+			m_R->FxQuad(0, sx + 8.f, sy + 54.f, 16.f, 26.f, 0.f, 0.f, 1.f, 1.f, (float)(tx + ty * 5), 1.25f,
+						1.f, 1.f, 1.f, f2);
+		}
+		else if (o == O_HOUSE)
+		{
+			float fl = 0.90f + sinf(m_Time * 2.7f + tx * 1.9f + ty) * 0.10f;
+			m_R->Quad(sx - 22.f, sy + 21.f, sx - 11.f, sy + 26.5f, sx - 11.f, sy + 38.f, sx - 22.f,
+					  sy + 32.5f, 2.05f * fl, 1.42f * fl, 0.66f * fl);
+			m_R->FxQuad(2, sx - 16.f, sy + 29.f, 90.f, 90.f, 0.f, 0.f, 1.f, 1.f, (float)tx, 0.30f, 1.00f,
+						0.74f, 0.36f, 0.55f * (1.f - t));
+
+			// 굴뚝 연기
+			for (int i = 0; i < 3; ++i)
+			{
+				float ph = m_Time * 0.42f + i * 0.33f;
+				float k = ph - floorf(ph);
+				m_R->Ellipse(sx + 16.f + sinf(ph * 3.f + i) * 7.f, sy + 66.f + k * 46.f, 4.f + k * 11.f,
+							 2.6f + k * 7.f, 8, 0.30f, 0.31f, 0.33f, (1.f - k) * 0.13f * (1.f - t));
+			}
+		}
+		else if (o == O_RUIN)
+		{
+			float p = 0.45f + sinf(m_Time * 2.3f + tx) * 0.35f;
+			m_R->FxQuad(2, sx, sy + 21.f, 96.f, 96.f, 0.f, 0.f, 1.f, 1.f, (float)(tx * 7 + ty), 0.42f, 1.00f,
+						0.28f, 0.20f, 0.85f * (1.f - t));
+			m_R->Quad(sx - 4.f, sy + 17.f, sx - 3.f, sy + 26.f, sx + 4.f, sy + 25.f, sx + 4.f, sy + 16.f,
+					  1.30f * (0.6f + p * 0.5f), 0.42f, 0.30f);
+		}
+
+		return;
+	}
+
+	// 풀·꽃·갈대는 바람에 계속 흔들리므로 그때그때 그린다
+	switch (o)
+	{
 	case O_TUFT:
 	case O_FLOWER:
 	{
 		float r = 0.128f, g = 0.176f, b = 0.118f;
 		Shade((float)tx, (float)ty, sx, sy, &r, &g, &b);
+
 		for (int i = 0; i < 6; ++i)
 		{
 			float ox = -10.f + i * 3.6f;
@@ -819,6 +795,7 @@ void Game::DrawObject(int tx, int ty, float sx, float sy)
 					  sx + ox + 1.5f, sy, r * (0.85f + i * 0.05f), g * (0.85f + i * 0.05f),
 					  b * (0.85f + i * 0.05f));
 		}
+
 		if (o == O_FLOWER)
 		{
 			float fr = 0.52f, fg = 0.44f, fb = 0.24f;
@@ -826,75 +803,30 @@ void Game::DrawObject(int tx, int ty, float sx, float sy)
 			m_R->Ellipse(sx + 1.f, sy + 13.f, 2.4f, 2.4f, 7, fr, fg, fb, 1.f);
 			m_R->Ellipse(sx - 6.f, sy + 10.f, 1.8f, 1.8f, 6, fr, fg * 0.9f, fb, 1.f);
 		}
+
 		break;
 	}
+
 	case O_REED:
 	{
 		float r = 0.138f, g = 0.150f, b = 0.104f;
 		Shade((float)tx, (float)ty, sx, sy, &r, &g, &b);
+
 		for (int i = 0; i < 6; ++i)
 		{
 			float ox = -12.f + i * 4.6f;
 			float hh = 16.f + ((tx + ty * 2 + i) % 6) * 4.f;
 			m_R->Quad(sx + ox, sy, sx + ox + sway * 1.8f, sy + hh, sx + ox + 1.4f + sway * 1.8f, sy + hh,
 					  sx + ox + 1.4f, sy, r, g, b);
+
 			if (i % 2 == 0)
 				m_R->Ellipse(sx + ox + sway * 1.8f, sy + hh + 2.f, 1.6f, 3.2f, 6, r * 1.6f, g * 1.4f,
 							 b * 1.2f, 1.f);
 		}
+
 		break;
 	}
-	case O_STUMP:
-	{
-		float r = 0.134f, g = 0.098f, b = 0.072f;
-		Shade((float)tx, (float)ty, sx, sy, &r, &g, &b);
-		m_R->IsoBox(sx, sy, 12.f, 6.f, 9.f, r, g, b);
-		m_R->Ellipse(sx, sy + 9.f, 7.f, 3.5f, 9, r * 1.4f, g * 1.4f, b * 1.35f, 1.f);
-		break;
-	}
-	case O_CRATE:
-	{
-		float r = 0.152f, g = 0.118f, b = 0.086f;
-		Shade((float)tx, (float)ty, sx, sy, &r, &g, &b);
-		m_R->IsoBox(sx, sy, 11.f, 5.5f, 14.f, r, g, b);
-		m_R->Quad(sx - 11.f, sy + 7.f, sx, sy + 1.5f, sx, sy + 4.f, sx - 11.f, sy + 9.5f, r * 0.4f, g * 0.4f,
-				  b * 0.4f);
-		break;
-	}
-	case O_LAMP:
-	{
-		float r = 0.128f, g = 0.120f, b = 0.114f;
-		Shade((float)tx, (float)ty, sx, sy, &r, &g, &b);
-		m_R->IsoBox(sx, sy, 2.6f, 1.3f, 48.f, r, g, b);
-		m_R->Quad(sx - 1.f, sy + 46.f, sx + 9.f, sy + 50.f, sx + 9.f, sy + 48.f, sx - 1.f, sy + 44.f, r, g,
-				  b);
-		float fl = 0.88f + sinf(m_Time * 3.3f + tx) * 0.12f;
-		float f2 = 1.f - t;
-		for (int i = 5; i >= 1; --i)
-			m_R->Ellipse(sx + 8.f, sy + 50.f, 15.f * i, 11.f * i, 12, 1.00f, 0.70f, 0.32f,
-						 0.030f * fl * f2 / i);
-		// 램프 코어는 1을 넘겨 블룸을 만든다
-		m_R->Ellipse(sx + 8.f, sy + 50.f, 5.2f, 6.2f, 9, 3.2f * fl, 2.2f * fl, 0.95f * fl, 1.f);
-		m_R->Quad(sx + 3.f, sy + 44.f, sx + 3.f, sy + 57.f, sx + 13.f, sy + 57.f, sx + 13.f, sy + 44.f,
-				  r * 1.2f, g * 1.2f, b * 1.2f, 0.35f);
-		break;
-	}
-	case O_RUIN:
-	{
-		float r = 0.166f, g = 0.162f, b = 0.156f;
-		Shade((float)tx, (float)ty, sx, sy, &r, &g, &b);
-		m_R->Quad(sx - 24.f, sy - 2.f, sx - 27.f, sy + 7.f, sx - 3.f, sy + 15.f, sx + 3.f, sy + 4.f, r, g, b);
-		m_R->IsoBox(sx + 11.f, sy + 2.f, 8.f, 4.f, 22.f, r * 0.94f, g * 0.94f, b * 0.94f);
-		m_R->Quad(sx - 14.f, sy + 6.f, sx - 16.f, sy + 12.f, sx - 6.f, sy + 16.f, sx - 4.f, sy + 10.f,
-				  r * 1.15f, g * 1.15f, b * 1.15f);
-		float p = 0.45f + sinf(m_Time * 2.3f + tx) * 0.35f;
-		float f2 = 1.f - t;
-		for (int i = 4; i >= 1; --i)
-			m_R->Ellipse(sx, sy + 21.f, 8.f * i, 6.f * i, 10, 0.95f, 0.26f, 0.18f, 0.035f * p * f2 / i);
-		m_R->Quad(sx - 4.f, sy + 17.f, sx - 3.f, sy + 26.f, sx + 4.f, sy + 25.f, sx + 4.f, sy + 16.f,
-				  1.30f * (0.6f + p * 0.5f), 0.42f, 0.30f);
-		break;
-	}
+
 	default:
 		break;
 	}
@@ -934,7 +866,7 @@ void Game::DrawNpc(int i)
 	if (isNear) m_F.DrawShadowed(sx - 5.f, sy + 76.f, "E", 1.f, 0.88f, 0.52f, 1.f);
 }
 
-void Game::DrawBeast(int i)
+void Game::DrawEnemy(int i)
 {
 	const Beast& b = m_Beasts.At(i);
 	float sx, sy;
@@ -948,6 +880,7 @@ void Game::DrawBeast(int i)
 	CharSetFog(0.f, 0.f, 0.f, 0.f);
 
 	float d = sqrtf((b.x - m_PX) * (b.x - m_PX) + (b.y - m_PY) * (b.y - m_PY));
+
 	if (d < 6.f)
 	{
 		const char* nm = BeastName(b.kind);
@@ -1001,6 +934,75 @@ void Game::DrawHud()
 {
 	float hw = m_W * 0.5f, hh = m_H * 0.5f;
 	char buf[256];
+
+	if (m_Mode == MODE_LEVEL1)
+	{
+		// 체력과 경험치 막대
+		float bw = 300.f;
+		float hpk = m_Stats.hp / (float)m_Stats.maxHp;
+		if (hpk < 0.f) hpk = 0.f;
+
+		m_R->Rect(-hw + 24.f + bw * 0.5f, -hh + 74.f, bw + 4.f, 20.f, 0.02f, 0.03f, 0.03f, 0.80f);
+		m_R->Rect(-hw + 24.f + bw * hpk * 0.5f, -hh + 74.f, bw * hpk, 16.f, 0.62f, 0.16f, 0.14f, 0.98f);
+
+		float xpk = m_Stats.xp / (float)m_Stats.xpNext;
+		if (xpk > 1.f) xpk = 1.f;
+
+		m_R->Rect(-hw + 24.f + bw * 0.5f, -hh + 54.f, bw + 4.f, 10.f, 0.02f, 0.03f, 0.03f, 0.80f);
+		m_R->Rect(-hw + 24.f + bw * xpk * 0.5f, -hh + 54.f, bw * xpk, 7.f, 0.18f, 0.56f, 0.62f, 0.98f);
+
+		sprintf_s(buf, "%d / %d", m_Stats.hp, m_Stats.maxHp);
+		m_F.DrawShadowed(-hw + 32.f, -hh + 84.f, buf, 0.92f, 0.86f, 0.80f);
+
+		sprintf_s(buf, "Lv %d", m_Stats.level);
+		m_FB.DrawShadowed(-hw + 24.f + bw + 18.f, -hh + 86.f, buf, 0.90f, 0.80f, 0.60f);
+
+		if (m_Stats.points > 0)
+			m_F.DrawShadowed(-hw + 24.f + bw + 18.f, -hh + 54.f, "[C] 스탯 분배 가능", 1.3f, 1.15f, 0.55f);
+
+		// 피격 시 화면을 붉게 물들인다
+		if (m_HurtFlash > 0.f)
+			m_R->Rect(0.f, 0.f, (float)m_W, (float)m_H, 0.55f, 0.06f, 0.05f, m_HurtFlash * 0.35f);
+
+		sprintf_s(buf, "남은 적 %d        처치 %d        %.0f FPS", m_Beasts.AliveCount(), m_Stats.kills,
+				  m_Fps);
+		m_F.DrawShadowed(-hw + 22.f, hh - 22.f, buf, 0.78f, 0.74f, 0.66f);
+
+		m_F.DrawShadowed(-hw + 22.f, -hh + 30.f,
+						 "WASD 이동   Shift 달리기   Space 공격   E 상호작용   C 능력   Esc 종료", 0.44f,
+						 0.48f, 0.46f);
+
+		if (m_StatOpen) DrawStatPanel();
+
+		if (m_Cleared)
+		{
+			m_R->Rect(0.f, 0.f, (float)m_W, (float)m_H, 0.f, 0.f, 0.f, 0.62f);
+			m_FB.DrawShadowed(-92.f, 92.f, "레벨 1 완료", 2.4f, 2.2f, 1.8f);
+
+			sprintf_s(buf, "레벨 %d        경험치 %d / %d", m_Stats.level, m_Stats.xp, m_Stats.xpNext);
+			m_F.DrawShadowed(-220.f, 40.f, buf, 1.3f, 1.25f, 1.15f);
+
+			sprintf_s(buf, "처치 %d        동전 %d        장부 조각 %d", m_Stats.kills, m_Stats.coins,
+					  m_Stats.shards);
+			m_F.DrawShadowed(-220.f, 10.f, buf, 1.1f, 1.05f, 0.98f);
+
+			sprintf_s(buf, "힘 %d   민첩 %d   체력 %d   (남은 포인트 %d)", m_Stats.str, m_Stats.agi,
+					  m_Stats.vit, m_Stats.points);
+			m_F.DrawShadowed(-220.f, -20.f, buf, 1.0f, 0.98f, 0.92f);
+
+			m_F.DrawShadowed(-220.f, -64.f, "C 로 남은 포인트를 쓰고, Esc 로 종료한다.", 0.7f, 0.72f, 0.70f);
+		}
+
+		if (m_ToastTimer > 0.f)
+		{
+			float a = m_ToastTimer > 1.f ? 1.f : m_ToastTimer;
+			float w = m_F.Measure(m_Toast);
+			m_R->Rect(0.f, hh - 98.f, w + 44.f, 40.f, 0.026f, 0.034f, 0.038f, 0.82f * a);
+			m_F.DrawShadowed(-w * 0.5f, hh - 88.f, m_Toast, 0.86f, 0.80f, 0.70f, a);
+		}
+
+		return;
+	}
 
 	m_R->Rect(-hw + 156.f, hh - 46.f, 300.f, 66.f, 0.026f, 0.034f, 0.038f, 0.60f);
 	m_R->Rect(-hw + 156.f, hh - 79.f, 300.f, 1.4f, 0.44f, 0.16f, 0.12f, 0.85f);
@@ -1057,6 +1059,7 @@ void Game::DrawHud()
 	if (m_State == GS_END)
 	{
 		m_R->SetFade(Clamp01(m_EndTimer * 0.35f) * 0.80f);
+
 		if (m_EndTimer > 1.0f)
 		{
 			float t = Clamp01((m_EndTimer - 1.f) * 0.8f);
@@ -1064,6 +1067,7 @@ void Game::DrawHud()
 			m_F.DrawShadowed(-300.f, 0.f, "세 건이 접수되었다. 촌장은 당신의 이름을 적으려 했고,", 1.6f,
 							 1.55f, 1.45f, t);
 			m_F.DrawShadowed(-300.f, -26.f, "그 칸은 비어 있는 채로 남았다.", 1.6f, 1.55f, 1.45f, t);
+
 			if (m_EndTimer > 2.6f)
 			{
 				float t2 = Clamp01((m_EndTimer - 2.6f) * 0.8f);
@@ -1092,6 +1096,7 @@ void Game::Render()
 	float ccx[4] = { -hw, hw, -hw, hw };
 	float ccy[4] = { -hh, -hh, hh, hh };
 	int minX = 1 << 29, maxX = -(1 << 29), minY = 1 << 29, maxY = -(1 << 29);
+
 	for (int i = 0; i < 4; ++i)
 	{
 		float wx, wy;
@@ -1102,6 +1107,7 @@ void Game::Render()
 		if (iy - 1 < minY) minY = iy - 1;
 		if (iy + 2 > maxY) maxY = iy + 2;
 	}
+
 	m_TCX0 = minX - 1;
 	m_TCY0 = minY - 1;
 
@@ -1116,11 +1122,12 @@ void Game::Render()
 			float sx, sy;
 			ToScreen((float)tx, (float)ty, &sx, &sy);
 			if (!VISIBLE(sx, sy)) continue;
-			unsigned char o = m_World.O(tx, ty);
+			unsigned char o = MapO(tx, ty);
 			if (o != O_LAMP && o != O_HOUSE && o != O_RUIN) continue;
 			Light& L = m_Lights[m_LightCount++];
 			L.sx = sx + (o == O_LAMP ? 8.f : 0.f);
 			L.sy = sy + (o == O_LAMP ? 50.f : 16.f);
+
 			if (o == O_RUIN)
 			{
 				L.r = 0.16f;
@@ -1173,6 +1180,7 @@ void Game::Render()
 		if (!VISIBLE(sx, sy)) continue;
 		m_R->SoftShadow(sx + 5.f, sy - 1.f, 8.5f, 4.2f, (1.f - FogT(m_World.npcs[i].hx, m_World.npcs[i].hy)));
 	}
+
 	for (int i = 0; i < m_Beasts.Count(); ++i)
 	{
 		const Beast& b = m_Beasts.At(i);
@@ -1181,11 +1189,13 @@ void Game::Render()
 		if (!VISIBLE(sx, sy)) continue;
 		m_R->SoftShadow(sx + 5.f, sy - 1.f, 11.f, 4.6f, (1.f - FogT(b.x, b.y)) * 0.9f);
 	}
+
 	{
 		float sx, sy;
 		ToScreen(m_PX, m_PY, &sx, &sy);
 		m_R->SoftShadow(sx + 5.f, sy - 1.f, 9.f, 4.4f, 1.f);
 	}
+
 	DrawPuffs();
 
 	// 4) 오브젝트와 캐릭터 — depth 오름차순
@@ -1200,7 +1210,8 @@ void Game::Render()
 			if (!VISIBLE(sx, sy)) continue;
 			DrawObject(tx, ty, sx, sy);
 		}
-		for (int i = 0; i < NPC_COUNT; ++i)
+
+		for (int i = 0; m_Mode == MODE_TUTORIAL && i < NPC_COUNT; ++i)
 			if ((int)floorf(m_World.npcs[i].hx + m_World.npcs[i].hy) == s)
 			{
 				float sx, sy;
@@ -1213,14 +1224,536 @@ void Game::Render()
 			if ((int)floorf(b.x + b.y) != s) continue;
 			float sx, sy;
 			ToScreen(b.x, b.y, &sx, &sy);
-			if (VISIBLE(sx, sy)) DrawBeast(i);
+			if (VISIBLE(sx, sy)) DrawEnemy(i);
 		}
+
+		for (size_t k = 0; k < m_Items.size(); ++k)
+		{
+			const Item& it = m_Items[k];
+			if (!it.alive || (int)floorf(it.x + it.y) != s) continue;
+
+			DrawItem(it);
+		}
+
+		if (m_Mode == MODE_LEVEL1)
+		{
+			int fx = m_Level.SpawnX();
+			int fy = m_Level.SpawnY();
+
+			if (fx + fy == s)
+			{
+				float sx, sy;
+				ToScreen((float)fx, (float)fy, &sx, &sy);
+
+				if (VISIBLE(sx, sy))
+				{
+					// 시작 지점의 모닥불 — 불꽃은 셰이더가 그린다
+					const Mesh* st = m_Meshes.Find("rock");
+					if (st) m_R->DrawMesh(*st, sx, sy, 1.f, 0.f, 0.f, 0.f, 1.f, 0.f, 0.55f);
+
+					m_R->FxQuad(0, sx, sy + 20.f, 40.f, 58.f, 0.f, 0.f, 1.f, 1.f, 3.7f, 1.35f, 1.f, 1.f, 1.f,
+								1.f);
+					m_R->FxQuad(2, sx, sy + 16.f, 210.f, 210.f, 0.f, 0.f, 1.f, 1.f, 1.3f, 0.62f, 1.00f, 0.66f,
+								0.30f, 0.95f);
+				}
+			}
+
+			int gx = m_Level.ExitX();
+			int gy = m_Level.ExitY();
+
+			if (gx + gy == s)
+			{
+				float sx, sy;
+				ToScreen((float)gx, (float)gy, &sx, &sy);
+
+				if (VISIBLE(sx, sy))
+				{
+					const Mesh* gm = m_Meshes.Find("gate");
+					if (gm) m_R->DrawMesh(*gm, sx, sy, 1.f, 0.f, 0.f, 0.f);
+
+					m_R->FxQuad(2, sx, sy + 30.f, 150.f, 150.f, 0.f, 0.f, 1.f, 1.f, 9.1f, 0.5f, 0.45f, 0.85f,
+								1.00f, 0.9f);
+				}
+			}
+		}
+
 		if ((int)floorf(m_PX + m_PY) == s) DrawPlayer();
 	}
 
 #undef VISIBLE
 
+	if (m_AtkAnim > 0.f)
+	{
+		float sx, sy;
+		ToScreen(m_PX, m_PY, &sx, &sy);
+		float k = m_AtkAnim / 0.18f;
+		float ax = (m_FaceX - m_FaceY) * 30.f;
+		float ay = -(m_FaceX + m_FaceY) * 15.f;
+
+		for (int i = 0; i < 5; ++i)
+		{
+			float f = i / 4.f;
+			m_R->Ellipse(sx + ax * (0.5f + f * 0.7f), sy + 20.f + ay * (0.5f + f * 0.7f), 16.f - i * 2.f,
+						 9.f - i, 8, 1.5f, 1.35f, 1.05f, k * 0.30f);
+		}
+	}
+
 	DrawMotes();
+	DrawTexts();
 	DrawHud();
 	m_R->EndFrame();
+}
+
+/* ---------- 지형 접근 ---------- */
+
+unsigned char Game::MapG(int x, int y)
+{
+	return (m_Mode == MODE_TUTORIAL) ? m_World.G(x, y) : m_Level.G(x, y);
+}
+
+unsigned char Game::MapO(int x, int y)
+{
+	return (m_Mode == MODE_TUTORIAL) ? m_World.O(x, y) : m_Level.O(x, y);
+}
+
+unsigned char Game::MapV(int x, int y)
+{
+	return (m_Mode == MODE_TUTORIAL) ? m_World.V(x, y) : m_Level.V(x, y);
+}
+
+bool Game::MapBlocked(int x, int y)
+{
+	return (m_Mode == MODE_TUTORIAL) ? m_World.Blocked(x, y) : m_Level.Blocked(x, y);
+}
+
+bool Game::LevelBlockedCb(void* ctx, int x, int y)
+{
+	return ((Game*)ctx)->m_Level.Blocked(x, y);
+}
+
+/* ---------- 레벨 진입 ---------- */
+
+void Game::EnterLevel1()
+{
+	m_Mode = MODE_LEVEL1;
+
+	unsigned int seed = (unsigned int)(m_Time * 1000.f) ^ 0x9E3779B9u;
+	m_Level.Generate(seed);
+
+	m_PX = m_Level.SpawnX() + 0.5f;
+	m_PY = m_Level.SpawnY() + 0.5f;
+	m_CamWX = m_PX;
+	m_CamWY = m_PY;
+
+	m_Beasts.InitLevel(m_Level.Spawns(), seed + 17u);
+
+	m_Items.clear();
+	const std::vector<SpawnPoint>& sp = m_Level.Spawns();
+
+	for (size_t i = 0; i < sp.size(); ++i)
+	{
+		if (sp[i].tag == 1)
+		{
+			int kind = (i % 3 == 0) ? IT_POTION : ((i % 3 == 1) ? IT_COIN : IT_SHARD);
+			AddItem(sp[i].x + 0.5f, sp[i].y + 0.5f, kind, false);
+		}
+		else if (sp[i].tag == 2)
+		{
+			AddItem(sp[i].x + 0.5f, sp[i].y + 0.5f, IT_CHEST, false);
+		}
+	}
+
+	m_Cleared = false;
+	m_ClearTimer = 0.f;
+	m_State = GS_PLAY;
+	m_LedgerOpen = false;
+
+	if (m_R) m_R->SetFade(0.f);
+
+	char buf[160];
+	sprintf_s(buf, "첫 레벨 — 적을 처치해 경험치를 모으고 출구로 가라.  (적 %d)", m_Beasts.AliveCount());
+	Toast(buf);
+}
+
+/* ---------- 전투 ---------- */
+
+void Game::AddText(float x, float y, const char* s, float r, float g, float b)
+{
+	for (int i = 0; i < 48; ++i)
+	{
+		if (m_Texts[i].alive) continue;
+
+		m_Texts[i].alive = true;
+		m_Texts[i].x = x;
+		m_Texts[i].y = y;
+		m_Texts[i].t = 0.f;
+		m_Texts[i].r = r;
+		m_Texts[i].g = g;
+		m_Texts[i].b = b;
+		sprintf_s(m_Texts[i].s, "%s", s);
+		return;
+	}
+}
+
+void Game::AddItem(float x, float y, int kind, bool scatter)
+{
+	Item it;
+	it.x = x;
+	it.y = y;
+	it.kind = kind;
+	it.t = 0.f;
+	it.alive = true;
+	it.vx = 0.f;
+	it.vy = 0.f;
+
+	if (scatter)
+	{
+		float a = (rand() % 628) * 0.01f;
+		float sp = 1.4f + (rand() % 100) * 0.012f;
+		it.vx = cosf(a) * sp;
+		it.vy = sinf(a) * sp;
+	}
+
+	m_Items.push_back(it);
+}
+
+void Game::DoAttack()
+{
+	if (m_AtkCd > 0.f) return;
+
+	m_AtkCd = 0.46f / m_Stats.atkSpeed;
+	m_AtkAnim = 0.18f;
+	m_NoCombat = 0.f;
+
+	const float REACH = 1.95f;
+	int hits = 0;
+
+	for (int i = 0; i < m_Beasts.Count(); ++i)
+	{
+		Beast* b = m_Beasts.Mutable(i);
+		if (!b->alive) continue;
+
+		float dx = b->x - m_PX;
+		float dy = b->y - m_PY;
+		float d = sqrtf(dx * dx + dy * dy);
+		if (d > REACH || d < 0.0001f) continue;
+
+		// 바라보는 쪽 반원만 맞는다
+		if ((dx / d) * m_FaceX + (dy / d) * m_FaceY < 0.15f) continue;
+
+		int dmg = m_Stats.atk + (rand() % 4) - 1;
+		if (dmg < 1) dmg = 1;
+
+		b->hp -= dmg;
+		b->hurt = 0.18f;
+		++hits;
+
+		char buf[24];
+		sprintf_s(buf, "%d", dmg);
+		AddText(b->x, b->y, buf, 1.6f, 1.2f, 0.9f);
+
+		if (b->hp <= 0)
+		{
+			b->alive = false;
+			++m_Stats.kills;
+			DropLoot(b->x, b->y, b->xp);
+		}
+	}
+
+	if (hits == 0) SpawnPuff(m_PX + m_FaceX * 0.8f, m_PY + m_FaceY * 0.8f, 0);
+}
+
+void Game::DropLoot(float x, float y, int xpAmount)
+{
+	int orbs = 2 + rand() % 3;
+	for (int i = 0; i < orbs; ++i) AddItem(x, y, IT_ORB, true);
+
+	if (rand() % 100 < 22) AddItem(x, y, IT_POTION, true);
+	if (rand() % 100 < 34) AddItem(x, y, IT_COIN, true);
+
+	// 구슬 하나가 주는 경험치를 미리 나눠 둔다
+	m_NoCombat = 0.f;
+	char buf[32];
+	sprintf_s(buf, "+%d 경험치", xpAmount);
+	AddText(x, y, buf, 0.5f, 1.3f, 1.4f);
+
+	if (StatsGainXp(&m_Stats, xpAmount))
+	{
+		sprintf_s(buf, "레벨 %d !", m_Stats.level);
+		AddText(m_PX, m_PY, buf, 1.6f, 1.5f, 0.6f);
+		Toast("레벨이 올랐다. C 를 눌러 스탯을 올려라.");
+	}
+}
+
+void Game::SpendPoint(int which)
+{
+	if (!StatsSpend(&m_Stats, which)) return;
+
+	const char* name = (which == 0) ? "힘" : ((which == 1) ? "민첩" : "체력");
+	char buf[48];
+	sprintf_s(buf, "%s 상승", name);
+	AddText(m_PX, m_PY, buf, 1.4f, 1.3f, 0.7f);
+}
+
+void Game::UpdateCombat(float dt)
+{
+	if (m_AtkCd > 0.f) m_AtkCd -= dt;
+	if (m_AtkAnim > 0.f) m_AtkAnim -= dt;
+	if (m_HurtFlash > 0.f) m_HurtFlash -= dt;
+
+	m_NoCombat += dt;
+
+	for (int i = 0; i < 48; ++i)
+	{
+		if (!m_Texts[i].alive) continue;
+
+		m_Texts[i].t += dt;
+		if (m_Texts[i].t > 1.25f) m_Texts[i].alive = false;
+	}
+
+	// 적의 반격
+	for (int i = 0; i < m_Beasts.Count(); ++i)
+	{
+		Beast* b = m_Beasts.Mutable(i);
+		if (!b->alive || !b->hostile) continue;
+
+		float dx = m_PX - b->x;
+		float dy = m_PY - b->y;
+		float d = sqrtf(dx * dx + dy * dy);
+		if (d > 1.15f || b->atkCd > 0.f) continue;
+
+		b->atkCd = 1.35f;
+
+		int raw = (b->kind == BK_BOAR) ? 11 : 8;
+		int dmg = raw + (rand() % 4) - m_Stats.def;
+		if (dmg < 1) dmg = 1;
+
+		m_Stats.hp -= dmg;
+		m_HurtFlash = 0.25f;
+		m_NoCombat = 0.f;
+
+		char buf[24];
+		sprintf_s(buf, "-%d", dmg);
+		AddText(m_PX, m_PY, buf, 1.7f, 0.4f, 0.35f);
+
+		if (m_Stats.hp <= 0)
+		{
+			// 쓰러지면 시작 지점으로 돌아가고 경험치를 조금 잃는다
+			m_Stats.hp = m_Stats.maxHp;
+			m_Stats.xp = (int)(m_Stats.xp * 0.85f);
+			m_PX = m_Level.SpawnX() + 0.5f;
+			m_PY = m_Level.SpawnY() + 0.5f;
+			Toast("쓰러졌다. 시작 지점으로 돌아왔다. (경험치 15% 손실)");
+		}
+	}
+
+	// 전투가 없으면 천천히 회복한다
+	if (m_NoCombat > 4.f && m_Stats.hp < m_Stats.maxHp)
+	{
+		m_RegenT += dt;
+
+		if (m_RegenT >= 1.2f)
+		{
+			m_RegenT = 0.f;
+			m_Stats.hp += 2;
+			if (m_Stats.hp > m_Stats.maxHp) m_Stats.hp = m_Stats.maxHp;
+		}
+	}
+
+	// 출구 도달
+	if (!m_Cleared)
+	{
+		float dx = m_PX - (m_Level.ExitX() + 0.5f);
+		float dy = m_PY - (m_Level.ExitY() + 0.5f);
+
+		if (sqrtf(dx * dx + dy * dy) < 1.6f)
+		{
+			m_Cleared = true;
+			m_ClearTimer = 0.f;
+		}
+	}
+	else
+	{
+		m_ClearTimer += dt;
+	}
+}
+
+void Game::UpdateItems(float dt)
+{
+	const float PICK = 1.05f;
+	const float MAGNET = 2.6f;
+
+	for (size_t i = 0; i < m_Items.size(); ++i)
+	{
+		Item& it = m_Items[i];
+		if (!it.alive) continue;
+
+		it.t += dt;
+
+		// 떨어질 때의 관성
+		if (it.vx != 0.f || it.vy != 0.f)
+		{
+			it.x += it.vx * dt;
+			it.y += it.vy * dt;
+			it.vx *= 0.88f;
+			it.vy *= 0.88f;
+
+			if (fabsf(it.vx) + fabsf(it.vy) < 0.05f)
+			{
+				it.vx = 0.f;
+				it.vy = 0.f;
+			}
+		}
+
+		float dx = m_PX - it.x;
+		float dy = m_PY - it.y;
+		float d = sqrtf(dx * dx + dy * dy);
+
+		// 경험치 구슬은 가까이 가면 끌려온다
+		if (it.kind == IT_ORB && d < MAGNET && d > 0.01f)
+		{
+			it.x += (dx / d) * 4.2f * dt;
+			it.y += (dy / d) * 4.2f * dt;
+		}
+
+		if (it.kind == IT_CHEST) continue;	 // 상자는 E 로 연다
+		if (d > PICK) continue;
+
+		it.alive = false;
+		char buf[48];
+
+		switch (it.kind)
+		{
+		case IT_ORB:
+		{
+			int gain = 4 + m_Stats.level;
+
+			if (StatsGainXp(&m_Stats, gain))
+			{
+				sprintf_s(buf, "레벨 %d !", m_Stats.level);
+				AddText(m_PX, m_PY, buf, 1.6f, 1.5f, 0.6f);
+				Toast("레벨이 올랐다. C 를 눌러 스탯을 올려라.");
+			}
+
+			break;
+		}
+
+		case IT_POTION:
+		{
+			int heal = 24 + m_Stats.level * 3;
+			m_Stats.hp += heal;
+			if (m_Stats.hp > m_Stats.maxHp) m_Stats.hp = m_Stats.maxHp;
+
+			sprintf_s(buf, "+%d 회복", heal);
+			AddText(m_PX, m_PY, buf, 0.6f, 1.5f, 0.7f);
+			break;
+		}
+
+		case IT_COIN:
+			++m_Stats.coins;
+			break;
+
+		default:
+			++m_Stats.shards;
+			AddText(m_PX, m_PY, "장부 조각", 1.4f, 0.8f, 0.7f);
+			break;
+		}
+	}
+}
+
+/* ---------- 메시 색조 ---------- */
+
+// 캐싱된 메시는 색이 굳어 있으므로 안개는 곱으로, 조명은 합으로 얹는다.
+void Game::MeshTint(float wx, float wy, float sx, float sy, float* mul, float* addR, float* addG, float* addB)
+{
+	float lr, lg, lb;
+	LightAt(sx, sy + 20.f, &lr, &lg, &lb);
+
+	float t = FogT(wx, wy);
+	*mul = 1.f - t;
+	*addR = FOG_R * t + lr;
+	*addG = FOG_G * t + lg;
+	*addB = FOG_B * t + lb;
+}
+
+/* ---------- 아이템과 떠오르는 글자 ---------- */
+
+void Game::DrawItem(const Item& it)
+{
+	float sx, sy;
+	ToScreen(it.x, it.y, &sx, &sy);
+
+	float bob = sinf(m_Time * 2.6f + it.x * 1.7f + it.y) * 2.6f;
+	float mul, addR, addG, addB;
+	MeshTint(it.x, it.y, sx, sy, &mul, &addR, &addG, &addB);
+
+	m_R->SoftShadow(sx + 3.f, sy - 1.f, 7.f, 3.4f, (1.f - FogT(it.x, it.y)) * 0.8f);
+
+	const Mesh* m = m_Meshes.Find(MeshNameForItem(it.kind));
+	if (m) m_R->DrawMesh(*m, sx, sy + bob, mul, addR, addG, addB);
+
+	if (it.kind == IT_ORB)
+		m_R->FxQuad(2, sx, sy + 8.f + bob, 54.f, 54.f, 0.f, 0.f, 1.f, 1.f, it.x + it.y, 0.85f, 0.40f, 0.90f,
+					1.00f, 0.95f);
+	else if (it.kind == IT_CHEST)
+		m_R->FxQuad(2, sx, sy + 10.f, 70.f, 70.f, 0.f, 0.f, 1.f, 1.f, it.x, 0.35f, 1.00f, 0.80f, 0.35f, 0.8f);
+	else
+		m_R->FxQuad(2, sx, sy + 8.f + bob, 40.f, 40.f, 0.f, 0.f, 1.f, 1.f, it.x * 3.f, 0.30f, 0.90f, 0.86f,
+					0.70f, 0.7f);
+}
+
+void Game::DrawTexts()
+{
+	for (int i = 0; i < 48; ++i)
+	{
+		if (!m_Texts[i].alive) continue;
+
+		float sx, sy;
+		ToScreen(m_Texts[i].x, m_Texts[i].y, &sx, &sy);
+
+		float k = m_Texts[i].t / 1.25f;
+		float a = 1.f - k;
+		float w = m_F.Measure(m_Texts[i].s);
+
+		m_F.DrawShadowed(sx - w * 0.5f, sy + 44.f + k * 34.f, m_Texts[i].s, m_Texts[i].r, m_Texts[i].g,
+						 m_Texts[i].b, a);
+	}
+}
+
+/* ---------- 스탯 창 ---------- */
+
+void Game::DrawStatPanel()
+{
+	char buf[160];
+
+	m_R->Rect(0.f, 0.f, 560.f, 330.f, 0.024f, 0.032f, 0.036f, 0.96f);
+	m_R->Rect(0.f, 128.f, 560.f, 2.f, 0.50f, 0.17f, 0.12f, 1.f);
+
+	m_FB.DrawShadowed(-256.f, 154.f, "능력", 0.86f, 0.48f, 0.36f);
+
+	sprintf_s(buf, "레벨 %d        경험치 %d / %d", m_Stats.level, m_Stats.xp, m_Stats.xpNext);
+	m_F.DrawShadowed(-256.f, 104.f, buf, 0.86f, 0.82f, 0.74f);
+
+	sprintf_s(buf, "남은 포인트 %d", m_Stats.points);
+	m_F.DrawShadowed(-256.f, 76.f, buf, m_Stats.points > 0 ? 1.4f : 0.44f, m_Stats.points > 0 ? 1.2f : 0.46f,
+					 m_Stats.points > 0 ? 0.6f : 0.44f);
+
+	sprintf_s(buf, "[1]  힘   %-3d      공격력 %d", m_Stats.str, m_Stats.atk);
+	m_F.DrawShadowed(-256.f, 36.f, buf, 0.84f, 0.78f, 0.70f);
+
+	sprintf_s(buf, "[2]  민첩 %-3d      이동 %.1f   공격속도 %.2f", m_Stats.agi, m_Stats.speed,
+			  m_Stats.atkSpeed);
+	m_F.DrawShadowed(-256.f, 8.f, buf, 0.84f, 0.78f, 0.70f);
+
+	sprintf_s(buf, "[3]  체력 %-3d      최대 체력 %d   방어 %d", m_Stats.vit, m_Stats.maxHp, m_Stats.def);
+	m_F.DrawShadowed(-256.f, -20.f, buf, 0.84f, 0.78f, 0.70f);
+
+	sprintf_s(buf, "처치 %d      동전 %d      장부 조각 %d", m_Stats.kills, m_Stats.coins, m_Stats.shards);
+	m_F.DrawShadowed(-256.f, -66.f, buf, 0.58f, 0.60f, 0.57f);
+
+	m_F.DrawShadowed(-256.f, -104.f, "숫자 키로 포인트를 나눠 쓴다.  C 로 닫기", 0.48f, 0.50f, 0.48f);
+
+	sprintf_s(buf, "모델 캐시 %s      맵 조각 %d개      보정 %d회",
+			  m_Meshes.LoadedFromCache() ? "로드" : "생성", m_Level.RegionCount(), m_Level.RepairedCells());
+	m_F.DrawShadowed(-256.f, -136.f, buf, 0.30f, 0.33f, 0.32f);
 }

@@ -1,9 +1,14 @@
 ﻿#pragma once
 
-#include "World.h"
-#include "Text.h"
-#include "Char.h"
+#include <vector>
+
 #include "Actors.h"
+#include "Char.h"
+#include "Level.h"
+#include "Mesh.h"
+#include "Rpg.h"
+#include "Text.h"
+#include "World.h"
 
 class Renderer;
 
@@ -12,6 +17,13 @@ enum GameState
 	GS_PLAY = 0,
 	GS_DIALOG,
 	GS_END
+};
+
+// 튜토리얼 마을과 첫 레벨은 지형 소스가 다르다. 접근은 전부 Map* 함수를 거친다.
+enum GameMode
+{
+	MODE_TUTORIAL = 0,
+	MODE_LEVEL1
 };
 
 struct Light
@@ -27,8 +39,8 @@ struct Mote
 struct Puff
 {
 	float x, y, t, life;
-	int type;
-};	 // 0 먼지 1 물결
+	int type;	// 0 먼지 1 물결
+};
 
 class Game
 {
@@ -42,36 +54,63 @@ public:
 	void OnKeyUp(unsigned char key);
 
 private:
+	/* 지형 접근 — 모드에 따라 World 또는 Level 을 본다 */
+	unsigned char MapG(int x, int y);
+	unsigned char MapO(int x, int y);
+	unsigned char MapV(int x, int y);
+	bool MapBlocked(int x, int y);
+	static bool LevelBlockedCb(void* ctx, int x, int y);
+
+	void EnterLevel1();
+
+	/* 진행 */
 	void TryInteract();
 	void AdvanceDialog();
 	void Toast(const char* msg);
 	void SpawnPuff(float wx, float wy, int type);
 
+	/* 전투와 성장 */
+	void DoAttack();
+	void UpdateCombat(float dt);
+	void UpdateItems(float dt);
+	void DropLoot(float x, float y, int xpAmount);
+	void AddItem(float x, float y, int kind, bool scatter);
+	void AddText(float x, float y, const char* s, float r, float g, float b);
+	void SpendPoint(int which);
+
+	/* 그리기 */
 	float FogT(float wx, float wy);
 	void LightAt(float sx, float sy, float* lr, float* lg, float* lb);
 	void Shade(float wx, float wy, float sx, float sy, float* r, float* g, float* b);
+	void MeshTint(float wx, float wy, float sx, float sy, float* mul, float* addR, float* addG, float* addB);
 
 	float ToneAt(int i, int j);
 	void DrawGround(int tx, int ty, float sx, float sy, float lr, float lg, float lb);
 	void DrawGroundDetail(int tx, int ty, float sx, float sy);
 	void DrawShadow(int tx, int ty, float sx, float sy);
 	void DrawObject(int tx, int ty, float sx, float sy);
-	void DrawHouse(int tx, int ty, float sx, float sy);
 	void DrawNpc(int i);
-	void DrawBeast(int i);
+	void DrawEnemy(int i);
 	void DrawPlayer();
+	void DrawItem(const Item& it);
+	void DrawTexts();
 	void DrawPuffs();
 	void DrawMotes();
 	void DrawHud();
+	void DrawStatPanel();
 
 	void ToScreen(float wx, float wy, float* sx, float* sy);
 
 	Renderer* m_R = 0;
 	World m_World;
+	Level m_Level;
 	Beasts m_Beasts;
+	MeshLibrary m_Meshes;
 	TextRenderer m_F;
 	TextRenderer m_FB;
+
 	int m_W = 0, m_H = 0;
+	GameMode m_Mode = MODE_TUTORIAL;
 
 	float m_PX = (float)World::START_X;
 	float m_PY = (float)World::START_Y;
@@ -89,10 +128,12 @@ private:
 
 	GameState m_State = GS_PLAY;
 	bool m_LedgerOpen = false;
+	bool m_StatOpen = false;
 
 	const char* const* m_Lines = 0;
 	int m_LineCount = 0, m_LineIdx = 0, m_TalkingTo = -1;
 
+	/* 튜토리얼 퀘스트 */
 	bool m_Recorded[3] = { false, false, false };
 	int m_RecordCount = 0;
 	int m_Fragments = 0;
@@ -100,10 +141,21 @@ private:
 	bool m_Reported = false;
 	float m_EndTimer = 0.f;
 
+	/* 첫 레벨 */
+	Stats m_Stats;
+	std::vector<Item> m_Items;
+	FloatText m_Texts[48];
+	float m_AtkCd = 0.f;
+	float m_AtkAnim = 0.f;
+	float m_HurtFlash = 0.f;
+	float m_RegenT = 0.f;
+	float m_NoCombat = 0.f;
+	bool m_Cleared = false;
+	float m_ClearTimer = 0.f;
+
 	char m_Toast[256] = { 0 };
 	float m_ToastTimer = 0.f;
 
-	// 지면 톤 노이즈 캐시 — 꼭짓점은 인접 타일과 공유되므로 한 번만 계산한다
 	static const int TC = 136;
 	float m_ToneCache[TC * TC];
 	int m_ToneStamp[TC * TC];

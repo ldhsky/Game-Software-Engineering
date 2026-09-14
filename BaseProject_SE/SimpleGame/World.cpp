@@ -304,6 +304,7 @@ Chunk* World::Generate(int cx, int cy)
 			bool road = false;
 			if (wy == World_RoadY(wx) || wy == World_RoadY(wx) + 1) road = true;
 			if (wx == World_RoadX(wy) || wx == World_RoadX(wy) + 1) road = true;
+
 			if (road && g != G_WATER)
 			{
 				g = G_PATH;
@@ -447,9 +448,11 @@ void World::EnsureAround(float wx, float wy, int radiusChunks)
 
 	// 멀어진 청크 해제
 	if (m_Map.size() < 100) return;
+
 	for (std::unordered_map<long long, Chunk*>::iterator it = m_Map.begin(); it != m_Map.end();)
 	{
 		Chunk* c = it->second;
+
 		if (abs(c->cx - ccx) > radiusChunks + 2 || abs(c->cy - ccy) > radiusChunks + 2)
 		{
 			if (m_Last == c) m_Last = 0;

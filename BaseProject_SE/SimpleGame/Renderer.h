@@ -47,6 +47,16 @@ public:
 	// 부드러운 접지 그림자 — 여러 겹으로 감쇠
 	void SoftShadow(float cx, float cy, float rw, float rh, float alpha);
 
+	// 캐싱된 메시를 화면에 올린다. mul 은 안개 감쇠, add 는 조명 가산.
+	void DrawMesh(const struct Mesh& m, float sx, float sy, float mul, float addR, float addG, float addB,
+				  float alpha = 1.f, float sway = 0.f, float scale = 1.f);
+
+	// 셰이더로 그리는 효과. mode 0 불꽃 / 1 물결 / 2 빛무리
+	void FxQuad(int mode, float cx, float cy, float w, float h, float u0, float v0, float u1, float v1,
+				float seed, float inten, float r, float g, float b, float a);
+	void FxDiamond(int mode, float cx, float cy, float w, float h, float u0, float v0, float u1, float v1,
+				   float seed, float inten, float r, float g, float b, float a);
+
 	GLuint CreateAlphaTexture(int w, int h);
 	void UpdateAlphaTexture(GLuint tex, int x, int y, int w, int h, const unsigned char* px);
 
@@ -73,7 +83,8 @@ private:
 	{
 		M_NONE,
 		M_SHAPE,
-		M_GLYPH
+		M_GLYPH,
+		M_FX
 	};
 
 	void Initialize();
@@ -99,7 +110,13 @@ private:
 	int m_W = 0, m_H = 0;
 	int m_VertsLastFrame = 0;
 
-	GLuint m_ShapeProg = 0, m_GlyphProg = 0, m_PostProg = 0;
+	void PushFx(float x, float y, float u, float v, int mode, float seed, float inten, float r, float g,
+				float b, float a);
+
+	GLuint m_ShapeProg = 0, m_GlyphProg = 0, m_PostProg = 0, m_FxProg = 0;
+	GLuint m_FxVAO = 0, m_FxVBO = 0;
+	GLint m_uFxVP = -1, m_uFxTime = -1;
+	std::vector<float> m_FV;
 	GLuint m_ShapeVAO = 0, m_ShapeVBO = 0;
 	GLuint m_GlyphVAO = 0, m_GlyphVBO = 0;
 	GLuint m_PostVAO = 0, m_PostVBO = 0;
