@@ -1,0 +1,129 @@
+﻿#include "stdafx.h"
+#include "Scene.h"
+
+#include "Iso.h"
+
+#include <algorithm>
+
+Scene::Scene()
+{
+	m_Root = new Actor("root", AT_GROUP);
+	m_Root->cullExempt = true;
+	m_Root->layer = -1;
+}
+
+Scene::~Scene()
+{
+	delete m_Root;
+}
+
+Actor* Scene::Add(Actor* a, Actor* parent)
+{
+	if (!a) return 0;
+
+	(parent ? parent : m_Root)->AddChild(a);
+	return a;
+}
+
+void Scene::Clear()
+{
+	delete m_Root;
+
+	m_Root = new Actor("root", AT_GROUP);
+	m_Root->cullExempt = true;
+	m_Root->layer = -1;
+	m_Count = 0;
+	m_Drawn = 0;
+}
+
+void Scene::UpdateTree(Actor* a, float dt)
+{
+	if (!a->active) return;
+
+	++m_Count;
+	a->OnUpdate(dt);
+
+	// 갱신 중에 자식이 죽을 수 있으므로 복사본을 돌지 않고 인덱스로 훑는다
+	for (size_t i = 0; i < a->m_Children.size(); ++i) UpdateTree(a->m_Children[i], dt);
+}
+
+// 죽은 액터를 자식째 지운다. 뒤에서부터 지워야 인덱스가 밀리지 않는다.
+void Scene::Reap(Actor* a)
+{
+	for (size_t i = a->m_Children.size(); i-- > 0;)
+	{
+		Actor* c = a->m_Children[i];
+
+		if (c->IsDead())
+		{
+			a->m_Children.erase(a->m_Children.begin() + i);
+			c->m_Parent = 0;
+			delete c;
+			continue;
+		}
+
+		Reap(c);
+	}
+}
+
+void Scene::Update(float dt)
+{
+	m_Root->ApplyTransform(0.f, 0.f, 0.f, 1.f);
+
+	m_Count = 0;
+	UpdateTree(m_Root, dt);
+
+	Reap(m_Root);
+}
+
+void Scene::Collect(Actor* a, const DrawContext& ctx)
+{
+	if (!a->visible || a->IsDead()) return;
+
+	// 화면 밖이면 자신만 건너뛴다. 자식은 다른 자리에 있을 수 있으므로 계속 훑는다.
+	bool draw = true;
+
+	if (!a->cullExempt)
+	{
+		float sx, sy;
+		Iso::WorldToScreen(a->WorldX(), a->WorldY(), a->WorldZ(), &sx, &sy);
+		sx -= ctx.camSX;
+		sy -= ctx.camSY;
+
+		float m = a->cullRadius;
+		if (sx < -ctx.cullX - m || sx > ctx.cullX + m || sy < -ctx.cullY - m || sy > ctx.cullY + m)
+			draw = false;
+	}
+
+	if (draw && a->layer >= 0 && a->layer < LAYER_COUNT) m_Bucket[a->layer].push_back(a);
+
+	for (size_t i = 0; i < a->m_Children.size(); ++i) Collect(a->m_Children[i], ctx);
+}
+
+static bool ByDepth(const Actor* a, const Actor* b)
+{
+	return a->Depth() < b->Depth();
+}
+
+void Scene::Draw(const DrawContext& ctx)
+{
+	for (int i = 0; i < LAYER_COUNT; ++i) m_Bucket[i].clear();
+
+	Collect(m_Root, ctx);
+
+	// 뒤에서 앞으로 — 깊이가 큰 쪽이 화면 아래, 즉 더 앞이다
+	std::sort(m_Bucket[LAYER_OBJECT].begin(), m_Bucket[LAYER_OBJECT].end(), ByDepth);
+
+	m_Drawn = 0;
+
+	for (int L = 0; L < LAYER_COUNT; ++L)
+	{
+		std::vector<Actor*>& v = m_Bucket[L];
+
+		for (size_t i = 0; i < v.size(); ++i)
+		{
+			v[i]->OnDraw(ctx);
+			++m_Drawn;
+		}
+	}
+}

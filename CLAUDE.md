@@ -138,6 +138,53 @@ Visual Studio 2022 는 이 파일을 자동으로 인식한다. **Ctrl+K, Ctrl+D
 
 ---
 
+## 4-2. Actor 와 Scene Graph
+
+**화면에 놓이는 모든 것은 `Actor` 다.** 직접 `Renderer` 를 불러 무언가를 그리는 코드를
+새로 만들지 말 것 — 액터를 만들어 씬에 붙인다.
+
+### 구조
+
+```
+Scene (뿌리)
+ ├─ TerrainActor    LAYER_TERRAIN  지면 전체 (한 액터가 보이는 타일을 다 칠한다)
+ ├─ DecalActor      LAYER_DECAL    접지 그림자, 발자국
+ ├─ OverlayActor    LAYER_OVERLAY  부유 입자
+ ├─ props (그룹)
+ │   ├─ chunk (그룹)          튜토리얼 — 청크 단위로 붙었다 떨어진다
+ │   │   ├─ PropActor         나무·바위·집 …
+ │   │   └─ PropActor(등불)
+ │   │       ├─ EffectActor   빛무리 (자식)
+ │   │       └─ EffectActor   불꽃  (자식)
+ │   └─ MeshActor(모닥불/출구 문) + 자식 EffectActor
+ ├─ CharacterActor  NPC / 적 / 플레이어
+ └─ ItemActor       바닥의 아이템
+```
+
+### 규칙
+
+- **부모의 변환이 자식에 누적된다.** 등불을 옮기면 불꽃도 따라간다.
+  배율도 누적되므로 부모를 키우면 무리 전체가 커진다.
+- **그리기 순서는 층(layer)으로 먼저 가른다.** `LAYER_OBJECT` 만 깊이(`WorldX+WorldY`)로
+  정렬한다. 지면이 평면인데 같이 정렬되면 앞 타일이 인물을 덮는다 — 그래서 층을 나눴다.
+- 같은 칸에서 앞뒤를 고정하려면 `depthBias` 를 쓴다.
+- **그룹 액터는 `layer = -1`** 로 둔다. 그리지 않고 묶기만 한다.
+- `Kill()` 은 자신과 자식 전부를 다음 정리 때 지운다. 청크가 멀어지면 그룹만 죽이면 된다.
+- 지면을 타일마다 액터로 두지 않는다. 한 화면에 1000칸이 넘어 감당이 안 된다.
+  타일 위의 **소품**만 액터다.
+- 위치의 주인은 게임 로직이다. `CharacterActor` 와 `ItemActor` 는 `OnUpdate` 에서
+  게임 데이터를 읽어 자기 자리를 맞춘다.
+
+### 액터가 쓰는 Game 의 공개 함수
+
+`DrawTerrainPass` · `DrawDecalPass` · `DrawObjectAt` · `DrawItemAt` · `DrawNpc` ·
+`DrawEnemy` · `DrawPlayer` · `DrawMotes` · `FogAt` · `MeshTintAt` ·
+`PlayerPos` / `NpcPos` / `EnemyPos` / `EnemyVisible` / `ItemPos`
+
+`Game::Current()` 로 현재 인스턴스를 얻는다.
+
+---
+
 ## 5. 알려진 문제 (미해결)
 
 우선순위 순. 고칠 때는 사용자에게 확인 방법을 함께 알려준다.

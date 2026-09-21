@@ -7,6 +7,7 @@
 #include "Level.h"
 #include "Mesh.h"
 #include "Rpg.h"
+#include "Scene.h"
 #include "Text.h"
 #include "World.h"
 
@@ -53,6 +54,29 @@ public:
 	void OnKeyDown(unsigned char key);
 	void OnKeyUp(unsigned char key);
 
+	// 액터가 게임 데이터를 참조할 수 있도록 현재 인스턴스를 노출한다
+	static Game* Current() { return s_Current; }
+
+	/* 액터가 부르는 그리기 원시 함수 — 배치와 순서는 Scene 이 정한다 */
+	void DrawTerrainPass();
+	void DrawDecalPass();
+	void DrawObjectAt(int tx, int ty);
+	void DrawItemAt(int index);
+	void DrawNpc(int i);
+	void DrawEnemy(int i);
+	void DrawPlayer();
+	void DrawMotes();
+
+	/* 액터가 묻는 상태 */
+	float FogAt(float wx, float wy);
+	void MeshTintAt(float wx, float wy, float sx, float sy, float* mul, float* addR, float* addG,
+					float* addB);
+	void PlayerPos(float* x, float* y) const;
+	void NpcPos(int i, float* x, float* y) const;
+	void EnemyPos(int i, float* x, float* y) const;
+	bool EnemyVisible(int i) const;
+	bool ItemPos(int i, float* x, float* y) const;
+
 private:
 	/* 지형 접근 — 모드에 따라 World 또는 Level 을 본다 */
 	unsigned char MapG(int x, int y);
@@ -89,19 +113,29 @@ private:
 	void DrawGroundDetail(int tx, int ty, float sx, float sy);
 	void DrawShadow(int tx, int ty, float sx, float sy);
 	void DrawObject(int tx, int ty, float sx, float sy);
-	void DrawNpc(int i);
-	void DrawEnemy(int i);
-	void DrawPlayer();
 	void DrawItem(const Item& it);
 	void DrawTexts();
 	void DrawPuffs();
-	void DrawMotes();
 	void DrawHud();
 	void DrawStatPanel();
 
 	void ToScreen(float wx, float wy, float* sx, float* sy);
 
+	void BuildScene();
+	void SyncChunkProps();
+	void SpawnLevelProps();
+	void AddPropActor(Actor* parent, int tx, int ty, unsigned char obj);
+	void ComputeVisibleRange();
+
+	static Game* s_Current;
+
 	Renderer* m_R = 0;
+	Scene m_Scene;
+	Actor* m_PropRoot = 0;
+	std::vector<long long> m_ChunkKeys;
+	std::vector<Actor*> m_ChunkActors;
+	int m_MinX = 0, m_MaxX = 0, m_MinY = 0, m_MaxY = 0;
+
 	World m_World;
 	Level m_Level;
 	Beasts m_Beasts;

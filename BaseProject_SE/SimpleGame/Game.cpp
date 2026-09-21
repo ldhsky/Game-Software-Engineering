@@ -4,6 +4,7 @@
 #include "Iso.h"
 #include "Mesh.h"
 #include "Rpg.h"
+#include "SceneActors.h"
 
 #include <windows.h>
 
@@ -12,6 +13,8 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+
+Game* Game::s_Current = 0;
 
 static const char* RECORD_KR[3] = {
 	"[장부 0001] 어부 — 호수를 볼 수 없다. 눈은 멀쩡하다.",
@@ -59,6 +62,7 @@ void Game::ToScreen(float wx, float wy, float* sx, float* sy)
 
 void Game::Init(Renderer* renderer, int windowW, int windowH)
 {
+	s_Current = this;
 	m_R = renderer;
 	m_W = windowW;
 	m_H = windowH;
@@ -101,6 +105,8 @@ void Game::Init(Renderer* renderer, int windowW, int windowH)
 
 	for (int i = 0; i < 32; ++i) m_Puffs[i].life = 0.f;
 	for (int i = 0; i < TC * TC; ++i) m_ToneStamp[i] = -1;
+
+	BuildScene();
 
 	Toast("촌장에게 말을 걸어라.   [E]");
 }
@@ -382,6 +388,9 @@ void Game::Update(float dt)
 	}
 
 	if (m_Mode == MODE_TUTORIAL) m_World.EnsureAround(m_PX, m_PY, 3);
+
+	SyncChunkProps();
+	m_Scene.Update(dt);
 }
 
 /* ---------- 음영 ---------- */
@@ -743,11 +752,7 @@ void Game::DrawObject(int tx, int ty, float sx, float sy)
 		// 모델 위에 얹는 셰이더 효과
 		if (o == O_LAMP)
 		{
-			float f2 = 1.f - t;
-			m_R->FxQuad(2, sx + 8.f, sy + 50.f, 150.f, 150.f, 0.f, 0.f, 1.f, 1.f, (float)(tx * 3 + ty), 0.55f,
-						1.00f, 0.72f, 0.34f, 0.90f * f2);
-			m_R->FxQuad(0, sx + 8.f, sy + 54.f, 16.f, 26.f, 0.f, 0.f, 1.f, 1.f, (float)(tx + ty * 5), 1.25f,
-						1.f, 1.f, 1.f, f2);
+			// 불꽃과 빛무리는 이 소품의 자식 EffectActor 가 그린다
 		}
 		else if (o == O_HOUSE)
 		{
@@ -1087,7 +1092,47 @@ void Game::Render()
 	m_R->BeginFrame(0.028f, 0.042f, 0.056f);
 	++m_Frame;
 
-	// 월드 좌표 AABB는 실제 화면보다 6배 넓다. 그래서 타일마다 화면 밖인지 직접 검사한다.
+	ComputeVisibleRange();
+
+	DrawContext ctx;
+	ctx.r = m_R;
+	ctx.game = this;
+	ctx.meshes = &m_Meshes;
+	ctx.camSX = m_CamSX;
+	ctx.camSY = m_CamSY;
+	ctx.cullX = m_CullX;
+	ctx.cullY = m_CullY;
+	ctx.time = m_Time;
+
+	// 배치된 모든 것은 씬 그래프가 훑으며 그린다
+	m_Scene.Draw(ctx);
+
+	if (m_AtkAnim > 0.f)
+	{
+		float sx, sy;
+		ToScreen(m_PX, m_PY, &sx, &sy);
+
+		float k = m_AtkAnim / 0.18f;
+		float ax = (m_FaceX - m_FaceY) * 30.f;
+		float ay = -(m_FaceX + m_FaceY) * 15.f;
+
+		for (int i = 0; i < 5; ++i)
+		{
+			float f = i / 4.f;
+			m_R->Ellipse(sx + ax * (0.5f + f * 0.7f), sy + 20.f + ay * (0.5f + f * 0.7f),
+						 16.f - i * 2.f, 9.f - i, 8, 1.5f, 1.35f, 1.05f, k * 0.30f);
+		}
+	}
+
+	DrawTexts();
+	DrawHud();
+	m_R->EndFrame();
+}
+
+/* ---------- 가시 범위와 광원 ---------- */
+
+void Game::ComputeVisibleRange()
+{
 	m_CullX = m_W * 0.5f + Iso::TILE_W;
 	m_CullY = m_H * 0.5f + Iso::TILE_H * 4.f;
 
@@ -1095,35 +1140,42 @@ void Game::Render()
 	float hh = m_H * 0.5f + Iso::TILE_H * 6.f;
 	float ccx[4] = { -hw, hw, -hw, hw };
 	float ccy[4] = { -hh, -hh, hh, hh };
-	int minX = 1 << 29, maxX = -(1 << 29), minY = 1 << 29, maxY = -(1 << 29);
+
+	m_MinX = 1 << 29;
+	m_MaxX = -(1 << 29);
+	m_MinY = 1 << 29;
+	m_MaxY = -(1 << 29);
 
 	for (int i = 0; i < 4; ++i)
 	{
 		float wx, wy;
 		Iso::ScreenToWorld(ccx[i] + m_CamSX, ccy[i] + m_CamSY, &wx, &wy);
-		int ix = (int)floorf(wx), iy = (int)floorf(wy);
-		if (ix - 1 < minX) minX = ix - 1;
-		if (ix + 2 > maxX) maxX = ix + 2;
-		if (iy - 1 < minY) minY = iy - 1;
-		if (iy + 2 > maxY) maxY = iy + 2;
+
+		int ix = (int)floorf(wx);
+		int iy = (int)floorf(wy);
+		if (ix - 1 < m_MinX) m_MinX = ix - 1;
+		if (ix + 2 > m_MaxX) m_MaxX = ix + 2;
+		if (iy - 1 < m_MinY) m_MinY = iy - 1;
+		if (iy + 2 > m_MaxY) m_MaxY = iy + 2;
 	}
 
-	m_TCX0 = minX - 1;
-	m_TCY0 = minY - 1;
+	m_TCX0 = m_MinX - 1;
+	m_TCY0 = m_MinY - 1;
 
-// 화면 밖 판정 — 타일의 화면 좌표로 직접 자른다
-#define VISIBLE(sx, sy) ((sx) > -m_CullX && (sx) < m_CullX && (sy) > -m_CullY && (sy) < m_CullY)
-
-	// 1) 광원 수집 (화면 안의 등불·창문만)
+	// 화면 안의 등불·창문만 광원으로 삼는다
 	m_LightCount = 0;
-	for (int ty = minY; ty <= maxY && m_LightCount < 64; ++ty)
-		for (int tx = minX; tx <= maxX && m_LightCount < 64; ++tx)
+
+	for (int ty = m_MinY; ty <= m_MaxY && m_LightCount < 64; ++ty)
+	{
+		for (int tx = m_MinX; tx <= m_MaxX && m_LightCount < 64; ++tx)
 		{
 			float sx, sy;
 			ToScreen((float)tx, (float)ty, &sx, &sy);
-			if (!VISIBLE(sx, sy)) continue;
+			if (sx < -m_CullX || sx > m_CullX || sy < -m_CullY || sy > m_CullY) continue;
+
 			unsigned char o = MapO(tx, ty);
 			if (o != O_LAMP && o != O_HOUSE && o != O_RUIN) continue;
+
 			Light& L = m_Lights[m_LightCount++];
 			L.sx = sx + (o == O_LAMP ? 8.f : 0.f);
 			L.sy = sy + (o == O_LAMP ? 50.f : 16.f);
@@ -1143,165 +1195,137 @@ void Game::Render()
 				L.str = (o == O_LAMP) ? 1.f : 0.52f;
 			}
 		}
+	}
+}
 
-	// 2) 지면 — 전부 먼저 그린다 (앞쪽 타일이 캐릭터를 덮는 문제 해결)
-	for (int ty = minY; ty <= maxY; ++ty)
-		for (int tx = minX; tx <= maxX; ++tx)
+/* ---------- 액터가 부르는 그리기 ---------- */
+
+void Game::DrawTerrainPass()
+{
+	for (int ty = m_MinY; ty <= m_MaxY; ++ty)
+	{
+		for (int tx = m_MinX; tx <= m_MaxX; ++tx)
 		{
 			float sx, sy;
 			ToScreen((float)tx, (float)ty, &sx, &sy);
-			if (!VISIBLE(sx, sy)) continue;
+			if (sx < -m_CullX || sx > m_CullX || sy < -m_CullY || sy > m_CullY) continue;
+
 			float lr, lg, lb;
-			LightAt(sx, sy, &lr, &lg, &lb);	  // 타일당 1회
+			LightAt(sx, sy, &lr, &lg, &lb);
 			DrawGround(tx, ty, sx, sy, lr, lg, lb);
 		}
-	for (int ty = minY; ty <= maxY; ++ty)
-		for (int tx = minX; tx <= maxX; ++tx)
+	}
+
+	for (int ty = m_MinY; ty <= m_MaxY; ++ty)
+	{
+		for (int tx = m_MinX; tx <= m_MaxX; ++tx)
 		{
 			float sx, sy;
 			ToScreen((float)tx, (float)ty, &sx, &sy);
-			if (!VISIBLE(sx, sy)) continue;
+			if (sx < -m_CullX || sx > m_CullX || sy < -m_CullY || sy > m_CullY) continue;
+
 			DrawGroundDetail(tx, ty, sx, sy);
 		}
+	}
+}
 
-	// 3) 그림자 — 지면 위, 오브젝트 아래
-	for (int ty = minY; ty <= maxY; ++ty)
-		for (int tx = minX; tx <= maxX; ++tx)
+void Game::DrawDecalPass()
+{
+	for (int ty = m_MinY; ty <= m_MaxY; ++ty)
+	{
+		for (int tx = m_MinX; tx <= m_MaxX; ++tx)
 		{
 			float sx, sy;
 			ToScreen((float)tx, (float)ty, &sx, &sy);
-			if (!VISIBLE(sx, sy)) continue;
+			if (sx < -m_CullX || sx > m_CullX || sy < -m_CullY || sy > m_CullY) continue;
+
 			DrawShadow(tx, ty, sx, sy);
 		}
-	for (int i = 0; i < NPC_COUNT; ++i)
+	}
+
+	for (int i = 0; m_Mode == MODE_TUTORIAL && i < NPC_COUNT; ++i)
 	{
 		float sx, sy;
 		ToScreen(m_World.npcs[i].hx, m_World.npcs[i].hy, &sx, &sy);
-		if (!VISIBLE(sx, sy)) continue;
-		m_R->SoftShadow(sx + 5.f, sy - 1.f, 8.5f, 4.2f, (1.f - FogT(m_World.npcs[i].hx, m_World.npcs[i].hy)));
+		if (sx < -m_CullX || sx > m_CullX || sy < -m_CullY || sy > m_CullY) continue;
+
+		m_R->SoftShadow(sx + 5.f, sy - 1.f, 8.5f, 4.2f,
+						(1.f - FogT(m_World.npcs[i].hx, m_World.npcs[i].hy)));
 	}
 
 	for (int i = 0; i < m_Beasts.Count(); ++i)
 	{
 		const Beast& b = m_Beasts.At(i);
+		if (m_Mode == MODE_LEVEL1 && !b.alive) continue;
+
 		float sx, sy;
 		ToScreen(b.x, b.y, &sx, &sy);
-		if (!VISIBLE(sx, sy)) continue;
+		if (sx < -m_CullX || sx > m_CullX || sy < -m_CullY || sy > m_CullY) continue;
+
 		m_R->SoftShadow(sx + 5.f, sy - 1.f, 11.f, 4.6f, (1.f - FogT(b.x, b.y)) * 0.9f);
 	}
 
-	{
-		float sx, sy;
-		ToScreen(m_PX, m_PY, &sx, &sy);
-		m_R->SoftShadow(sx + 5.f, sy - 1.f, 9.f, 4.4f, 1.f);
-	}
+	float px, py;
+	ToScreen(m_PX, m_PY, &px, &py);
+	m_R->SoftShadow(px + 5.f, py - 1.f, 9.f, 4.4f, 1.f);
 
 	DrawPuffs();
+}
 
-	// 4) 오브젝트와 캐릭터 — depth 오름차순
-	for (int s = minX + minY; s <= maxX + maxY; ++s)
-	{
-		for (int tx = minX; tx <= maxX; ++tx)
-		{
-			int ty = s - tx;
-			if (ty < minY || ty > maxY) continue;
-			float sx, sy;
-			ToScreen((float)tx, (float)ty, &sx, &sy);
-			if (!VISIBLE(sx, sy)) continue;
-			DrawObject(tx, ty, sx, sy);
-		}
+void Game::DrawObjectAt(int tx, int ty)
+{
+	float sx, sy;
+	ToScreen((float)tx, (float)ty, &sx, &sy);
+	DrawObject(tx, ty, sx, sy);
+}
 
-		for (int i = 0; m_Mode == MODE_TUTORIAL && i < NPC_COUNT; ++i)
-			if ((int)floorf(m_World.npcs[i].hx + m_World.npcs[i].hy) == s)
-			{
-				float sx, sy;
-				ToScreen(m_World.npcs[i].hx, m_World.npcs[i].hy, &sx, &sy);
-				if (VISIBLE(sx, sy)) DrawNpc(i);
-			}
-		for (int i = 0; i < m_Beasts.Count(); ++i)
-		{
-			const Beast& b = m_Beasts.At(i);
-			if ((int)floorf(b.x + b.y) != s) continue;
-			float sx, sy;
-			ToScreen(b.x, b.y, &sx, &sy);
-			if (VISIBLE(sx, sy)) DrawEnemy(i);
-		}
+void Game::DrawItemAt(int index)
+{
+	if (index < 0 || index >= (int)m_Items.size()) return;
 
-		for (size_t k = 0; k < m_Items.size(); ++k)
-		{
-			const Item& it = m_Items[k];
-			if (!it.alive || (int)floorf(it.x + it.y) != s) continue;
+	DrawItem(m_Items[index]);
+}
 
-			DrawItem(it);
-		}
+/* ---------- 액터가 묻는 상태 ---------- */
 
-		if (m_Mode == MODE_LEVEL1)
-		{
-			int fx = m_Level.SpawnX();
-			int fy = m_Level.SpawnY();
+float Game::FogAt(float wx, float wy)
+{
+	return FogT(wx, wy);
+}
 
-			if (fx + fy == s)
-			{
-				float sx, sy;
-				ToScreen((float)fx, (float)fy, &sx, &sy);
+void Game::PlayerPos(float* x, float* y) const
+{
+	*x = m_PX;
+	*y = m_PY;
+}
 
-				if (VISIBLE(sx, sy))
-				{
-					// 시작 지점의 모닥불 — 불꽃은 셰이더가 그린다
-					const Mesh* st = m_Meshes.Find("rock");
-					if (st) m_R->DrawMesh(*st, sx, sy, 1.f, 0.f, 0.f, 0.f, 1.f, 0.f, 0.55f);
+void Game::NpcPos(int i, float* x, float* y) const
+{
+	*x = m_World.npcs[i].hx;
+	*y = m_World.npcs[i].hy;
+}
 
-					m_R->FxQuad(0, sx, sy + 20.f, 40.f, 58.f, 0.f, 0.f, 1.f, 1.f, 3.7f, 1.35f, 1.f, 1.f, 1.f,
-								1.f);
-					m_R->FxQuad(2, sx, sy + 16.f, 210.f, 210.f, 0.f, 0.f, 1.f, 1.f, 1.3f, 0.62f, 1.00f, 0.66f,
-								0.30f, 0.95f);
-				}
-			}
+void Game::EnemyPos(int i, float* x, float* y) const
+{
+	const Beast& b = m_Beasts.At(i);
+	*x = b.x;
+	*y = b.y;
+}
 
-			int gx = m_Level.ExitX();
-			int gy = m_Level.ExitY();
+bool Game::EnemyVisible(int i) const
+{
+	if (m_Mode == MODE_TUTORIAL) return true;
 
-			if (gx + gy == s)
-			{
-				float sx, sy;
-				ToScreen((float)gx, (float)gy, &sx, &sy);
+	return m_Beasts.At(i).alive;
+}
 
-				if (VISIBLE(sx, sy))
-				{
-					const Mesh* gm = m_Meshes.Find("gate");
-					if (gm) m_R->DrawMesh(*gm, sx, sy, 1.f, 0.f, 0.f, 0.f);
+bool Game::ItemPos(int i, float* x, float* y) const
+{
+	if (i < 0 || i >= (int)m_Items.size() || !m_Items[i].alive) return false;
 
-					m_R->FxQuad(2, sx, sy + 30.f, 150.f, 150.f, 0.f, 0.f, 1.f, 1.f, 9.1f, 0.5f, 0.45f, 0.85f,
-								1.00f, 0.9f);
-				}
-			}
-		}
-
-		if ((int)floorf(m_PX + m_PY) == s) DrawPlayer();
-	}
-
-#undef VISIBLE
-
-	if (m_AtkAnim > 0.f)
-	{
-		float sx, sy;
-		ToScreen(m_PX, m_PY, &sx, &sy);
-		float k = m_AtkAnim / 0.18f;
-		float ax = (m_FaceX - m_FaceY) * 30.f;
-		float ay = -(m_FaceX + m_FaceY) * 15.f;
-
-		for (int i = 0; i < 5; ++i)
-		{
-			float f = i / 4.f;
-			m_R->Ellipse(sx + ax * (0.5f + f * 0.7f), sy + 20.f + ay * (0.5f + f * 0.7f), 16.f - i * 2.f,
-						 9.f - i, 8, 1.5f, 1.35f, 1.05f, k * 0.30f);
-		}
-	}
-
-	DrawMotes();
-	DrawTexts();
-	DrawHud();
-	m_R->EndFrame();
+	*x = m_Items[i].x;
+	*y = m_Items[i].y;
+	return true;
 }
 
 /* ---------- 지형 접근 ---------- */
@@ -1368,6 +1392,8 @@ void Game::EnterLevel1()
 	m_State = GS_PLAY;
 	m_LedgerOpen = false;
 
+	BuildScene();
+
 	if (m_R) m_R->SetFade(0.f);
 
 	char buf[160];
@@ -1415,6 +1441,7 @@ void Game::AddItem(float x, float y, int kind, bool scatter)
 	}
 
 	m_Items.push_back(it);
+	m_Scene.Add(new ItemActor((int)m_Items.size() - 1));
 }
 
 void Game::DoAttack()
@@ -1756,4 +1783,177 @@ void Game::DrawStatPanel()
 	sprintf_s(buf, "모델 캐시 %s      맵 조각 %d개      보정 %d회",
 			  m_Meshes.LoadedFromCache() ? "로드" : "생성", m_Level.RegionCount(), m_Level.RepairedCells());
 	m_F.DrawShadowed(-256.f, -136.f, buf, 0.30f, 0.33f, 0.32f);
+}
+
+/* ---------- 씬 구성 ---------- */
+
+void Game::MeshTintAt(float wx, float wy, float sx, float sy, float* mul, float* addR, float* addG,
+					  float* addB)
+{
+	MeshTint(wx, wy, sx, sy, mul, addR, addG, addB);
+}
+
+// 소품 하나를 세운다. 등불처럼 효과가 붙는 것은 자식 액터를 매단다.
+void Game::AddPropActor(Actor* parent, int tx, int ty, unsigned char obj)
+{
+	PropActor* p = new PropActor(tx, ty, obj);
+	m_Scene.Add(p, parent);
+
+	if (obj != O_LAMP) return;
+
+	// 불꽃과 빛무리는 등불의 자식이다 — 등불이 움직이면 함께 따라온다
+	EffectActor* glow = new EffectActor(2, 150.f, 150.f, 0.55f, 1.00f, 0.72f, 0.34f, 0.90f);
+	glow->pixelOffsetY = 50.f;
+	glow->seed = (float)(tx * 3 + ty);
+	glow->depthBias = -0.01f;
+	m_Scene.Add(glow, p);
+
+	EffectActor* flame = new EffectActor(0, 16.f, 26.f, 1.25f, 1.f, 1.f, 1.f, 1.f);
+	flame->pixelOffsetY = 54.f;
+	flame->seed = (float)(tx + ty * 5);
+	flame->depthBias = 0.01f;
+	m_Scene.Add(flame, p);
+}
+
+void Game::BuildScene()
+{
+	m_Scene.Clear();
+	m_ChunkKeys.clear();
+	m_ChunkActors.clear();
+
+	// 층 액터 — 지면, 그림자, 화면 효과
+	m_Scene.Add(new TerrainActor());
+	m_Scene.Add(new DecalActor());
+	m_Scene.Add(new OverlayActor());
+
+	m_PropRoot = new Actor("props", AT_GROUP);
+	m_PropRoot->layer = -1;
+	m_PropRoot->cullExempt = true;
+	m_Scene.Add(m_PropRoot);
+
+	if (m_Mode == MODE_TUTORIAL)
+	{
+		for (int i = 0; i < NPC_COUNT; ++i) m_Scene.Add(new CharacterActor(CK_NPC, i));
+
+		SyncChunkProps();
+	}
+	else
+	{
+		SpawnLevelProps();
+	}
+
+	for (int i = 0; i < m_Beasts.Count(); ++i) m_Scene.Add(new CharacterActor(CK_ENEMY, i));
+
+	for (size_t i = 0; i < m_Items.size(); ++i)
+	{
+		if (m_Items[i].alive) m_Scene.Add(new ItemActor((int)i));
+	}
+
+	m_Scene.Add(new CharacterActor(CK_PLAYER, 0));
+}
+
+// 첫 레벨은 유한하므로 소품을 한 번에 다 세운다.
+void Game::SpawnLevelProps()
+{
+	for (int y = 0; y < LEVEL_H; ++y)
+	{
+		for (int x = 0; x < LEVEL_W; ++x)
+		{
+			unsigned char o = m_Level.O(x, y);
+			if (o == O_NONE) continue;
+
+			AddPropActor(m_PropRoot, x, y, o);
+		}
+	}
+
+	// 시작 지점의 모닥불 — 받침 메시에 불꽃과 빛무리를 자식으로 단다
+	Actor* fire = new MeshActor("rock", 0.55f);
+	fire->SetLocalPos((float)m_Level.SpawnX(), (float)m_Level.SpawnY());
+	m_Scene.Add(fire, m_PropRoot);
+
+	EffectActor* glow = new EffectActor(2, 210.f, 210.f, 0.62f, 1.00f, 0.66f, 0.30f, 0.95f);
+	glow->pixelOffsetY = 16.f;
+	glow->seed = 1.3f;
+	glow->depthBias = -0.01f;
+	m_Scene.Add(glow, fire);
+
+	EffectActor* flame = new EffectActor(0, 40.f, 58.f, 1.35f, 1.f, 1.f, 1.f, 1.f);
+	flame->pixelOffsetY = 20.f;
+	flame->seed = 3.7f;
+	flame->depthBias = 0.01f;
+	m_Scene.Add(flame, fire);
+
+	// 출구 문
+	Actor* gate = new MeshActor("gate");
+	gate->SetLocalPos((float)m_Level.ExitX(), (float)m_Level.ExitY());
+	m_Scene.Add(gate, m_PropRoot);
+
+	EffectActor* gg = new EffectActor(2, 150.f, 150.f, 0.5f, 0.45f, 0.85f, 1.00f, 0.9f);
+	gg->pixelOffsetY = 30.f;
+	gg->seed = 9.1f;
+	gg->depthBias = 0.01f;
+	m_Scene.Add(gg, gate);
+}
+
+// 튜토리얼 월드는 끝이 없다. 청크 단위로 소품 무리를 세우고, 멀어지면 통째로 걷어낸다.
+void Game::SyncChunkProps()
+{
+	if (m_Mode != MODE_TUTORIAL || !m_PropRoot) return;
+
+	const int R = 2;
+	int pcx = (int)floorf(m_PX / CHUNK);
+	int pcy = (int)floorf(m_PY / CHUNK);
+
+	for (size_t i = m_ChunkKeys.size(); i-- > 0;)
+	{
+		int cx = (int)(m_ChunkKeys[i] >> 32);
+		int cy = (int)(m_ChunkKeys[i] & 0xFFFFFFFF);
+
+		if (abs(cx - pcx) <= R + 1 && abs(cy - pcy) <= R + 1) continue;
+
+		m_ChunkActors[i]->Kill();
+		m_ChunkKeys.erase(m_ChunkKeys.begin() + i);
+		m_ChunkActors.erase(m_ChunkActors.begin() + i);
+	}
+
+	for (int cy = pcy - R; cy <= pcy + R; ++cy)
+	{
+		for (int cx = pcx - R; cx <= pcx + R; ++cx)
+		{
+			long long key = ((long long)cx << 32) | (unsigned int)cy;
+
+			bool have = false;
+			for (size_t i = 0; i < m_ChunkKeys.size(); ++i)
+			{
+				if (m_ChunkKeys[i] != key) continue;
+
+				have = true;
+				break;
+			}
+
+			if (have) continue;
+
+			Actor* group = new Actor("chunk", AT_GROUP);
+			group->layer = -1;
+			group->cullExempt = true;
+			m_Scene.Add(group, m_PropRoot);
+
+			for (int ly = 0; ly < CHUNK; ++ly)
+			{
+				for (int lx = 0; lx < CHUNK; ++lx)
+				{
+					int tx = cx * CHUNK + lx;
+					int ty = cy * CHUNK + ly;
+
+					unsigned char o = m_World.O(tx, ty);
+					if (o == O_NONE) continue;
+
+					AddPropActor(group, tx, ty, o);
+				}
+			}
+
+			m_ChunkKeys.push_back(key);
+			m_ChunkActors.push_back(group);
+		}
+	}
 }
