@@ -261,6 +261,7 @@ void Renderer::BeginFrame(float r, float g, float b)
 	glClearColor(r, g, b, 1.f);
 	glClear(GL_COLOR_BUFFER_BIT);
 	m_VertsLastFrame = 0;
+	m_DrawCalls = 0;
 	m_Mode = M_NONE;
 }
 
@@ -280,6 +281,7 @@ void Renderer::EndFrame()
 	glUniform1i(m_uBlScene, 0);
 	glUniform2f(m_uBlTexel, 1.f / m_W, 1.f / m_H);
 	glDrawArrays(GL_TRIANGLES, 0, 6);
+	++m_DrawCalls;
 
 	// 2) 합성
 	glBindFramebuffer(GL_FRAMEBUFFER, 0);
@@ -298,6 +300,7 @@ void Renderer::EndFrame()
 	glUniform1f(m_uFade, m_Fade);
 
 	glDrawArrays(GL_TRIANGLES, 0, 6);
+	++m_DrawCalls;
 	glBindVertexArray(0);
 
 	glEnable(GL_BLEND);
@@ -321,6 +324,7 @@ void Renderer::Flush()
 		glUseProgram(m_ShapeProg);
 		glUniform2f(m_uShapeVP, m_W * 0.5f, m_H * 0.5f);
 		glDrawArrays(GL_TRIANGLES, 0, (GLsizei)(m_SVN / 6));
+		++m_DrawCalls;
 		m_SVN = 0;
 	}
 
@@ -334,6 +338,7 @@ void Renderer::Flush()
 		glUniform2f(m_uFxVP, m_W * 0.5f, m_H * 0.5f);
 		glUniform1f(m_uFxTime, m_Time);
 		glDrawArrays(GL_TRIANGLES, 0, (GLsizei)(m_FV.size() / 12));
+		++m_DrawCalls;
 		m_FV.clear();
 	}
 
@@ -348,6 +353,7 @@ void Renderer::Flush()
 		glBindTexture(GL_TEXTURE_2D, m_Atlas);
 		glUniform1i(m_uTex, 0);
 		glDrawArrays(GL_TRIANGLES, 0, (GLsizei)(m_GV.size() / 8));
+		++m_DrawCalls;
 		m_GV.clear();
 	}
 

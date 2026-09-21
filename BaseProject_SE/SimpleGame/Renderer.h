@@ -78,6 +78,10 @@ public:
 
 	int LastVertexCount() const { return m_VertsLastFrame; }
 
+	// 한 프레임에 GPU 로 나간 실제 드로우콜 수 (glDrawArrays 호출 횟수)
+	int DrawCalls() const { return m_DrawCalls; }
+	int TriangleCount() const { return m_VertsLastFrame / 3; }
+
 private:
 	enum Mode
 	{
@@ -109,6 +113,7 @@ private:
 	bool m_Initialized = false;
 	int m_W = 0, m_H = 0;
 	int m_VertsLastFrame = 0;
+	int m_DrawCalls = 0;
 
 	void PushFx(float x, float y, float u, float v, int mode, float seed, float inten, float r, float g,
 				float b, float a);

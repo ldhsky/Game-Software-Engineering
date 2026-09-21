@@ -118,6 +118,7 @@ private:
 	void DrawPuffs();
 	void DrawHud();
 	void DrawStatPanel();
+	void LogDrawCalls();
 
 	void ToScreen(float wx, float wy, float* sx, float* sy);
 
@@ -196,6 +197,8 @@ private:
 	int m_Frame = 0;
 	int m_TCX0 = 0, m_TCY0 = 0;
 	float m_CullX = 0.f, m_CullY = 0.f;
+	bool m_LogDraw = true;   // P 키로 콘솔 출력을 끈다
+
 	float m_Fps = 0.f, m_FpsAcc = 0.f;
 	int m_FpsFrames = 0;
 

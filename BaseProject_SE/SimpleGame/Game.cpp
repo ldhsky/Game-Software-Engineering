@@ -141,6 +141,12 @@ void Game::OnKeyDown(unsigned char key)
 	if (key == 9) m_LedgerOpen = !m_LedgerOpen;
 	if (key == 'c') m_StatOpen = !m_StatOpen;
 
+	if (key == 'p')
+	{
+		m_LogDraw = !m_LogDraw;
+		if (!m_LogDraw) printf("\n드로우콜 출력을 껐다. P 로 다시 켠다.\n");
+	}
+
 	if (m_State == GS_PLAY && m_Mode == MODE_LEVEL1)
 	{
 		if (key == ' ') DoAttack();
@@ -969,8 +975,8 @@ void Game::DrawHud()
 		if (m_HurtFlash > 0.f)
 			m_R->Rect(0.f, 0.f, (float)m_W, (float)m_H, 0.55f, 0.06f, 0.05f, m_HurtFlash * 0.35f);
 
-		sprintf_s(buf, "남은 적 %d        처치 %d        %.0f FPS", m_Beasts.AliveCount(), m_Stats.kills,
-				  m_Fps);
+		sprintf_s(buf, "남은 적 %d     처치 %d     %.0f FPS     드로우콜 %d",
+				  m_Beasts.AliveCount(), m_Stats.kills, m_Fps, m_R->DrawCalls());
 		m_F.DrawShadowed(-hw + 22.f, hh - 22.f, buf, 0.78f, 0.74f, 0.66f);
 
 		m_F.DrawShadowed(-hw + 22.f, -hh + 30.f,
@@ -1056,8 +1062,9 @@ void Game::DrawHud()
 		m_F.DrawShadowed(-296.f, -74.f,
 						 m_RecordCount >= 3 ? "광장의 촌장에게 보고하라." : "무엇이 빠졌는지 찾아라.", 0.58f,
 						 0.60f, 0.58f);
-		sprintf_s(buf, "%.0f FPS      불러온 청크 %d      정점 %d", m_Fps, m_World.LoadedChunks(),
-				  m_R->LastVertexCount());
+	sprintf_s(buf, "%.0f FPS   청크 %d   드로우콜 %d   액터 %d/%d   정점 %d", m_Fps,
+			  m_World.LoadedChunks(), m_R->DrawCalls(), m_Scene.DrawnCount(), m_Scene.ActorCount(),
+			  m_R->LastVertexCount());
 		m_F.DrawShadowed(-296.f, -112.f, buf, 0.30f, 0.33f, 0.32f);
 	}
 
@@ -1127,6 +1134,8 @@ void Game::Render()
 	DrawTexts();
 	DrawHud();
 	m_R->EndFrame();
+
+	LogDrawCalls();
 }
 
 /* ---------- 가시 범위와 광원 ---------- */
@@ -1780,8 +1789,9 @@ void Game::DrawStatPanel()
 
 	m_F.DrawShadowed(-256.f, -104.f, "숫자 키로 포인트를 나눠 쓴다.  C 로 닫기", 0.48f, 0.50f, 0.48f);
 
-	sprintf_s(buf, "모델 캐시 %s      맵 조각 %d개      보정 %d회",
-			  m_Meshes.LoadedFromCache() ? "로드" : "생성", m_Level.RegionCount(), m_Level.RepairedCells());
+	sprintf_s(buf, "모델 캐시 %s   맵 조각 %d   보정 %d   드로우콜 %d   액터 %d/%d",
+			  m_Meshes.LoadedFromCache() ? "로드" : "생성", m_Level.RegionCount(),
+			  m_Level.RepairedCells(), m_R->DrawCalls(), m_Scene.DrawnCount(), m_Scene.ActorCount());
 	m_F.DrawShadowed(-256.f, -136.f, buf, 0.30f, 0.33f, 0.32f);
 }
 
@@ -1956,4 +1966,20 @@ void Game::SyncChunkProps()
 			m_ChunkActors.push_back(group);
 		}
 	}
+}
+
+
+/* ---------- 드로우콜 기록 ---------- */
+
+// 배칭 렌더러라 제출한 도형 수와 실제 드로우콜 수는 다르다.
+// 삼각형이 몇 번의 glDrawArrays 로 묶여 나갔는지 함께 본다.
+void Game::LogDrawCalls()
+{
+	if (!m_LogDraw) return;
+
+	// 한 줄을 덮어쓴다 — 매 프레임 줄을 바꾸면 콘솔이 스크롤을 못 따라간다
+	printf("\r프레임 %6d | 드로우콜 %3d | 액터 %4d/%4d | 삼각형 %6d | 정점 %6d | %5.1f FPS  ",
+		   m_Frame, m_R->DrawCalls(), m_Scene.DrawnCount(), m_Scene.ActorCount(),
+		   m_R->TriangleCount(), m_R->LastVertexCount(), m_Fps);
+	fflush(stdout);
 }
