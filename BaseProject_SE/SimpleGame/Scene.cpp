@@ -95,9 +95,19 @@ void Scene::Collect(Actor* a, const DrawContext& ctx)
 
 		// 1) 서브트리 경계가 화면 밖이면 자식까지 통째로 버린다.
 		//    청크 그룹 하나를 버리면 그 아래 소품 수백 개를 한 번에 건너뛴다.
-		float sub = a->SubtreeRadius() * Iso::TILE_W * 0.5f + a->SubtreePixel();
-		if (sx < -ctx.cullX - sub || sx > ctx.cullX + sub || sy < -ctx.cullY - sub ||
-			sy > ctx.cullY + sub)
+		//
+		// 월드의 원을 화면으로 옮기면 마름모가 된다. 반지름 R 타일이 만드는 화면 여유는
+		//   x : |dx - dy| * (TILE_W/2) 의 최대값 = R * sqrt(2) * TILE_W/2
+		//   y : |dx + dy| * (TILE_H/2) 의 최대값 = R * sqrt(2) * TILE_H/2
+		// x 와 y 를 같은 값으로 잡으면 가로 여유가 1.41배 모자라 화면 가장자리에서
+		// 그룹이 통째로 잘려 나간다. 소품이 사라지던 원인이 이것이었다.
+		const float DIAG = 0.70711f;
+		float pix = a->SubtreePixel();
+		float subX = a->SubtreeRadius() * Iso::TILE_W * DIAG + pix;
+		float subY = a->SubtreeRadius() * Iso::TILE_H * DIAG + pix;
+
+		if (sx < -ctx.cullX - subX || sx > ctx.cullX + subX || sy < -ctx.cullY - subY ||
+			sy > ctx.cullY + subY)
 		{
 			++m_Culled;
 			return;

@@ -282,6 +282,7 @@ void Renderer::BeginFrame(float r, float g, float b)
 	glClearColor(r, g, b, 1.f);
 	glClear(GL_COLOR_BUFFER_BIT);
 
+	m_DrawCallsPrev = m_DrawCalls;   // HUD 는 플러시 전에 그려지므로 직전 값을 보여 준다
 	m_VertsLastFrame = 0;
 	m_DrawCalls = 0;
 	m_Q = RQ_GROUND;
@@ -443,6 +444,7 @@ void Renderer::EndFrame()
 	Profiler& P = Profiler::Get();
 	P.SetGpuMs(m_GpuMs);
 	P.SetCount(CNT_DRAW_CALLS, m_DrawCalls);
+	m_DrawCallsPrev = m_DrawCalls;
 	P.SetCount(CNT_VERTICES, m_VertsLastFrame);
 	P.SetCount(CNT_TRIANGLES, m_VertsLastFrame / 3);
 }

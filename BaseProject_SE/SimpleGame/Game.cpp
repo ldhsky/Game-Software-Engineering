@@ -105,6 +105,7 @@ void Game::Init(Renderer* renderer, int windowW, int windowH)
 	}
 
 	for (int i = 0; i < 32; ++i) m_Puffs[i].life = 0.f;
+	for (int i = 0; i < BULLET_MAX; ++i) m_Bullets[i].alive = false;
 	for (int i = 0; i < TC * TC; ++i) m_ToneStamp[i] = -1;
 
 	BuildScene();
@@ -153,7 +154,7 @@ void Game::OnKeyDown(unsigned char key)
 
 	if (m_State == GS_PLAY && m_Mode == MODE_LEVEL1)
 	{
-		if (key == ' ') DoAttack();
+		if (key == ' ') Dash();
 		if (key == '1') SpendPoint(0);
 		if (key == '2') SpendPoint(1);
 		if (key == '3') SpendPoint(2);
@@ -340,6 +341,8 @@ void Game::Update(float dt)
 		{
 			PROFILE_SCOPE(PROF_SIM_COMBAT);
 			UpdateCombat(dt);
+			AutoFire(dt);
+			UpdateBullets(dt);
 		}
 		{
 			PROFILE_SCOPE(PROF_SIM_ITEMS);
@@ -375,67 +378,7 @@ void Game::Update(float dt)
 		return;
 	}
 
-	float mx = 0.f, my = 0.f;
-
-	if (m_Keys['w'])
-	{
-		mx -= 1.f;
-		my -= 1.f;
-	}
-
-	if (m_Keys['s'])
-	{
-		mx += 1.f;
-		my += 1.f;
-	}
-
-	if (m_Keys['a'])
-	{
-		mx -= 1.f;
-		my += 1.f;
-	}
-
-	if (m_Keys['d'])
-	{
-		mx += 1.f;
-		my -= 1.f;
-	}
-
-	float len = sqrtf(mx * mx + my * my);
-	m_Moving = (len > 0.001f);
-	if (!m_Moving)
-	{
-		P.End(PROF_SIM);
-		return;
-	}
-
-	m_FaceX = mx / len;
-	m_FaceY = my / len;
-	m_Walk += dt;
-
-	bool run = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
-	float speed = m_Stats.speed * (run ? 1.85f : 1.f);
-	float nx = m_PX + m_FaceX * speed * dt;
-	float ny = m_PY + m_FaceY * speed * dt;
-
-	if (!MapBlocked((int)floorf(nx + 0.5f), (int)floorf(m_PY + 0.5f))) m_PX = nx;
-	if (!MapBlocked((int)floorf(m_PX + 0.5f), (int)floorf(ny + 0.5f))) m_PY = ny;
-
-	// 발자국 먼지 / 물가 물결
-	m_StepTimer -= dt;
-
-	if (m_StepTimer <= 0.f)
-	{
-		m_StepTimer = run ? 0.16f : 0.28f;
-		int tx = (int)floorf(m_PX + 0.5f), ty = (int)floorf(m_PY + 0.5f);
-		unsigned char g = MapG(tx, ty);
-		bool nearWater = (MapG(tx + 1, ty) == G_WATER || MapG(tx, ty + 1) == G_WATER ||
-						  MapG(tx - 1, ty) == G_WATER || MapG(tx, ty - 1) == G_WATER);
-		if (g == G_SHORE && nearWater)
-			SpawnPuff(m_PX, m_PY, 1);
-		else if (g == G_PATH || g == G_DIRT || g == G_PLAZA)
-			SpawnPuff(m_PX, m_PY, 0);
-	}
+	UpdateMovement(dt);
 
 	{
 		PROFILE_SCOPE(PROF_SIM_STREAM);
@@ -1034,7 +977,7 @@ void Game::DrawHud()
 		m_F.DrawShadowed(-hw + 22.f, hh - 22.f, buf, 0.78f, 0.74f, 0.66f);
 
 		m_F.DrawShadowed(-hw + 22.f, -hh + 30.f,
-						 "WASD 이동   Shift 달리기   Space 공격   E 상호작용   C 능력   Esc 종료", 0.44f,
+						 "WASD 이동   Shift 달리기   Space 회피   자동 사격   E 상호작용   C 능력", 0.44f,
 						 0.48f, 0.46f);
 
 		if (m_StatOpen) DrawStatPanel();
@@ -1177,23 +1120,6 @@ void Game::Render()
 
 	// 배치된 모든 것은 씬 그래프가 훑으며 그린다
 	m_Scene.Draw(ctx);
-
-	if (m_AtkAnim > 0.f)
-	{
-		float sx, sy;
-		ToScreen(m_PX, m_PY, &sx, &sy);
-
-		float k = m_AtkAnim / 0.18f;
-		float ax = (m_FaceX - m_FaceY) * 30.f;
-		float ay = -(m_FaceX + m_FaceY) * 15.f;
-
-		for (int i = 0; i < 5; ++i)
-		{
-			float f = i / 4.f;
-			m_R->Ellipse(sx + ax * (0.5f + f * 0.7f), sy + 20.f + ay * (0.5f + f * 0.7f),
-						 16.f - i * 2.f, 9.f - i, 8, 1.5f, 1.35f, 1.05f, k * 0.30f);
-		}
-	}
 
 	{
 		PROFILE_SCOPE(PROF_R_HUD);
@@ -1532,52 +1458,6 @@ void Game::AddItem(float x, float y, int kind, bool scatter)
 
 	m_Items.push_back(it);
 	m_Scene.Add(new ItemActor((int)m_Items.size() - 1));
-}
-
-void Game::DoAttack()
-{
-	if (m_AtkCd > 0.f) return;
-
-	m_AtkCd = 0.46f / m_Stats.atkSpeed;
-	m_AtkAnim = 0.18f;
-	m_NoCombat = 0.f;
-
-	const float REACH = 1.95f;
-	int hits = 0;
-
-	for (int i = 0; i < m_Beasts.Count(); ++i)
-	{
-		Beast* b = m_Beasts.Mutable(i);
-		if (!b->alive) continue;
-
-		float dx = b->x - m_PX;
-		float dy = b->y - m_PY;
-		float d = sqrtf(dx * dx + dy * dy);
-		if (d > REACH || d < 0.0001f) continue;
-
-		// 바라보는 쪽 반원만 맞는다
-		if ((dx / d) * m_FaceX + (dy / d) * m_FaceY < 0.15f) continue;
-
-		int dmg = m_Stats.atk + (rand() % 4) - 1;
-		if (dmg < 1) dmg = 1;
-
-		b->hp -= dmg;
-		b->hurt = 0.18f;
-		++hits;
-
-		char buf[24];
-		sprintf_s(buf, "%d", dmg);
-		AddText(b->x, b->y, buf, 1.6f, 1.2f, 0.9f);
-
-		if (b->hp <= 0)
-		{
-			b->alive = false;
-			++m_Stats.kills;
-			DropLoot(b->x, b->y, b->xp);
-		}
-	}
-
-	if (hits == 0) SpawnPuff(m_PX + m_FaceX * 0.8f, m_PY + m_FaceY * 0.8f, 0);
 }
 
 void Game::DropLoot(float x, float y, int xpAmount)
@@ -2092,4 +1972,316 @@ void Game::LogDrawCalls()
 		   P.FrameMs(), P.GpuMs(), m_R->DrawCalls(), m_Scene.DrawnCount(), m_Scene.ActorCount(),
 		   m_Scene.CulledCount(), m_R->TriangleCount(), m_Fps);
 	fflush(stdout);
+}
+
+/* ---------- 이동 ---------- */
+
+// 즉시 최고 속도가 되지 않도록 가속과 마찰을 둔다.
+// 키를 떼면 미끄러지듯 멎어서 방향을 바꿀 때 덜 튄다.
+void Game::UpdateMovement(float dt)
+{
+	float ix = 0.f, iy = 0.f;
+
+	if (m_Keys['w'])
+	{
+		ix -= 1.f;
+		iy -= 1.f;
+	}
+
+	if (m_Keys['s'])
+	{
+		ix += 1.f;
+		iy += 1.f;
+	}
+
+	if (m_Keys['a'])
+	{
+		ix -= 1.f;
+		iy += 1.f;
+	}
+
+	if (m_Keys['d'])
+	{
+		ix += 1.f;
+		iy -= 1.f;
+	}
+
+	float len = sqrtf(ix * ix + iy * iy);
+	if (len > 0.001f)
+	{
+		ix /= len;
+		iy /= len;
+	}
+
+	if (m_DashCd > 0.f) m_DashCd -= dt;
+
+	bool run = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
+	float maxSpeed = m_Stats.speed * (run ? 1.7f : 1.f);
+
+	if (m_DashT > 0.f)
+	{
+		// 회피 중에는 입력을 무시하고 바라보던 쪽으로 쏘아진다
+		m_DashT -= dt;
+		ix = m_AimX;
+		iy = m_AimY;
+		len = 1.f;
+		maxSpeed = m_Stats.speed * 3.6f;
+	}
+
+	const float ACCEL = 42.f;
+	const float FRICTION = 18.f;
+
+	if (len > 0.001f)
+	{
+		m_VX += ix * ACCEL * dt;
+		m_VY += iy * ACCEL * dt;
+	}
+	else
+	{
+		float d = FRICTION * dt;
+		float sp = sqrtf(m_VX * m_VX + m_VY * m_VY);
+
+		if (sp <= d)
+		{
+			m_VX = 0.f;
+			m_VY = 0.f;
+		}
+		else
+		{
+			m_VX -= m_VX / sp * d;
+			m_VY -= m_VY / sp * d;
+		}
+	}
+
+	float sp = sqrtf(m_VX * m_VX + m_VY * m_VY);
+	if (sp > maxSpeed)
+	{
+		m_VX = m_VX / sp * maxSpeed;
+		m_VY = m_VY / sp * maxSpeed;
+		sp = maxSpeed;
+	}
+
+	// 축을 나눠 판정해야 벽에 붙어도 미끄러진다
+	float nx = m_PX + m_VX * dt;
+	float ny = m_PY + m_VY * dt;
+
+	if (!MapBlocked((int)floorf(nx + 0.5f), (int)floorf(m_PY + 0.5f)))
+		m_PX = nx;
+	else
+		m_VX *= -0.15f;
+
+	if (!MapBlocked((int)floorf(m_PX + 0.5f), (int)floorf(ny + 0.5f)))
+		m_PY = ny;
+	else
+		m_VY *= -0.15f;
+
+	m_Moving = (sp > 0.35f);
+
+	if (m_Moving)
+	{
+		m_Walk += dt * (sp / (m_Stats.speed > 0.1f ? m_Stats.speed : 1.f));
+
+		// 겨눌 적이 없을 때만 이동 방향을 본다
+		if (m_AimTarget < 0)
+		{
+			m_AimX = m_VX / sp;
+			m_AimY = m_VY / sp;
+		}
+	}
+
+	m_FaceX = m_AimX;
+	m_FaceY = m_AimY;
+
+	if (!m_Moving) return;
+
+	m_StepTimer -= dt;
+	if (m_StepTimer > 0.f) return;
+
+	m_StepTimer = run ? 0.16f : 0.26f;
+
+	int tx = (int)floorf(m_PX + 0.5f);
+	int ty = (int)floorf(m_PY + 0.5f);
+	unsigned char g = MapG(tx, ty);
+	bool nearWater = (MapG(tx + 1, ty) == G_WATER || MapG(tx, ty + 1) == G_WATER ||
+					  MapG(tx - 1, ty) == G_WATER || MapG(tx, ty - 1) == G_WATER);
+
+	if (g == G_SHORE && nearWater)
+		SpawnPuff(m_PX, m_PY, 1);
+	else if (g == G_PATH || g == G_DIRT || g == G_PLAZA)
+		SpawnPuff(m_PX, m_PY, 0);
+}
+
+void Game::Dash()
+{
+	if (m_DashCd > 0.f || m_DashT > 0.f) return;
+
+	m_DashT = 0.20f;
+	m_DashCd = 1.10f;
+	SpawnPuff(m_PX, m_PY, 0);
+}
+
+/* ---------- 자동 사격 ---------- */
+
+// 사거리 안에서 가장 가까운 적. 없으면 -1.
+int Game::FindTarget(float range) const
+{
+	int best = -1;
+	float bestD = range;
+
+	for (int i = 0; i < m_Beasts.Count(); ++i)
+	{
+		const Beast& b = m_Beasts.At(i);
+		if (!b.alive) continue;
+
+		float dx = b.x - m_PX;
+		float dy = b.y - m_PY;
+		float d = sqrtf(dx * dx + dy * dy);
+
+		if (d < bestD)
+		{
+			bestD = d;
+			best = i;
+		}
+	}
+
+	return best;
+}
+
+void Game::SpawnBullet(float dx, float dy)
+{
+	for (int i = 0; i < BULLET_MAX; ++i)
+	{
+		if (m_Bullets[i].alive) continue;
+
+		const float SPEED = 15.5f;
+		Bullet& b = m_Bullets[i];
+		b.x = m_PX;
+		b.y = m_PY;
+		b.vx = dx * SPEED;
+		b.vy = dy * SPEED;
+		b.life = 1.1f;
+		b.dmg = m_Stats.atk + (rand() % 4) - 1;
+		if (b.dmg < 1) b.dmg = 1;
+		b.alive = true;
+
+		m_Scene.Add(new BulletActor(i));
+		return;
+	}
+}
+
+// 적이 사거리에 들어오면 알아서 쏜다. 조준도 자동이라 이동에만 집중하면 된다.
+void Game::AutoFire(float dt)
+{
+	if (m_FireCd > 0.f) m_FireCd -= dt;
+	if (m_Muzzle > 0.f) m_Muzzle -= dt;
+
+	m_AimTarget = FindTarget(8.5f);
+	if (m_AimTarget < 0) return;
+
+	const Beast& t = m_Beasts.At(m_AimTarget);
+	float dx = t.x - m_PX;
+	float dy = t.y - m_PY;
+	float d = sqrtf(dx * dx + dy * dy);
+	if (d < 0.001f) return;
+
+	m_AimX = dx / d;
+	m_AimY = dy / d;
+
+	if (m_FireCd > 0.f) return;
+
+	m_FireCd = 0.40f / m_Stats.atkSpeed;
+	m_Muzzle = 0.08f;
+	m_NoCombat = 0.f;
+
+	SpawnBullet(m_AimX, m_AimY);
+}
+
+void Game::UpdateBullets(float dt)
+{
+	for (int i = 0; i < BULLET_MAX; ++i)
+	{
+		Bullet& b = m_Bullets[i];
+		if (!b.alive) continue;
+
+		b.life -= dt;
+		if (b.life <= 0.f)
+		{
+			b.alive = false;
+			continue;
+		}
+
+		b.x += b.vx * dt;
+		b.y += b.vy * dt;
+
+		// 벽에 박히면 사라진다
+		if (MapBlocked((int)floorf(b.x + 0.5f), (int)floorf(b.y + 0.5f)))
+		{
+			b.alive = false;
+			SpawnPuff(b.x, b.y, 0);
+			continue;
+		}
+
+		for (int k = 0; k < m_Beasts.Count(); ++k)
+		{
+			Beast* e = m_Beasts.Mutable(k);
+			if (!e->alive) continue;
+
+			float dx = e->x - b.x;
+			float dy = e->y - b.y;
+			if (dx * dx + dy * dy > 0.42f * 0.42f) continue;
+
+			e->hp -= b.dmg;
+			e->hurt = 0.18f;
+			b.alive = false;
+			m_NoCombat = 0.f;
+
+			char buf[24];
+			sprintf_s(buf, "%d", b.dmg);
+			AddText(e->x, e->y, buf, 1.6f, 1.2f, 0.9f);
+			SpawnPuff(b.x, b.y, 0);
+
+			if (e->hp <= 0)
+			{
+				e->alive = false;
+				++m_Stats.kills;
+				DropLoot(e->x, e->y, e->xp);
+			}
+
+			break;
+		}
+	}
+}
+
+bool Game::BulletPos(int i, float* x, float* y) const
+{
+	if (i < 0 || i >= BULLET_MAX || !m_Bullets[i].alive) return false;
+
+	*x = m_Bullets[i].x;
+	*y = m_Bullets[i].y;
+	return true;
+}
+
+void Game::DrawBulletAt(int index)
+{
+	if (index < 0 || index >= BULLET_MAX || !m_Bullets[index].alive) return;
+
+	const Bullet& b = m_Bullets[index];
+
+	float sx, sy;
+	ToScreen(b.x, b.y, &sx, &sy);
+	sy += 18.f;   // 허리 높이에서 날아간다
+
+	// 지나온 자리에 잔상
+	for (int i = 1; i <= 3; ++i)
+	{
+		float t = i * 0.022f;
+		float tx, ty;
+		ToScreen(b.x - b.vx * t, b.y - b.vy * t, &tx, &ty);
+		m_R->Ellipse(tx, ty + 18.f, 3.2f - i * 0.6f, 2.0f - i * 0.4f, 6, 1.20f, 0.85f, 0.40f,
+					 0.45f - i * 0.12f);
+	}
+
+	m_R->Ellipse(sx, sy, 3.4f, 2.4f, 7, 2.60f, 1.90f, 0.90f, 1.f);
+	m_R->FxQuad(2, sx, sy, 34.f, 34.f, 0.f, 0.f, 1.f, 1.f, b.x + b.y, 0.75f, 1.00f, 0.78f, 0.36f,
+				0.9f);
 }

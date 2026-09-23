@@ -94,6 +94,19 @@ private:
 	int m_Index;
 };
 
+// 날아가는 탄환. 다 날면 스스로 죽는다.
+class BulletActor : public Actor
+{
+public:
+	explicit BulletActor(int index);
+
+	void OnUpdate(float dt) override;
+	void OnDraw(const DrawContext& c) override;
+
+private:
+	int m_Index;
+};
+
 // 바닥에 떨어진 아이템.
 class ItemActor : public Actor
 {

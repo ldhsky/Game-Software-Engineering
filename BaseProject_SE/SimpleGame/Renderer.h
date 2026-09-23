@@ -68,7 +68,7 @@ public:
 	int Width() const { return m_W; }
 	int Height() const { return m_H; }
 	int LastVertexCount() const { return m_VertsLastFrame; }
-	int DrawCalls() const { return m_DrawCalls; }
+	int DrawCalls() const { return m_DrawCallsPrev; }
 	int TriangleCount() const { return m_VertsLastFrame / 3; }
 
 	// 직전 프레임의 GPU 시간 (타이머 쿼리 — 한 프레임 늦게 도착한다)
@@ -101,6 +101,7 @@ private:
 	int m_W = 0, m_H = 0;
 	int m_VertsLastFrame = 0;
 	int m_DrawCalls = 0;
+	int m_DrawCallsPrev = 0;
 	int m_Q = RQ_MAIN;
 
 	GLuint m_ShapeProg = 0, m_GlyphProg = 0, m_PostProg = 0, m_FxProg = 0, m_BloomProg = 0;

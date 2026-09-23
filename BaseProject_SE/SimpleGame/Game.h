@@ -37,6 +37,16 @@ struct Mote
 	float x, y, vx, vy, a, s;
 };
 
+// 자동 발사되는 탄환
+struct Bullet
+{
+	float x, y;
+	float vx, vy;
+	float life;
+	int dmg;
+	bool alive;
+};
+
 struct Puff
 {
 	float x, y, t, life;
@@ -62,6 +72,7 @@ public:
 	void DrawDecalPass();
 	void DrawObjectAt(int tx, int ty);
 	void DrawItemAt(int index);
+	void DrawBulletAt(int index);
 	void DrawNpc(int i);
 	void DrawEnemy(int i);
 	void DrawPlayer();
@@ -76,6 +87,8 @@ public:
 	void EnemyPos(int i, float* x, float* y) const;
 	bool EnemyVisible(int i) const;
 	bool ItemPos(int i, float* x, float* y) const;
+	bool BulletPos(int i, float* x, float* y) const;
+	int BulletMax() const { return BULLET_MAX; }
 
 private:
 	/* 지형 접근 — 모드에 따라 World 또는 Level 을 본다 */
@@ -94,7 +107,12 @@ private:
 	void SpawnPuff(float wx, float wy, int type);
 
 	/* 전투와 성장 */
-	void DoAttack();
+	void UpdateMovement(float dt);
+	void UpdateBullets(float dt);
+	void AutoFire(float dt);
+	void SpawnBullet(float dx, float dy);
+	int FindTarget(float range) const;
+	void Dash();
 	void UpdateCombat(float dt);
 	void UpdateItems(float dt);
 	void DropLoot(float x, float y, int xpAmount);
@@ -181,6 +199,17 @@ private:
 	Stats m_Stats;
 	std::vector<Item> m_Items;
 	FloatText m_Texts[48];
+	static const int BULLET_MAX = 64;
+	Bullet m_Bullets[BULLET_MAX];
+
+	float m_VX = 0.f, m_VY = 0.f;   // 가속·마찰이 붙은 이동 속도
+	float m_AimX = 0.f, m_AimY = 1.f;
+	int m_AimTarget = -1;
+	float m_FireCd = 0.f;
+	float m_DashT = 0.f;
+	float m_DashCd = 0.f;
+	float m_Muzzle = 0.f;           // 총구 섬광 잔여 시간
+
 	float m_AtkCd = 0.f;
 	float m_AtkAnim = 0.f;
 	float m_HurtFlash = 0.f;

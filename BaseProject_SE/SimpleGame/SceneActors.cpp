@@ -172,3 +172,31 @@ void ItemActor::OnDraw(const DrawContext& c)
 {
 	c.game->DrawItemAt(m_Index);
 }
+
+/* ---------- 탄환 ---------- */
+
+BulletActor::BulletActor(int index) : Actor("bullet", AT_EFFECT), m_Index(index)
+{
+	layer = LAYER_OBJECT;
+	cullRadius = 60.f;
+	depthBias = 0.02f;   // 같은 칸의 인물보다 앞에 보이게
+}
+
+void BulletActor::OnUpdate(float dt)
+{
+	(void)dt;
+
+	float x = 0.f, y = 0.f;
+	if (!Game::Current()->BulletPos(m_Index, &x, &y))
+	{
+		Kill();
+		return;
+	}
+
+	SetLocalPos(x, y);
+}
+
+void BulletActor::OnDraw(const DrawContext& c)
+{
+	c.game->DrawBulletAt(m_Index);
+}
