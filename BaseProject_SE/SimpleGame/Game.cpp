@@ -329,6 +329,11 @@ void Game::Update(float dt)
 		UpdateItems(dt);
 	}
 
+	// 씬 갱신은 어떤 조기 반환보다도 앞에 있어야 한다.
+	// 여기를 건너뛰면 월드 변환과 서브트리 경계가 멈춰 컬링이 통째로 무력해진다.
+	SyncChunkProps();
+	m_Scene.Update(dt);
+
 	if (m_State != GS_PLAY)
 	{
 		m_Moving = false;
@@ -394,9 +399,6 @@ void Game::Update(float dt)
 	}
 
 	if (m_Mode == MODE_TUTORIAL) m_World.EnsureAround(m_PX, m_PY, 3);
-
-	SyncChunkProps();
-	m_Scene.Update(dt);
 }
 
 /* ---------- 음영 ---------- */
@@ -949,6 +951,8 @@ void Game::DrawMotes()
 
 void Game::DrawHud()
 {
+	m_R->SetQueue(RQ_UI);
+
 	float hw = m_W * 0.5f, hh = m_H * 0.5f;
 	char buf[256];
 
@@ -1217,6 +1221,8 @@ void Game::ComputeVisibleRange()
 
 void Game::DrawTerrainPass()
 {
+	m_R->SetQueue(RQ_GROUND);
+
 	for (int ty = m_MinY; ty <= m_MaxY; ++ty)
 	{
 		for (int tx = m_MinX; tx <= m_MaxX; ++tx)
@@ -1242,6 +1248,9 @@ void Game::DrawTerrainPass()
 			DrawGroundDetail(tx, ty, sx, sy);
 		}
 	}
+
+	// 이후 제출은 전부 본 큐로
+	m_R->SetQueue(RQ_MAIN);
 }
 
 void Game::DrawDecalPass()
@@ -1746,6 +1755,8 @@ void Game::DrawItem(const Item& it)
 
 void Game::DrawTexts()
 {
+	m_R->SetQueue(RQ_UI);
+
 	for (int i = 0; i < 48; ++i)
 	{
 		if (!m_Texts[i].alive) continue;
