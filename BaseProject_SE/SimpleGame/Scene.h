@@ -27,6 +27,9 @@ public:
 	int ActorCount() const { return m_Count; }
 	int DrawnCount() const { return m_Drawn; }
 
+	// 서브트리째 잘려 나간 횟수 — 계층 컬링이 얼마나 일하는지 보는 값
+	int CulledCount() const { return m_Culled; }
+
 private:
 	void UpdateTree(Actor* a, float dt);
 	void Reap(Actor* a);
@@ -36,4 +39,5 @@ private:
 	std::vector<Actor*> m_Bucket[LAYER_COUNT];
 	int m_Count = 0;
 	int m_Drawn = 0;
+	int m_Culled = 0;
 };

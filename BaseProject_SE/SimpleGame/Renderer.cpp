@@ -296,7 +296,7 @@ void Renderer::EndFrame()
 	glUniform3f(m_uFilter, m_FR, m_FG, m_FB);
 	glUniform1f(m_uTime, m_Time);
 	glUniform1f(m_uExposure, 1.75f);
-	glUniform1f(m_uBloomAmt, 3.0f);
+	glUniform1f(m_uBloomAmt, 1.85f);
 	glUniform1f(m_uFade, m_Fade);
 
 	glDrawArrays(GL_TRIANGLES, 0, 6);

@@ -125,7 +125,8 @@ private:
 	void BuildScene();
 	void SyncChunkProps();
 	void SpawnLevelProps();
-	void AddPropActor(Actor* parent, int tx, int ty, unsigned char obj);
+	void AddPropActor(Actor* parent, int tx, int ty, unsigned char obj, float ox, float oy);
+	Actor* NewPropGroup(float cx, float cy);
 	void ComputeVisibleRange();
 
 	static Game* s_Current;

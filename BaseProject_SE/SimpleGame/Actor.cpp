@@ -1,6 +1,7 @@
 ﻿#include "stdafx.h"
 #include "Actor.h"
 
+#include <cmath>
 #include <cstring>
 
 Actor::Actor(const char* name, int type) : m_Name(name), m_Type(type)
@@ -92,4 +93,23 @@ void Actor::ApplyTransform(float px, float py, float pz, float pscale)
 
 	for (size_t i = 0; i < m_Children.size(); ++i)
 		m_Children[i]->ApplyTransform(m_WX, m_WY, m_WZ, m_WScale);
+}
+
+void Actor::ComputeBounds()
+{
+	m_SubR = 0.f;
+	m_SubPix = cullRadius;
+
+	for (size_t i = 0; i < m_Children.size(); ++i)
+	{
+		Actor* c = m_Children[i];
+		c->ComputeBounds();
+
+		float dx = c->m_WX - m_WX;
+		float dy = c->m_WY - m_WY;
+		float d = sqrtf(dx * dx + dy * dy) + c->m_SubR;
+
+		if (d > m_SubR) m_SubR = d;
+		if (c->m_SubPix > m_SubPix) m_SubPix = c->m_SubPix;
+	}
 }

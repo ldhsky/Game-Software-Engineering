@@ -72,6 +72,13 @@ public:
 	// 부모 값을 받아 자신과 자식의 월드 변환을 갱신한다
 	void ApplyTransform(float px, float py, float pz, float pscale);
 
+	// 자식까지 감싸는 경계를 아래에서 위로 모은다.
+	// 그룹 하나가 화면 밖이면 그 아래 전부를 한 번에 버릴 수 있다.
+	void ComputeBounds();
+
+	float SubtreeRadius() const { return m_SubR; }    // 타일 단위
+	float SubtreePixel() const { return m_SubPix; }   // 화면 픽셀 여유
+
 	/* 갱신과 그리기 — 파생 클래스가 채운다 */
 	virtual void OnUpdate(float dt) { (void)dt; }
 	virtual void OnDraw(const DrawContext& c) { (void)c; }
@@ -99,6 +106,8 @@ private:
 	const char* m_Name;
 	int m_Type;
 	bool m_Dead = false;
+
+	float m_SubR = 0.f, m_SubPix = 0.f;
 
 	float m_LX = 0.f, m_LY = 0.f, m_LZ = 0.f, m_LScale = 1.f;
 	float m_WX = 0.f, m_WY = 0.f, m_WZ = 0.f, m_WScale = 1.f;

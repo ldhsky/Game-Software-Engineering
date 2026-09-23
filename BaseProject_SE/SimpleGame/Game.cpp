@@ -404,7 +404,10 @@ void Game::Update(float dt)
 float Game::FogT(float wx, float wy)
 {
 	float dx = wx - m_PX, dy = wy - m_PY;
-	return Clamp01(sqrtf(dx * dx + dy * dy) / 30.f) * 0.80f;
+
+	// 가까운 곳은 거의 건드리지 않고 먼 곳만 가라앉힌다 — 화면 전체가 뽀얘지지 않도록
+	float k = Clamp01((sqrtf(dx * dx + dy * dy) - 7.f) / 27.f);
+	return k * k * 0.58f;
 }
 
 void Game::LightAt(float sx, float sy, float* lr, float* lg, float* lb)
@@ -415,10 +418,13 @@ void Game::LightAt(float sx, float sy, float* lr, float* lg, float* lb)
 	{
 		float dx = sx - m_Lights[i].sx, dy = sy - m_Lights[i].sy;
 		float d2 = dx * dx + dy * dy;
-		const float R2 = 168.f * 168.f;
+
+		// 반경을 좁히고 감쇠를 가파르게 — 넓게 퍼지면 화면이 뿌예진다
+		const float R2 = 118.f * 118.f;
 		if (d2 > R2) continue;
-		float f = 1.f - d2 / R2;
-		f = f * f * m_Lights[i].str;
+
+		float k = 1.f - d2 / R2;
+		float f = k * k * k * m_Lights[i].str;
 		r += m_Lights[i].r * f;
 		g += m_Lights[i].g * f;
 		b += m_Lights[i].b * f;
@@ -765,7 +771,7 @@ void Game::DrawObject(int tx, int ty, float sx, float sy)
 			float fl = 0.90f + sinf(m_Time * 2.7f + tx * 1.9f + ty) * 0.10f;
 			m_R->Quad(sx - 22.f, sy + 21.f, sx - 11.f, sy + 26.5f, sx - 11.f, sy + 38.f, sx - 22.f,
 					  sy + 32.5f, 2.05f * fl, 1.42f * fl, 0.66f * fl);
-			m_R->FxQuad(2, sx - 16.f, sy + 29.f, 90.f, 90.f, 0.f, 0.f, 1.f, 1.f, (float)tx, 0.30f, 1.00f,
+			m_R->FxQuad(2, sx - 16.f, sy + 29.f, 62.f, 62.f, 0.f, 0.f, 1.f, 1.f, (float)tx, 0.30f, 1.00f,
 						0.74f, 0.36f, 0.55f * (1.f - t));
 
 			// 굴뚝 연기
@@ -780,7 +786,7 @@ void Game::DrawObject(int tx, int ty, float sx, float sy)
 		else if (o == O_RUIN)
 		{
 			float p = 0.45f + sinf(m_Time * 2.3f + tx) * 0.35f;
-			m_R->FxQuad(2, sx, sy + 21.f, 96.f, 96.f, 0.f, 0.f, 1.f, 1.f, (float)(tx * 7 + ty), 0.42f, 1.00f,
+			m_R->FxQuad(2, sx, sy + 21.f, 68.f, 68.f, 0.f, 0.f, 1.f, 1.f, (float)(tx * 7 + ty), 0.42f, 1.00f,
 						0.28f, 0.20f, 0.85f * (1.f - t));
 			m_R->Quad(sx - 4.f, sy + 17.f, sx - 3.f, sy + 26.f, sx + 4.f, sy + 25.f, sx + 4.f, sy + 16.f,
 					  1.30f * (0.6f + p * 0.5f), 0.42f, 0.30f);
@@ -1191,17 +1197,17 @@ void Game::ComputeVisibleRange()
 
 			if (o == O_RUIN)
 			{
-				L.r = 0.16f;
-				L.g = 0.05f;
-				L.b = 0.04f;
-				L.str = 0.5f;
+				L.r = 0.20f;
+				L.g = 0.055f;
+				L.b = 0.045f;
+				L.str = 0.55f;
 			}
 			else
 			{
-				L.r = 0.30f;
-				L.g = 0.20f;
-				L.b = 0.085f;
-				L.str = (o == O_LAMP) ? 1.f : 0.52f;
+				L.r = 0.40f;
+				L.g = 0.25f;
+				L.b = 0.095f;
+				L.str = (o == O_LAMP) ? 1.20f : 0.42f;
 			}
 		}
 	}
@@ -1729,12 +1735,12 @@ void Game::DrawItem(const Item& it)
 	if (m) m_R->DrawMesh(*m, sx, sy + bob, mul, addR, addG, addB);
 
 	if (it.kind == IT_ORB)
-		m_R->FxQuad(2, sx, sy + 8.f + bob, 54.f, 54.f, 0.f, 0.f, 1.f, 1.f, it.x + it.y, 0.85f, 0.40f, 0.90f,
+		m_R->FxQuad(2, sx, sy + 8.f + bob, 40.f, 40.f, 0.f, 0.f, 1.f, 1.f, it.x + it.y, 0.95f, 0.40f, 0.90f,
 					1.00f, 0.95f);
 	else if (it.kind == IT_CHEST)
-		m_R->FxQuad(2, sx, sy + 10.f, 70.f, 70.f, 0.f, 0.f, 1.f, 1.f, it.x, 0.35f, 1.00f, 0.80f, 0.35f, 0.8f);
+		m_R->FxQuad(2, sx, sy + 10.f, 52.f, 52.f, 0.f, 0.f, 1.f, 1.f, it.x, 0.40f, 1.00f, 0.80f, 0.35f, 0.8f);
 	else
-		m_R->FxQuad(2, sx, sy + 8.f + bob, 40.f, 40.f, 0.f, 0.f, 1.f, 1.f, it.x * 3.f, 0.30f, 0.90f, 0.86f,
+		m_R->FxQuad(2, sx, sy + 8.f + bob, 30.f, 30.f, 0.f, 0.f, 1.f, 1.f, it.x * 3.f, 0.34f, 0.90f, 0.86f,
 					0.70f, 0.7f);
 }
 
@@ -1804,15 +1810,25 @@ void Game::MeshTintAt(float wx, float wy, float sx, float sy, float* mul, float*
 }
 
 // 소품 하나를 세운다. 등불처럼 효과가 붙는 것은 자식 액터를 매단다.
-void Game::AddPropActor(Actor* parent, int tx, int ty, unsigned char obj)
+Actor* Game::NewPropGroup(float cx, float cy)
+{
+	Actor* g = new Actor("group", AT_GROUP);
+	g->layer = -1;
+	g->SetLocalPos(cx, cy);
+	m_Scene.Add(g, m_PropRoot);
+	return g;
+}
+
+void Game::AddPropActor(Actor* parent, int tx, int ty, unsigned char obj, float ox, float oy)
 {
 	PropActor* p = new PropActor(tx, ty, obj);
+	p->SetLocalPos(tx - ox, ty - oy);
 	m_Scene.Add(p, parent);
 
 	if (obj != O_LAMP) return;
 
 	// 불꽃과 빛무리는 등불의 자식이다 — 등불이 움직이면 함께 따라온다
-	EffectActor* glow = new EffectActor(2, 150.f, 150.f, 0.55f, 1.00f, 0.72f, 0.34f, 0.90f);
+	EffectActor* glow = new EffectActor(2, 104.f, 104.f, 0.62f, 1.00f, 0.70f, 0.30f, 0.90f);
 	glow->pixelOffsetY = 50.f;
 	glow->seed = (float)(tx * 3 + ty);
 	glow->depthBias = -0.01f;
@@ -1865,14 +1881,29 @@ void Game::BuildScene()
 // 첫 레벨은 유한하므로 소품을 한 번에 다 세운다.
 void Game::SpawnLevelProps()
 {
-	for (int y = 0; y < LEVEL_H; ++y)
-	{
-		for (int x = 0; x < LEVEL_W; ++x)
-		{
-			unsigned char o = m_Level.O(x, y);
-			if (o == O_NONE) continue;
+	// 16칸 블록마다 그룹을 둔다. 화면 밖 블록은 그룹 한 번의 검사로 통째로 걸러진다.
+	const int B = 16;
 
-			AddPropActor(m_PropRoot, x, y, o);
+	for (int by = 0; by < LEVEL_H; by += B)
+	{
+		for (int bx = 0; bx < LEVEL_W; bx += B)
+		{
+			Actor* group = 0;
+			float gx = bx + B * 0.5f;
+			float gy = by + B * 0.5f;
+
+			for (int y = by; y < by + B && y < LEVEL_H; ++y)
+			{
+				for (int x = bx; x < bx + B && x < LEVEL_W; ++x)
+				{
+					unsigned char o = m_Level.O(x, y);
+					if (o == O_NONE) continue;
+
+					if (!group) group = NewPropGroup(gx, gy);
+
+					AddPropActor(group, x, y, o, gx, gy);
+				}
+			}
 		}
 	}
 
@@ -1881,7 +1912,7 @@ void Game::SpawnLevelProps()
 	fire->SetLocalPos((float)m_Level.SpawnX(), (float)m_Level.SpawnY());
 	m_Scene.Add(fire, m_PropRoot);
 
-	EffectActor* glow = new EffectActor(2, 210.f, 210.f, 0.62f, 1.00f, 0.66f, 0.30f, 0.95f);
+	EffectActor* glow = new EffectActor(2, 150.f, 150.f, 0.70f, 1.00f, 0.64f, 0.26f, 0.95f);
 	glow->pixelOffsetY = 16.f;
 	glow->seed = 1.3f;
 	glow->depthBias = -0.01f;
@@ -1898,7 +1929,7 @@ void Game::SpawnLevelProps()
 	gate->SetLocalPos((float)m_Level.ExitX(), (float)m_Level.ExitY());
 	m_Scene.Add(gate, m_PropRoot);
 
-	EffectActor* gg = new EffectActor(2, 150.f, 150.f, 0.5f, 0.45f, 0.85f, 1.00f, 0.9f);
+	EffectActor* gg = new EffectActor(2, 108.f, 108.f, 0.58f, 0.42f, 0.84f, 1.00f, 0.9f);
 	gg->pixelOffsetY = 30.f;
 	gg->seed = 9.1f;
 	gg->depthBias = 0.01f;
@@ -1943,10 +1974,9 @@ void Game::SyncChunkProps()
 
 			if (have) continue;
 
-			Actor* group = new Actor("chunk", AT_GROUP);
-			group->layer = -1;
-			group->cullExempt = true;
-			m_Scene.Add(group, m_PropRoot);
+			float gx = cx * (float)CHUNK + CHUNK * 0.5f;
+			float gy = cy * (float)CHUNK + CHUNK * 0.5f;
+			Actor* group = NewPropGroup(gx, gy);
 
 			for (int ly = 0; ly < CHUNK; ++ly)
 			{
@@ -1958,7 +1988,7 @@ void Game::SyncChunkProps()
 					unsigned char o = m_World.O(tx, ty);
 					if (o == O_NONE) continue;
 
-					AddPropActor(group, tx, ty, o);
+					AddPropActor(group, tx, ty, o, gx, gy);
 				}
 			}
 
@@ -1978,8 +2008,8 @@ void Game::LogDrawCalls()
 	if (!m_LogDraw) return;
 
 	// 한 줄을 덮어쓴다 — 매 프레임 줄을 바꾸면 콘솔이 스크롤을 못 따라간다
-	printf("\r프레임 %6d | 드로우콜 %3d | 액터 %4d/%4d | 삼각형 %6d | 정점 %6d | %5.1f FPS  ",
+	printf("\r프레임 %6d | 드로우콜 %3d | 액터 %4d/%4d | 서브트리컷 %3d | 삼각형 %6d | %5.1f FPS  ",
 		   m_Frame, m_R->DrawCalls(), m_Scene.DrawnCount(), m_Scene.ActorCount(),
-		   m_R->TriangleCount(), m_R->LastVertexCount(), m_Fps);
+		   m_Scene.CulledCount(), m_R->TriangleCount(), m_Fps);
 	fflush(stdout);
 }

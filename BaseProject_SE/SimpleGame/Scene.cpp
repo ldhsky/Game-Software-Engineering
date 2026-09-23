@@ -73,6 +73,9 @@ void Scene::Update(float dt)
 	m_Count = 0;
 	UpdateTree(m_Root, dt);
 
+	// 변환이 확정된 뒤에 경계를 모은다
+	m_Root->ComputeBounds();
+
 	Reap(m_Root);
 }
 
@@ -80,7 +83,6 @@ void Scene::Collect(Actor* a, const DrawContext& ctx)
 {
 	if (!a->visible || a->IsDead()) return;
 
-	// 화면 밖이면 자신만 건너뛴다. 자식은 다른 자리에 있을 수 있으므로 계속 훑는다.
 	bool draw = true;
 
 	if (!a->cullExempt)
@@ -90,6 +92,17 @@ void Scene::Collect(Actor* a, const DrawContext& ctx)
 		sx -= ctx.camSX;
 		sy -= ctx.camSY;
 
+		// 1) 서브트리 경계가 화면 밖이면 자식까지 통째로 버린다.
+		//    청크 그룹 하나를 버리면 그 아래 소품 수백 개를 한 번에 건너뛴다.
+		float sub = a->SubtreeRadius() * Iso::TILE_W * 0.5f + a->SubtreePixel();
+		if (sx < -ctx.cullX - sub || sx > ctx.cullX + sub || sy < -ctx.cullY - sub ||
+			sy > ctx.cullY + sub)
+		{
+			++m_Culled;
+			return;
+		}
+
+		// 2) 서브트리는 걸쳐 있어도 자신은 화면 밖일 수 있다
 		float m = a->cullRadius;
 		if (sx < -ctx.cullX - m || sx > ctx.cullX + m || sy < -ctx.cullY - m || sy > ctx.cullY + m)
 			draw = false;
@@ -109,6 +122,7 @@ void Scene::Draw(const DrawContext& ctx)
 {
 	for (int i = 0; i < LAYER_COUNT; ++i) m_Bucket[i].clear();
 
+	m_Culled = 0;
 	Collect(m_Root, ctx);
 
 	// 뒤에서 앞으로 — 깊이가 큰 쪽이 화면 아래, 즉 더 앞이다

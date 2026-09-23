@@ -82,8 +82,8 @@ vec4 Glow(vec2 uv, float seed, float inten)
 	vec2 d = uv - 0.5;
 	float r = length(d) * 2.0;
 	float pulse = 0.86 + sin(u_Time * 3.1 + seed) * 0.14;
-	float a = pow(max(1.0 - r, 0.0), 2.6) * pulse;
-	float flick = 0.92 + Noise(vec2(seed, u_Time * 4.0)) * 0.16;
+	float a = pow(max(1.0 - r, 0.0), 4.4) * pulse;   // 지수를 올리면 심지만 남고 퍼짐이 줄어든다
+	float flick = 0.94 + Noise(vec2(seed, u_Time * 4.0)) * 0.12;
 	return vec4(vec3(inten * flick), a);
 }
 
