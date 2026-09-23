@@ -1,6 +1,7 @@
 ﻿#include "stdafx.h"
 #include "Renderer.h"
 #include "Mesh.h"
+#include "Profiler.h"
 
 #include <cmath>
 #include <fstream>
@@ -19,6 +20,12 @@ Renderer::Renderer(int windowSizeX, int windowSizeY)
 		m_SB[q] = new float[m_SCap];
 		m_SN[q] = 0;
 		m_FV[q].reserve(12 * 4096);
+	}
+
+	for (int i = 0; i < 2; ++i)
+	{
+		m_GpuQuery[i] = 0;
+		m_QueryUsed[i] = false;
 	}
 
 	for (int i = 0; i < GLYPH_SLOTS; ++i)
@@ -49,6 +56,8 @@ Renderer::~Renderer()
 	if (m_BloomTex) glDeleteTextures(1, &m_BloomTex);
 	if (m_FBO) glDeleteFramebuffers(1, &m_FBO);
 	if (m_BloomFBO) glDeleteFramebuffers(1, &m_BloomFBO);
+
+	if (m_GpuQuery[0]) glDeleteQueries(2, m_GpuQuery);
 
 	for (int q = 0; q < RQ_COUNT; ++q) delete[] m_SB[q];
 }
@@ -124,6 +133,8 @@ void Renderer::Initialize()
 	glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(float) * 4, (void*)(sizeof(float) * 2));
 
 	glBindVertexArray(0);
+
+	glGenQueries(2, m_GpuQuery);
 
 	if (!CreateTargets()) return;
 
@@ -274,6 +285,8 @@ void Renderer::BeginFrame(float r, float g, float b)
 	m_VertsLastFrame = 0;
 	m_DrawCalls = 0;
 	m_Q = RQ_GROUND;
+
+	if (m_GpuQuery[0]) glBeginQuery(GL_TIME_ELAPSED, m_GpuQuery[m_QueryIdx]);
 }
 
 void Renderer::FlushShape(int q)
@@ -307,6 +320,7 @@ void Renderer::FlushFx(int q)
 	glUniform1f(m_uFxTime, m_Time);
 	glDrawArrays(GL_TRIANGLES, 0, (GLsizei)(m_FV[q].size() / 12));
 	++m_DrawCalls;
+	Profiler::Get().AddCount(CNT_FX_QUADS, (double)(m_FV[q].size() / 72));
 
 	m_FV[q].clear();
 }
@@ -328,6 +342,7 @@ void Renderer::FlushGlyph(int slot)
 	glUniform1i(m_uTex, 0);
 	glDrawArrays(GL_TRIANGLES, 0, (GLsizei)(m_GV[slot].size() / 8));
 	++m_DrawCalls;
+	Profiler::Get().AddCount(CNT_GLYPH_QUADS, (double)(m_GV[slot].size() / 48));
 
 	m_GV[slot].clear();
 }
@@ -360,7 +375,12 @@ void Renderer::Flush()
 
 void Renderer::EndFrame()
 {
-	Flush();
+	{
+		PROFILE_SCOPE(PROF_R_SUBMIT);
+		Flush();
+	}
+
+	Profiler::Get().Begin(PROF_R_POST);
 
 	glDisable(GL_BLEND);
 	glBindVertexArray(m_PostVAO);
@@ -394,6 +414,37 @@ void Renderer::EndFrame()
 
 	glBindVertexArray(0);
 	glEnable(GL_BLEND);
+
+	Profiler::Get().End(PROF_R_POST);
+
+	if (m_GpuQuery[0])
+	{
+		glEndQuery(GL_TIME_ELAPSED);
+		m_QueryUsed[m_QueryIdx] = true;
+
+		// 직전 프레임 것을 읽는다. 같은 프레임 것을 기다리면 파이프라인이 멈춘다.
+		int prev = 1 - m_QueryIdx;
+		if (m_QueryUsed[prev])
+		{
+			GLint ready = 0;
+			glGetQueryObjectiv(m_GpuQuery[prev], GL_QUERY_RESULT_AVAILABLE, &ready);
+
+			if (ready)
+			{
+				GLuint64 ns = 0;
+				glGetQueryObjectui64v(m_GpuQuery[prev], GL_QUERY_RESULT, &ns);
+				m_GpuMs = (double)ns / 1000000.0;
+			}
+		}
+
+		m_QueryIdx = prev;
+	}
+
+	Profiler& P = Profiler::Get();
+	P.SetGpuMs(m_GpuMs);
+	P.SetCount(CNT_DRAW_CALLS, m_DrawCalls);
+	P.SetCount(CNT_VERTICES, m_VertsLastFrame);
+	P.SetCount(CNT_TRIANGLES, m_VertsLastFrame / 3);
 }
 
 /* ---------- 도형 ---------- */

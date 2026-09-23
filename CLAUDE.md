@@ -185,6 +185,48 @@ Scene (뿌리)
 
 ---
 
+## 4-3. 프로파일링
+
+성능 문제는 추측하지 말고 계측한다. `Profiler` 가 프레임마다 구간 시간과 카운터를 모은다.
+
+### 조작
+
+| 키 | 동작 |
+|---|---|
+| (상시) | 콘솔 한 줄에 CPU/GPU ms, 드로우콜, 액터 수, 삼각형, FPS |
+| `I` | 전체 보고서를 콘솔에 출력 — **이걸 그대로 복사해 분석에 넘긴다** |
+| `O` | `profile.csv` 에 프레임마다 기록 시작/중지 |
+| `P` | 라이브 한 줄 출력 토글 |
+
+### 출력 규칙
+
+사람이 아니라 분석하는 쪽이 읽기 좋게 맞췄다.
+
+- 키는 점으로 구분된 고정 이름: `section.render.terrain.ms`, `counter.draw_calls`
+- 값에는 단위가 붙는다: `_ms`, `_pct`, `_count`
+- 구간마다 `last` / `avg` / `max` / `share_pct` 를 함께 낸다 — 한 프레임의 튐에 속지 않도록
+- `hint.*` 로 결론을 같이 적는다: `hint.bound=cpu|gpu|balanced`, `hint.top_section`,
+  `hint.over_budget`
+- `schema=gsw.profile.v1` — 형식을 바꾸면 버전을 올린다
+
+### 계측 구간
+
+`sim.*` — beasts / combat / items / world_stream / chunk_props / scene_update
+`render.*` — visible_range / scene_collect / scene_sort / terrain / decals / objects /
+overlay / hud / submit / post
+
+### GPU 시간
+
+`GL_TIME_ELAPSED` 타이머 쿼리를 두 개로 번갈아 쓴다. 직전 프레임 결과만 읽으므로
+파이프라인이 멈추지 않는다. **CPU 병목인지 GPU 병목인지 가르는 유일한 근거**다.
+
+### 새 코드를 넣을 때
+
+무거울 수 있는 일을 추가하면 `PROFILE_SCOPE(PROF_...)` 를 함께 넣는다.
+계측되지 않는 구간은 나중에 병목이 되어도 보이지 않는다.
+
+---
+
 ## 5. 알려진 문제 (미해결)
 
 우선순위 순. 고칠 때는 사용자에게 확인 방법을 함께 알려준다.

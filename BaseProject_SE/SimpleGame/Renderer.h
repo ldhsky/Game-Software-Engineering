@@ -71,6 +71,9 @@ public:
 	int DrawCalls() const { return m_DrawCalls; }
 	int TriangleCount() const { return m_VertsLastFrame / 3; }
 
+	// 직전 프레임의 GPU 시간 (타이머 쿼리 — 한 프레임 늦게 도착한다)
+	double GpuMs() const { return m_GpuMs; }
+
 private:
 	static const int GLYPH_SLOTS = 4;
 
@@ -128,5 +131,11 @@ private:
 	int m_GSlot = 0;
 
 	float m_FR = 1.f, m_FG = 1.f, m_FB = 1.f;
+	// GPU 타이머 쿼리 — CPU 병목인지 GPU 병목인지 가르는 유일한 근거
+	GLuint m_GpuQuery[2];
+	bool m_QueryUsed[2];
+	int m_QueryIdx = 0;
+	double m_GpuMs = 0.0;
+
 	float m_Fade = 0.f, m_Time = 0.f;
 };

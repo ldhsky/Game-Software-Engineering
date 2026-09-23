@@ -3,6 +3,7 @@
 #include "Renderer.h"
 #include "Iso.h"
 #include "Mesh.h"
+#include "Profiler.h"
 #include "Rpg.h"
 #include "SceneActors.h"
 
@@ -141,6 +142,9 @@ void Game::OnKeyDown(unsigned char key)
 	if (key == 9) m_LedgerOpen = !m_LedgerOpen;
 	if (key == 'c') m_StatOpen = !m_StatOpen;
 
+	if (key == 'i') Profiler::Get().DumpReport();
+	if (key == 'o') Profiler::Get().ToggleFileLog();
+
 	if (key == 'p')
 	{
 		m_LogDraw = !m_LogDraw;
@@ -274,6 +278,10 @@ void Game::SpawnPuff(float wx, float wy, int type)
 
 void Game::Update(float dt)
 {
+	Profiler& P = Profiler::Get();
+	P.BeginFrame();
+	P.Begin(PROF_SIM);
+
 	m_Time += dt;
 	if (m_R) m_R->SetTime(m_Time);
 	m_FpsAcc += dt;
@@ -320,23 +328,50 @@ void Game::Update(float dt)
 
 	if (m_Mode == MODE_TUTORIAL)
 	{
+		PROFILE_SCOPE(PROF_SIM_BEASTS);
 		m_Beasts.Update(dt, m_World, m_PX, m_PY);
 	}
 	else
 	{
-		m_Beasts.UpdateLevel(dt, &Game::LevelBlockedCb, this, m_PX, m_PY);
-		UpdateCombat(dt);
-		UpdateItems(dt);
+		{
+			PROFILE_SCOPE(PROF_SIM_BEASTS);
+			m_Beasts.UpdateLevel(dt, &Game::LevelBlockedCb, this, m_PX, m_PY);
+		}
+		{
+			PROFILE_SCOPE(PROF_SIM_COMBAT);
+			UpdateCombat(dt);
+		}
+		{
+			PROFILE_SCOPE(PROF_SIM_ITEMS);
+			UpdateItems(dt);
+		}
 	}
 
 	// 씬 갱신은 어떤 조기 반환보다도 앞에 있어야 한다.
 	// 여기를 건너뛰면 월드 변환과 서브트리 경계가 멈춰 컬링이 통째로 무력해진다.
-	SyncChunkProps();
-	m_Scene.Update(dt);
+	{
+		PROFILE_SCOPE(PROF_SIM_CHUNKPROPS);
+		SyncChunkProps();
+	}
+	{
+		PROFILE_SCOPE(PROF_SIM_SCENE);
+		m_Scene.Update(dt);
+	}
+
+	P.SetCount(CNT_CHUNKS_LOADED, m_World.LoadedChunks());
+	P.SetCount(CNT_ENEMIES_ALIVE, m_Beasts.AliveCount());
+	P.SetCount(CNT_PARTICLES, 190.0);
+
+	int itemsAlive = 0;
+	for (size_t i = 0; i < m_Items.size(); ++i)
+		if (m_Items[i].alive) ++itemsAlive;
+
+	P.SetCount(CNT_ITEMS_ACTIVE, itemsAlive);
 
 	if (m_State != GS_PLAY)
 	{
 		m_Moving = false;
+		P.End(PROF_SIM);
 		return;
 	}
 
@@ -368,7 +403,11 @@ void Game::Update(float dt)
 
 	float len = sqrtf(mx * mx + my * my);
 	m_Moving = (len > 0.001f);
-	if (!m_Moving) return;
+	if (!m_Moving)
+	{
+		P.End(PROF_SIM);
+		return;
+	}
 
 	m_FaceX = mx / len;
 	m_FaceY = my / len;
@@ -398,7 +437,12 @@ void Game::Update(float dt)
 			SpawnPuff(m_PX, m_PY, 0);
 	}
 
-	if (m_Mode == MODE_TUTORIAL) m_World.EnsureAround(m_PX, m_PY, 3);
+	{
+		PROFILE_SCOPE(PROF_SIM_STREAM);
+		if (m_Mode == MODE_TUTORIAL) m_World.EnsureAround(m_PX, m_PY, 3);
+	}
+
+	P.End(PROF_SIM);
 }
 
 /* ---------- 음영 ---------- */
@@ -1106,10 +1150,20 @@ void Game::DrawHud()
 
 void Game::Render()
 {
+	Profiler& P = Profiler::Get();
+	P.Begin(PROF_RENDER);
+
 	m_R->BeginFrame(0.028f, 0.042f, 0.056f);
 	++m_Frame;
 
-	ComputeVisibleRange();
+	{
+		PROFILE_SCOPE(PROF_R_VISRANGE);
+		ComputeVisibleRange();
+	}
+
+	P.SetCount(CNT_TILES_IN_RANGE, (double)((m_MaxX - m_MinX + 1) * (m_MaxY - m_MinY + 1)));
+	P.SetCount(CNT_LIGHTS_ACTIVE, m_LightCount);
+	P.SetCount(CNT_PROP_ACTORS, (double)m_ChunkActors.size());
 
 	DrawContext ctx;
 	ctx.r = m_R;
@@ -1141,9 +1195,16 @@ void Game::Render()
 		}
 	}
 
-	DrawTexts();
-	DrawHud();
+	{
+		PROFILE_SCOPE(PROF_R_HUD);
+		DrawTexts();
+		DrawHud();
+	}
+
 	m_R->EndFrame();
+
+	P.End(PROF_RENDER);
+	P.EndFrame();
 
 	LogDrawCalls();
 }
@@ -1223,6 +1284,8 @@ void Game::DrawTerrainPass()
 {
 	m_R->SetQueue(RQ_GROUND);
 
+	int drawn = 0;
+
 	for (int ty = m_MinY; ty <= m_MaxY; ++ty)
 	{
 		for (int tx = m_MinX; tx <= m_MaxX; ++tx)
@@ -1234,6 +1297,7 @@ void Game::DrawTerrainPass()
 			float lr, lg, lb;
 			LightAt(sx, sy, &lr, &lg, &lb);
 			DrawGround(tx, ty, sx, sy, lr, lg, lb);
+			++drawn;
 		}
 	}
 
@@ -1248,6 +1312,8 @@ void Game::DrawTerrainPass()
 			DrawGroundDetail(tx, ty, sx, sy);
 		}
 	}
+
+	Profiler::Get().SetCount(CNT_TILES_DRAWN, drawn);
 
 	// 이후 제출은 전부 본 큐로
 	m_R->SetQueue(RQ_MAIN);
@@ -2019,8 +2085,11 @@ void Game::LogDrawCalls()
 	if (!m_LogDraw) return;
 
 	// 한 줄을 덮어쓴다 — 매 프레임 줄을 바꾸면 콘솔이 스크롤을 못 따라간다
-	printf("\r프레임 %6d | 드로우콜 %3d | 액터 %4d/%4d | 서브트리컷 %3d | 삼각형 %6d | %5.1f FPS  ",
-		   m_Frame, m_R->DrawCalls(), m_Scene.DrawnCount(), m_Scene.ActorCount(),
+	Profiler& P = Profiler::Get();
+
+	printf("\rCPU %5.2fms | GPU %5.2fms | 드로우콜 %3d | 액터 %4d/%5d | 컷 %4d | 삼각형 %6d | "
+		   "%5.1f FPS | I=보고서 O=CSV  ",
+		   P.FrameMs(), P.GpuMs(), m_R->DrawCalls(), m_Scene.DrawnCount(), m_Scene.ActorCount(),
 		   m_Scene.CulledCount(), m_R->TriangleCount(), m_Fps);
 	fflush(stdout);
 }

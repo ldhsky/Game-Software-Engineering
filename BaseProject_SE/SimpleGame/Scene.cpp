@@ -2,6 +2,7 @@
 #include "Scene.h"
 
 #include "Iso.h"
+#include "Profiler.h"
 
 #include <algorithm>
 
@@ -123,16 +124,29 @@ void Scene::Draw(const DrawContext& ctx)
 	for (int i = 0; i < LAYER_COUNT; ++i) m_Bucket[i].clear();
 
 	m_Culled = 0;
-	Collect(m_Root, ctx);
 
-	// 뒤에서 앞으로 — 깊이가 큰 쪽이 화면 아래, 즉 더 앞이다
-	std::sort(m_Bucket[LAYER_OBJECT].begin(), m_Bucket[LAYER_OBJECT].end(), ByDepth);
+	{
+		PROFILE_SCOPE(PROF_R_COLLECT);
+		Collect(m_Root, ctx);
+	}
+
+	{
+		// 뒤에서 앞으로 — 깊이가 큰 쪽이 화면 아래, 즉 더 앞이다
+		PROFILE_SCOPE(PROF_R_SORT);
+		std::sort(m_Bucket[LAYER_OBJECT].begin(), m_Bucket[LAYER_OBJECT].end(), ByDepth);
+	}
 
 	m_Drawn = 0;
+
+	static const int LAYER_PROF[LAYER_COUNT] = { PROF_R_TERRAIN, PROF_R_DECALS, PROF_R_OBJECTS,
+												 PROF_R_OVERLAY };
 
 	for (int L = 0; L < LAYER_COUNT; ++L)
 	{
 		std::vector<Actor*>& v = m_Bucket[L];
+		if (v.empty()) continue;
+
+		PROFILE_SCOPE(LAYER_PROF[L]);
 
 		for (size_t i = 0; i < v.size(); ++i)
 		{
@@ -140,4 +154,9 @@ void Scene::Draw(const DrawContext& ctx)
 			++m_Drawn;
 		}
 	}
+
+	Profiler& P = Profiler::Get();
+	P.SetCount(CNT_ACTORS_TOTAL, m_Count);
+	P.SetCount(CNT_ACTORS_DRAWN, m_Drawn);
+	P.SetCount(CNT_SUBTREE_CULLED, m_Culled);
 }
