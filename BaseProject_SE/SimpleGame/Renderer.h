@@ -83,6 +83,11 @@ private:
 	bool AddShader(GLuint program, const char* text, GLenum type);
 	GLuint CompileShaders(const char* vs, const char* fs);
 
+	// q 이전 큐까지 순서대로 비운 뒤 q 를 비운다.
+	// 깊이 버퍼가 없으므로 큐 순서가 곧 그리는 순서다. 중간 플러시에서 이걸
+	// 지키지 않으면 나중에 비워지는 앞 큐가 이미 그려진 것을 덮어쓴다.
+	void FlushThrough(int q);
+
 	void FlushShape(int q);
 	void FlushFx(int q);
 	void FlushGlyph(int slot);

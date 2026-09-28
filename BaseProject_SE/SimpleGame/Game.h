@@ -228,6 +228,7 @@ private:
 	int m_TCX0 = 0, m_TCY0 = 0;
 	float m_CullX = 0.f, m_CullY = 0.f;
 	bool m_LogDraw = true;   // P 키로 콘솔 출력을 끈다
+	bool m_DumpNext = false;   // I 키. 렌더가 끝난 뒤에 찍어야 렌더 카운터가 채워져 있다
 
 	float m_Fps = 0.f, m_FpsAcc = 0.f;
 	int m_FpsFrames = 0;

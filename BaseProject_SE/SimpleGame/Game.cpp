@@ -143,7 +143,8 @@ void Game::OnKeyDown(unsigned char key)
 	if (key == 9) m_LedgerOpen = !m_LedgerOpen;
 	if (key == 'c') m_StatOpen = !m_StatOpen;
 
-	if (key == 'i') Profiler::Get().DumpReport();
+	// 키 콜백은 Render 앞에서 불린다. 그 자리에서 찍으면 렌더 카운터가 전부 0 이다.
+	if (key == 'i') m_DumpNext = true;
 	if (key == 'o') Profiler::Get().ToggleFileLog();
 
 	// 진단용. 오브젝트가 사라지는 자리에서 눌러 본다.
@@ -1141,6 +1142,12 @@ void Game::Render()
 	P.EndFrame();
 
 	LogDrawCalls();
+
+	if (m_DumpNext)
+	{
+		m_DumpNext = false;
+		P.DumpReport();
+	}
 }
 
 /* ---------- 가시 범위와 광원 ---------- */

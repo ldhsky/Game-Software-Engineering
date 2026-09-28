@@ -7,7 +7,7 @@
 #include <fstream>
 #include <iostream>
 
-static const size_t SHAPE_CAP = 120000 * 6;
+static const size_t SHAPE_CAP = 240000 * 6;
 
 Renderer::Renderer(int windowSizeX, int windowSizeY)
 {
@@ -290,6 +290,24 @@ void Renderer::BeginFrame(float r, float g, float b)
 	if (m_GpuQuery[0]) glBeginQuery(GL_TIME_ELAPSED, m_GpuQuery[m_QueryIdx]);
 }
 
+// 중간 플러시 전용. 앞 큐를 먼저 비워 화면 순서를 지킨다.
+//
+// 이 렌더러는 깊이 버퍼 없이 화가 알고리즘으로 그린다. 순서가 전부다.
+// RQ_MAIN 버퍼가 프레임 도중 가득 차서 그 자리에서 비워지면, 아직 버퍼에
+// 남아 있던 RQ_GROUND 는 EndFrame 의 Flush() 에서 q=0 부터 도니까 그 뒤에
+// 그려진다 — 지면이 소품과 캐릭터를 덮어쓴다. 소품이 "사라지던" 원인이 이것이다.
+// 지형이 빽빽한 자리에서만 재현되던 이유도 거기서 버퍼가 넘치기 때문이다.
+void Renderer::FlushThrough(int q)
+{
+	for (int i = 0; i < q && i < RQ_COUNT; ++i)
+	{
+		FlushShape(i);
+		FlushFx(i);
+	}
+
+	FlushShape(q);
+}
+
 void Renderer::FlushShape(int q)
 {
 	if (m_SN[q] == 0) return;
@@ -455,7 +473,7 @@ void Renderer::Tri(float x0, float y0, float x1, float y1, float x2, float y2, f
 				   float b, float a)
 {
 	int q = m_Q;
-	if (m_SN[q] + 18 > m_SCap) FlushShape(q);
+	if (m_SN[q] + 18 > m_SCap) FlushThrough(q);
 
 	PushV(q, x0, y0, r, g, b, a);
 	PushV(q, x1, y1, r, g, b, a);
@@ -473,7 +491,7 @@ void Renderer::QuadC(float x0, float y0, float x1, float y1, float x2, float y2,
 					 const float* c)
 {
 	int q = m_Q;
-	if (m_SN[q] + 36 > m_SCap) FlushShape(q);
+	if (m_SN[q] + 36 > m_SCap) FlushThrough(q);
 
 	PushV(q, x0, y0, c[0], c[1], c[2], c[3]);
 	PushV(q, x1, y1, c[4], c[5], c[6], c[7]);
@@ -549,7 +567,7 @@ void Renderer::DrawMesh(const Mesh& m, float sx, float sy, float mul, float addR
 
 	if (m_SN[q] + need > m_SCap)
 	{
-		FlushShape(q);
+		FlushThrough(q);
 		if (need > m_SCap) return;
 	}
 
