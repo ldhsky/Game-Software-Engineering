@@ -146,6 +146,14 @@ void Game::OnKeyDown(unsigned char key)
 	if (key == 'i') Profiler::Get().DumpReport();
 	if (key == 'o') Profiler::Get().ToggleFileLog();
 
+	// 진단용. 오브젝트가 사라지는 자리에서 눌러 본다.
+	// 끄고 증상이 사라지면 원인은 서브트리 컬링, 그대로면 렌더 큐 쪽이다.
+	if (key == 'k')
+	{
+		m_Scene.SetSubtreeCulling(!m_Scene.SubtreeCulling());
+		printf("\n서브트리 컬링 %s\n", m_Scene.SubtreeCulling() ? "켬" : "끔");
+	}
+
 	if (key == 'p')
 	{
 		m_LogDraw = !m_LogDraw;

@@ -30,6 +30,17 @@ public:
 	// 서브트리째 잘려 나간 횟수 — 계층 컬링이 얼마나 일하는지 보는 값
 	int CulledCount() const { return m_Culled; }
 
+	int LayerDrawn(int layer) const
+	{
+		return (layer >= 0 && layer < LAYER_COUNT) ? m_LayerDrawn[layer] : 0;
+	}
+
+	// 진단용 — 끄면 서브트리 컬링 없이 전부 모은다.
+	// 끄고 증상이 사라지면 원인은 컬링, 그대로면 렌더 큐 쪽이다.
+	void SetSubtreeCulling(bool on) { m_SubtreeCull = on; }
+
+	bool SubtreeCulling() const { return m_SubtreeCull; }
+
 private:
 	void UpdateTree(Actor* a, float dt);
 	void Reap(Actor* a);
@@ -40,4 +51,6 @@ private:
 	int m_Count = 0;
 	int m_Drawn = 0;
 	int m_Culled = 0;
+	int m_LayerDrawn[LAYER_COUNT] = { 0 };
+	bool m_SubtreeCull = true;
 };

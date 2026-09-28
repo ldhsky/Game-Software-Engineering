@@ -69,10 +69,14 @@ void Scene::Reap(Actor* a)
 
 void Scene::Update(float dt)
 {
-	m_Root->ApplyTransform(0.f, 0.f, 0.f, 1.f);
-
+	// OnUpdate 가 지역 좌표를 바꾼다. 변환 전파는 반드시 그 뒤에 와야 한다.
+	// 순서가 반대면 월드 좌표가 한 프레임 늦고, 특히 이번 프레임에 생긴 액터
+	// (총알·드롭 아이템·새 청크 그룹) 는 월드 좌표가 (0,0) 인 채로 컬링 판정을
+	// 받아 통째로 잘려 나간다. 정렬 키 Depth() 도 0 이라 맨 뒤로 밀린다.
 	m_Count = 0;
 	UpdateTree(m_Root, dt);
+
+	m_Root->ApplyTransform(0.f, 0.f, 0.f, 1.f);
 
 	// 변환이 확정된 뒤에 경계를 모은다
 	m_Root->ComputeBounds();
@@ -101,13 +105,19 @@ void Scene::Collect(Actor* a, const DrawContext& ctx)
 		//   y : |dx + dy| * (TILE_H/2) 의 최대값 = R * sqrt(2) * TILE_H/2
 		// x 와 y 를 같은 값으로 잡으면 가로 여유가 1.41배 모자라 화면 가장자리에서
 		// 그룹이 통째로 잘려 나간다. 소품이 사라지던 원인이 이것이었다.
+		//
+		// 여유를 딱 맞게 잡으면 안 된다. 16x16 블록 그룹의 대각 반지름은 11.3 타일이고
+		// 필요 여유는 512px 인데 위 식이 내놓는 값은 511px 이다. 블록 모서리에 놓인
+		// 소품이 경계에서 떨어져 나간다. SLACK 으로 덮는다 — 아껴서 얻을 게 없다.
 		const float DIAG = 0.70711f;
+		const float SLACK = 96.f;
 		float pix = a->SubtreePixel();
-		float subX = a->SubtreeRadius() * Iso::TILE_W * DIAG + pix;
-		float subY = a->SubtreeRadius() * Iso::TILE_H * DIAG + pix;
+		float subX = a->SubtreeRadius() * Iso::TILE_W * DIAG + pix + SLACK;
+		float subY = a->SubtreeRadius() * Iso::TILE_H * DIAG + pix + SLACK;
 
-		if (sx < -ctx.cullX - subX || sx > ctx.cullX + subX || sy < -ctx.cullY - subY ||
-			sy > ctx.cullY + subY)
+		if (m_SubtreeCull &&
+			(sx < -ctx.cullX - subX || sx > ctx.cullX + subX || sy < -ctx.cullY - subY ||
+			 sy > ctx.cullY + subY))
 		{
 			++m_Culled;
 			return;
@@ -148,6 +158,8 @@ void Scene::Draw(const DrawContext& ctx)
 
 	m_Drawn = 0;
 
+	for (int i = 0; i < LAYER_COUNT; ++i) m_LayerDrawn[i] = 0;
+
 	static const int LAYER_PROF[LAYER_COUNT] = { PROF_R_TERRAIN, PROF_R_DECALS, PROF_R_OBJECTS,
 												 PROF_R_OVERLAY };
 
@@ -162,6 +174,7 @@ void Scene::Draw(const DrawContext& ctx)
 		{
 			v[i]->OnDraw(ctx);
 			++m_Drawn;
+			++m_LayerDrawn[L];
 		}
 	}
 
@@ -169,4 +182,5 @@ void Scene::Draw(const DrawContext& ctx)
 	P.SetCount(CNT_ACTORS_TOTAL, m_Count);
 	P.SetCount(CNT_ACTORS_DRAWN, m_Drawn);
 	P.SetCount(CNT_SUBTREE_CULLED, m_Culled);
+	P.SetCount(CNT_LAYER_OBJECTS, m_LayerDrawn[LAYER_OBJECT]);
 }

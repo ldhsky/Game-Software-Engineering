@@ -37,6 +37,7 @@ static const char* COUNTER_KEYS[CNT_COUNT] = {
 	"actors_drawn",
 	"subtree_culled",
 	"prop_actors",
+	"layer_objects_drawn",
 	"tiles_in_range",
 	"tiles_drawn",
 	"lights_active",
