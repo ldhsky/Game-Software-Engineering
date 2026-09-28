@@ -35,6 +35,9 @@
 초기 관계: `guild-church = -40`, `guild-village = +20`, `church-village = +35`,
 `debtor-*` = -60.
 
+플레이어·NPC의 **카르마와 세력별 친화도**, 그리고 거기서 적대/우호 태도가 파생되는
+규칙은 [REPUTATION.md](REPUTATION.md) 참조.
+
 ---
 
 ## 3. 직책 (Role)
