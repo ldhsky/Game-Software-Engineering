@@ -7,6 +7,12 @@
 // 원점 주변이 마을(수작업 배치), 그 밖은 절차 생성.
 const int CHUNK = 32;
 
+// 마을 반지름(타일). 울타리는 이 반지름 바로 안쪽에 둥글게 선다.
+const int VILLAGE_R = 28;
+
+// 짐승이 들어오지 못하는 마을 안쪽 반지름. 광장과 큰 건물이 이 안에 있다.
+const float VILLAGE_SAFE_R = 12.5f;
+
 enum Ground : unsigned char
 {
 	G_GRASS = 0,
@@ -59,6 +65,7 @@ struct Npc
 	bool child;
 };
 
+// 수작업으로 쓴 주민 수. 나머지 주민은 SimWorld 가 시드로 만든다.
 const int NPC_COUNT = 18;
 const int FIELD_RECORD_COUNT = 8;
 
@@ -95,6 +102,47 @@ private:
 	Chunk* m_Last = 0;
 	int m_LastCX = 0, m_LastCY = 0;
 };
+
+/* ---------- 마을 배치 — 시뮬레이션이 목적지로 쓴다 ---------- */
+
+enum PlaceKind
+{
+	PL_PLAZA = 0,
+	PL_INN,
+	PL_CHURCH,
+	PL_GUILD,
+	PL_SMITHY,
+	PL_MILL,
+	PL_ELDER_HOUSE,
+	PL_FIELD,
+	PL_LAKE,
+	PL_WOODYARD,
+	PL_PASTURE,
+	PL_MINE,
+	PL_WELL,
+	PL_FOREST,	 // 울타리 밖 숲. 위치는 쓰는 쪽이 고른다
+	PL_HOME,	 // 자기 집. 에이전트마다 다르다
+	PL_COUNT
+};
+
+struct Place
+{
+	const char* name;
+	float x, y;
+	float radius;	// 이 반경 안의 빈 타일 아무 데나
+};
+
+// 2x2 건물. (x, y) 가 최소 꼭짓점이다.
+struct Building
+{
+	int x, y;
+	int place;	 // PL_HOME 이면 살림집
+	const char* name;
+};
+
+const Place& World_Place(int kind);
+int World_BuildingCount();
+const Building& World_Building(int i);
 
 const char* const* World_ElderIntro(int* count);
 const char* const* World_ElderDone(int* count);

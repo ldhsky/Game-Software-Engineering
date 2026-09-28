@@ -21,6 +21,9 @@ BaseProject_SE/
   SimpleGame/
     SimpleGame.cpp        진입점, GLUT 콜백 등록
     Renderer.h / .cpp     셰이더 컴파일, VBO, DrawSolidRect
+    SimTypes.h            직책·성향·욕구·목표 열거형 (docs/WORLD.md 와 짝)
+    SimNav.h / .cpp       마을 통행 격자와 A* 길찾기
+    SimWorld.h / .cpp     주민 시뮬레이션 — 시계, 욕구, 효용 결정, 행동, 평판
     Shaders/              SolidRect.vs, SolidRect.fs
     Dependencies/         glew, freeglut 헤더와 lib
   Debug/ Release/         런타임 DLL (추적 대상 — 지우지 말 것)

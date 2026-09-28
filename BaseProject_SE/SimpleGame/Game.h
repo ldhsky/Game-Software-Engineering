@@ -8,6 +8,7 @@
 #include "Mesh.h"
 #include "Rpg.h"
 #include "Scene.h"
+#include "SimWorld.h"
 #include "Text.h"
 #include "World.h"
 
@@ -84,6 +85,7 @@ public:
 					float* addB);
 	void PlayerPos(float* x, float* y) const;
 	void NpcPos(int i, float* x, float* y) const;
+	bool NpcVisible(int i) const;
 	void EnemyPos(int i, float* x, float* y) const;
 	bool EnemyVisible(int i) const;
 	bool ItemPos(int i, float* x, float* y) const;
@@ -97,6 +99,8 @@ private:
 	unsigned char MapV(int x, int y);
 	bool MapBlocked(int x, int y);
 	static bool LevelBlockedCb(void* ctx, int x, int y);
+	static bool VillageBlockedCb(void* ctx, int x, int y);
+	static bool PreyCb(void* ctx, float x, float y, float range, float* tx, float* ty, int* id);
 
 	void EnterLevel1();
 
@@ -136,6 +140,10 @@ private:
 	void DrawPuffs();
 	void DrawHud();
 	void DrawStatPanel();
+	void DrawVitals();
+	void DrawVillageInfo();
+	void DrawInspector();
+	void BuildNpcStyles();
 	void LogDrawCalls();
 
 	void ToScreen(float wx, float wy, float* sx, float* sy);
@@ -157,6 +165,7 @@ private:
 	int m_MinX = 0, m_MaxX = 0, m_MinY = 0, m_MaxY = 0;
 
 	World m_World;
+	SimWorld m_Sim;
 	Level m_Level;
 	Beasts m_Beasts;
 	MeshLibrary m_Meshes;
@@ -176,7 +185,7 @@ private:
 	float m_StepTimer = 0.f;
 
 	CharStyle m_PlayerStyle;
-	CharStyle m_NpcStyle[NPC_COUNT];
+	CharStyle m_NpcStyle[SimWorld::MAX_AGENTS];
 
 	bool m_Keys[256] = { false };
 
@@ -185,6 +194,9 @@ private:
 	bool m_StatOpen = false;
 
 	const char* const* m_Lines = 0;
+	char m_LineBuf[10][192];		// 상황에 따라 만든 대사
+	const char* m_LinePtr[10];
+	bool m_Inspect = false;			// N — 가까운 주민의 성향·욕구를 본다
 	int m_LineCount = 0, m_LineIdx = 0, m_TalkingTo = -1;
 
 	/* 튜토리얼 퀘스트 */

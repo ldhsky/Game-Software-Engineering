@@ -203,9 +203,76 @@ const char* World_FieldRecord(int i)
 
 /* ---------- 마을 ---------- */
 
-static const int VILLAGE_R = 14;
 // 호수 (수작업 배치 — 어부의 결손 장소)
-static const float LAKE_X = -17.f, LAKE_Y = 13.f, LAKE_R = 6.6f;
+static const float LAKE_X = -18.f, LAKE_Y = 16.f, LAKE_R = 6.8f;
+
+// 건물 배치. 길·호수·밭·울타리와 겹치지 않는 자리를 골라 두었다.
+static const Building BUILDINGS[] = {
+	{ -12, -10, PL_INN, "여관" },
+	{ 9, -11, PL_GUILD, "길드 지부" },
+	{ -2, -19, PL_CHURCH, "교회" },
+	{ -12, 1, PL_SMITHY, "대장간" },
+	{ 15, 9, PL_MILL, "방앗간" },
+	{ 3, -9, PL_ELDER_HOUSE, "촌장 집" },
+
+	{ -21, -9, PL_HOME, 0 },
+	{ -19, -13, PL_HOME, 0 },
+	{ -13, -20, PL_HOME, 0 },
+	{ -7, -23, PL_HOME, 0 },
+	{ 6, -22, PL_HOME, 0 },
+	{ 14, -18, PL_HOME, 0 },
+	{ 20, -12, PL_HOME, 0 },
+	{ 22, -3, PL_HOME, 0 },
+	{ 23, 2, PL_HOME, 0 },
+	{ -9, 8, PL_HOME, 0 },
+	{ 1, 12, PL_HOME, 0 },
+	{ -2, 16, PL_HOME, 0 },
+	{ 6, 11, PL_HOME, 0 },
+	{ -16, 5, PL_HOME, 0 },
+	{ 8, -4, PL_HOME, 0 },
+	{ -8, -6, PL_HOME, 0 },
+	{ -24, -2, PL_HOME, 0 },
+};
+
+static const int BUILDING_COUNT = (int)(sizeof(BUILDINGS) / sizeof(BUILDINGS[0]));
+
+// 장소 표 — 순서는 PlaceKind 와 같다. 건물 장소는 문 앞을 가리킨다.
+static const Place PLACES[PL_COUNT] = {
+	{ "광장", 0.f, 0.f, 4.f },
+	{ "여관", -11.f, -7.6f, 1.2f },
+	{ "교회", -1.f, -16.6f, 1.2f },
+	{ "길드 지부", 10.f, -8.6f, 1.2f },
+	{ "대장간", -11.f, 3.4f, 1.2f },
+	{ "방앗간", 16.f, 11.4f, 1.2f },
+	{ "촌장 집", 4.f, -6.6f, 1.0f },
+	{ "밭", 14.5f, 17.5f, 5.f },
+	{ "호숫가", -10.6f, 15.f, 2.6f },
+	{ "나무 야적장", 20.5f, 11.5f, 1.8f },
+	{ "목초지", -5.f, 21.f, 2.6f },
+	{ "갱도", 29.f, -12.f, 1.5f },
+	{ "우물", 4.f, 4.2f, 1.0f },
+	{ "숲", 0.f, 0.f, 0.f },
+	{ "집", 0.f, 0.f, 0.f },
+};
+
+const Place& World_Place(int kind)
+{
+	if (kind < 0 || kind >= PL_COUNT) kind = PL_PLAZA;
+
+	return PLACES[kind];
+}
+
+int World_BuildingCount()
+{
+	return BUILDING_COUNT;
+}
+
+const Building& World_Building(int i)
+{
+	if (i < 0 || i >= BUILDING_COUNT) i = 0;
+
+	return BUILDINGS[i];
+}
 
 static bool InVillage(int wx, int wy)
 {
@@ -364,15 +431,30 @@ Chunk* World::Generate(int cx, int cy)
 
 void World::ApplyVillage(Chunk* c)
 {
-	static const int HOUSES[][2] = { { -8, -6 }, { 5, -7 }, { -9, 5 }, { 7, 4 },
-									 { 3, -4 },	 { -6, 2 }, { 8, -2 }, { -3, 7 } };
-
 	for (int ly = 0; ly < CHUNK; ++ly)
 	{
 		for (int lx = 0; lx < CHUNK; ++lx)
 		{
 			int wx = c->cx * CHUNK + lx, wy = c->cy * CHUNK + ly;
 			int idx = ly * CHUNK + lx;
+
+			// 갱도와 거기까지 가는 오솔길 — 울타리 밖이라 따로 걷어 낸다
+			bool mine = (wx >= 27 && wx <= 31 && wy >= -14 && wy <= -10);
+			bool trail = (wx >= 28 && wx <= 29 && wy >= -12 && wy <= 7);
+
+			if (mine || trail)
+			{
+				if (c->g[idx] != G_WATER)
+				{
+					c->g[idx] = trail ? G_PATH : G_DIRT;
+					c->o[idx] = O_NONE;
+				}
+
+				if (mine && (wx == 27 || wx == 31) && Rand01(wx, wy, 61) > 0.35f) c->o[idx] = O_ROCK;
+				if (mine && wx == 30 && wy == -10) c->o[idx] = O_CRATE;
+				continue;
+			}
+
 			if (!InVillage(wx, wy)) continue;
 
 			float d = sqrtf((float)(wx * wx + wy * wy));
@@ -382,18 +464,30 @@ void World::ApplyVillage(Chunk* c)
 			{
 				if (c->o[idx] == O_TREE || c->o[idx] == O_PINE || c->o[idx] == O_ROCK || c->o[idx] == O_RUIN)
 					c->o[idx] = (Rand01(wx, wy, 77) > 0.85f) ? O_TUFT : O_NONE;
+
 				if (c->g[idx] == G_MARSH) c->g[idx] = G_GRASS;
 			}
 
 			// 광장
-			if (wx >= -3 && wx <= 3 && wy >= -3 && wy <= 3)
+			if (wx >= -5 && wx <= 5 && wy >= -5 && wy <= 5)
 			{
 				c->g[idx] = G_PLAZA;
 				c->o[idx] = O_NONE;
 			}
 			// 흙 마당
-			else if (d < 10.f && c->g[idx] == G_GRASS && Rand01(wx, wy, 91) > 0.55f)
+			else if (d < 20.f && c->g[idx] == G_GRASS && Rand01(wx, wy, 91) > 0.58f)
 				c->g[idx] = G_DIRT;
+
+			// 밭 — 이랑과 고랑이 번갈아 난다
+			if (wx >= 8 && wx <= 21 && wy >= 14 && wy <= 21 && c->g[idx] != G_WATER)
+			{
+				c->g[idx] = G_DIRT;
+				c->o[idx] = (wy % 2 == 0) ? O_TUFT : O_NONE;
+			}
+
+			// 목초지
+			if (wx >= -8 && wx <= -2 && wy >= 19 && wy <= 23 && c->g[idx] == G_GRASS)
+				c->o[idx] = (Rand01(wx, wy, 93) > 0.7f) ? O_FLOWER : O_NONE;
 
 			// 울타리
 			if (d > (float)VILLAGE_R - 1.6f && d < (float)VILLAGE_R - 0.4f && c->g[idx] != G_WATER &&
@@ -401,19 +495,23 @@ void World::ApplyVillage(Chunk* c)
 				c->o[idx] = O_FENCE;
 
 			// 우물
-			if (wx == 3 && wy == 2)
+			if (wx == 3 && wy == 3)
 			{
 				c->g[idx] = G_PLAZA;
 				c->o[idx] = O_WELL;
 			}
 
-			// 광장 등불
-			if ((wx == -4 && wy == -4) || (wx == 4 && wy == 4) || (wx == 4 && wy == -4) ||
-				(wx == -4 && wy == 4))
-				c->o[idx] = O_LAMP;
+			// 등불 — 광장 네 귀퉁이와 큰 건물 앞
+			static const int LAMPS[][2] = { { -6, -6 }, { 6, 6 },	{ 6, -6 }, { -6, 6 },  { -10, -7 },
+											{ 11, -8 }, { 0, -15 }, { -9, 4 }, { 14, 7 }, { -7, 12 } };
 
-			// 나무꾼 작업장
-			if (wx >= 10 && wx <= 13 && wy >= 5 && wy <= 8)
+			for (int k = 0; k < (int)(sizeof(LAMPS) / sizeof(LAMPS[0])); ++k)
+			{
+				if (wx == LAMPS[k][0] && wy == LAMPS[k][1]) c->o[idx] = O_LAMP;
+			}
+
+			// 나무 야적장
+			if (wx >= 19 && wx <= 22 && wy >= 10 && wy <= 13)
 			{
 				if (Rand01(wx, wy, 55) > 0.6f)
 					c->o[idx] = O_STUMP;
@@ -423,16 +521,17 @@ void World::ApplyVillage(Chunk* c)
 		}
 	}
 
-	// 집 배치 (2x2)
-	for (int h = 0; h < 8; ++h)
+	// 건물 (2x2)
+	for (int h = 0; h < BUILDING_COUNT; ++h)
 	{
 		for (int dy = 0; dy < 2; ++dy)
 		{
 			for (int dx = 0; dx < 2; ++dx)
 			{
-				int wx = HOUSES[h][0] + dx, wy = HOUSES[h][1] + dy;
+				int wx = BUILDINGS[h].x + dx, wy = BUILDINGS[h].y + dy;
 				int lx = wx - c->cx * CHUNK, ly = wy - c->cy * CHUNK;
 				if (lx < 0 || ly < 0 || lx >= CHUNK || ly >= CHUNK) continue;
+
 				c->g[ly * CHUNK + lx] = G_DIRT;
 				c->o[ly * CHUNK + lx] = O_HOUSE;
 			}

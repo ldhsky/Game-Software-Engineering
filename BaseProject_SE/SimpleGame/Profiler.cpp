@@ -9,6 +9,7 @@ static const char* SECTION_KEYS[PROF_COUNT] = {
 	"frame",
 	"sim",
 	"sim.beasts",
+	"sim.agents",
 	"sim.combat",
 	"sim.items",
 	"sim.world_stream",

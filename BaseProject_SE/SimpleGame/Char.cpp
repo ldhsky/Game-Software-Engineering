@@ -44,6 +44,7 @@ CharStyle MakeStyle(float r, float g, float b, int build, int hat, bool child, u
 	s.hat = hat;
 	s.cloakOn = (hat == 3) || (F01(seed * 5u) > 0.55f);
 	s.child = child;
+	s.elder = false;
 	return s;
 }
 
@@ -91,7 +92,8 @@ void DrawHuman(Renderer& R, float sx, float sy, float dirX, float dirY, float wa
 	float acc[3] = { st.accent[0], st.accent[1], st.accent[2] };
 	Lit(acc, lr, lg, lb);
 
-	float bodyW = (st.build == 0 ? 10.f : (st.build == 2 ? 15.f : 12.5f)) * S;
+	static const float BODY_W[4] = { 10.f, 12.5f, 15.f, 17.5f };
+	float bodyW = BODY_W[(st.build >= 0 && st.build < 4) ? st.build : 1] * S;
 	float legTop = 15.f * S, headY = 31.f * S, headR = 5.2f * S;
 
 	// 다리
@@ -144,8 +146,11 @@ void DrawHuman(Renderer& R, float sx, float sy, float dirX, float dirY, float wa
 	// 목
 	R.Rect(sx, ty1 + 1.5f, 4.2f * S, 3.4f * S, skin[0] * 0.86f, skin[1] * 0.86f, skin[2] * 0.86f);
 
-	// 머리
+	// 머리 — 노인은 고개가 앞으로 숙는다
 	float hy = sy + headY + bob;
+	float stoop = st.elder ? 2.2f * S : 0.f;
+	sx += stoop * mir;
+	hy -= stoop * 0.8f;
 	R.Ellipse(sx, hy, headR, headR * 1.06f, 12, skin[0], skin[1], skin[2], 1.f);
 	// 얼굴 음영
 	R.Ellipse(sx - headR * 0.42f * mir, hy, headR * 0.58f, headR * 0.95f, 10, skin[0] * 0.80f,
@@ -188,8 +193,18 @@ void DrawHuman(Renderer& R, float sx, float sy, float dirX, float dirY, float wa
 				  skin[0] * 0.62f, skin[1] * 0.62f, skin[2] * 0.66f, 1.f);
 	}
 
+	sx -= stoop * mir;
+
 	// 소품 — 허리의 장부
 	if (!st.child) R.Rect(sx + bodyW * 0.46f * mir, ty0 + 4.f, 4.6f * S, 6.4f * S, acc[0], acc[1], acc[2]);
+
+	// 지팡이
+	if (st.elder)
+	{
+		float cx = sx + (bodyW * 0.62f + 2.f) * mir + sw * 1.2f;
+		R.Quad(cx - 0.9f, sy, cx - 0.9f + 1.f * mir, ty0 + 2.f, cx + 0.9f + 1.f * mir, ty0 + 2.f, cx + 0.9f, sy,
+			   0.20f, 0.14f, 0.09f);
+	}
 }
 
 /* ---------- 야생 짐승 ---------- */

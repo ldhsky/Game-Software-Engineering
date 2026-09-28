@@ -134,6 +134,9 @@ void CharacterActor::OnUpdate(float dt)
 	SetLocalPos(x, y);
 
 	if (m_Kind == CK_ENEMY) visible = Game::Current()->EnemyVisible(m_Index);
+
+	// 집 안에 들어간 주민은 그리지 않는다
+	if (m_Kind == CK_NPC) visible = Game::Current()->NpcVisible(m_Index);
 }
 
 void CharacterActor::OnDraw(const DrawContext& c)

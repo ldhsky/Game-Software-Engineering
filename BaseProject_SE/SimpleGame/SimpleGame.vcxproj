@@ -166,6 +166,9 @@
     <ClInclude Include="Actor.h" />
     <ClInclude Include="Actors.h" />
     <ClInclude Include="Scene.h" />
+    <ClInclude Include="SimNav.h" />
+    <ClInclude Include="SimTypes.h" />
+    <ClInclude Include="SimWorld.h" />
     <ClInclude Include="SceneActors.h" />
     <ClInclude Include="Char.h" />
     <ClInclude Include="Game.h" />
@@ -184,6 +187,8 @@
     <ClCompile Include="Actor.cpp" />
     <ClCompile Include="Actors.cpp" />
     <ClCompile Include="Scene.cpp" />
+    <ClCompile Include="SimNav.cpp" />
+    <ClCompile Include="SimWorld.cpp" />
     <ClCompile Include="SceneActors.cpp" />
     <ClCompile Include="Char.cpp" />
     <ClCompile Include="Game.cpp" />

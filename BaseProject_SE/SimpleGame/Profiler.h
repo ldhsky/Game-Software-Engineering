@@ -16,6 +16,7 @@ enum ProfSection
 
 	PROF_SIM,
 	PROF_SIM_BEASTS,
+	PROF_SIM_AGENTS,        // 주민 시뮬레이션 (결정·길찾기·이동)
 	PROF_SIM_COMBAT,
 	PROF_SIM_ITEMS,
 	PROF_SIM_STREAM,        // 청크 지형 스트리밍

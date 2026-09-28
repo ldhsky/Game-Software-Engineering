@@ -1,0 +1,2054 @@
+﻿#include "stdafx.h"
+#include "SimWorld.h"
+
+#include "Actors.h"
+#include "Char.h"
+#include "World.h"
+
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+
+/* ---------- 표 ---------- */
+
+// WORLD.md 3절. 순서는 Role 열거형과 같다.
+static const RoleDef ROLES[ROLE_COUNT] = {
+	{ "elder", "촌장", PL_PLAZA, 60, 8, 18, 2, FACTION_VILLAGE, 2, { 0.62f, 0.50f, 0.34f }, false, 0.3f },
+	{ "scribe", "서기", PL_GUILD, 40, 8, 17, 3, FACTION_GUILD, 0, { 0.32f, 0.28f, 0.40f }, false, 0.1f },
+	{ "assayer", "환산사", PL_GUILD, 80, 9, 18, 5, FACTION_GUILD, 0, { 0.26f, 0.30f, 0.46f }, false, 0.2f },
+	{ "priest", "사제", PL_CHURCH, 45, 7, 19, 2, FACTION_CHURCH, 3, { 0.30f, 0.26f, 0.36f }, false, 0.2f },
+	{ "smith", "대장장이", PL_SMITHY, 50, 7, 17, 4, FACTION_VILLAGE, 0, { 0.34f, 0.24f, 0.20f }, false, 0.9f },
+	{ "farmer", "농부", PL_FIELD, 25, 6, 17, 2, FACTION_VILLAGE, 2, { 0.36f, 0.40f, 0.24f }, false, 0.5f },
+	{ "fisher", "어부", PL_LAKE, 25, 5, 13, 2, FACTION_VILLAGE, 1, { 0.30f, 0.42f, 0.46f }, false, 0.4f },
+	{ "woodsman", "나무꾼", PL_WOODYARD, 30, 7, 16, 3, FACTION_VILLAGE, 1, { 0.40f, 0.30f, 0.20f }, false, 0.8f },
+	{ "hunter", "사냥꾼", PL_FOREST, 35, 5, 14, 3, FACTION_VILLAGE, 3, { 0.28f, 0.34f, 0.22f }, true, 0.6f },
+	{ "guard", "순찰병", PL_PLAZA, 40, 6, 18, 3, FACTION_VILLAGE, 1, { 0.24f, 0.28f, 0.32f }, true, 0.8f },
+	{ "peddler", "행상인", PL_PLAZA, 55, 9, 18, 3, FACTION_GUILD, 2, { 0.46f, 0.34f, 0.16f }, false, 0.3f },
+	{ "innkeep", "여관 주인", PL_INN, 70, 10, 23, 4, FACTION_VILLAGE, 0, { 0.42f, 0.28f, 0.22f }, false, 0.6f },
+	{ "child", "아이", PL_PLAZA, 0, 9, 18, 0, FACTION_VILLAGE, 0, { 0.52f, 0.46f, 0.30f }, false, 0.f },
+	{ "crone", "노파", PL_HOME, 20, 9, 17, 0, FACTION_VILLAGE, 1, { 0.24f, 0.22f, 0.24f }, false, 0.f },
+	{ "miller", "방앗간 주인", PL_MILL, 45, 6, 17, 3, FACTION_VILLAGE, 2, { 0.44f, 0.40f, 0.30f }, false, 0.7f },
+	{ "washer", "빨래꾼", PL_LAKE, 20, 7, 15, 2, FACTION_VILLAGE, 1, { 0.40f, 0.36f, 0.42f }, false, 0.2f },
+	{ "shepherd", "목동", PL_PASTURE, 20, 6, 17, 2, FACTION_VILLAGE, 2, { 0.34f, 0.38f, 0.26f }, false, 0.3f },
+	{ "miner", "광부", PL_MINE, 35, 7, 16, 4, FACTION_VILLAGE, 1, { 0.24f, 0.24f, 0.26f }, false, 0.8f },
+	{ "wanderer", "떠돌이", PL_FOREST, 10, 10, 18, 0, FACTION_DEBTOR, 3, { 0.26f, 0.22f, 0.24f }, false, 0.3f },
+};
+
+static const char* TRAIT_KR[TRAIT_COUNT] = { "탐욕", "신심", "용기", "연민", "규율", "호기심", "의심" };
+static const char* NEED_KR[NEED_COUNT] = { "허기", "피로", "불안", "돈", "소속감", "의미" };
+static const char* GOAL_KR[GOAL_COUNT] = { "쉬는 중", "식사", "잠",	  "일",	"이야기",	 "거래",
+										   "치료",	  "도망", "탐색", "기도", "짐승과 맞섬" };
+static const char* FACTION_KR[FACTION_COUNT] = { "환산 길드", "교회", "마을", "채무자" };
+static const char* BUILD_KR[4] = { "마름", "보통", "다부짐", "풍채" };
+static const char* AGE_KR[3] = { "아이", "어른", "노인" };
+
+const RoleDef& RoleOf(int role)
+{
+	if (role < 0 || role >= ROLE_COUNT) role = ROLE_WANDERER;
+
+	return ROLES[role];
+}
+
+const char* TraitName(int t)
+{
+	return (t >= 0 && t < TRAIT_COUNT) ? TRAIT_KR[t] : "?";
+}
+
+const char* NeedName(int n)
+{
+	return (n >= 0 && n < NEED_COUNT) ? NEED_KR[n] : "?";
+}
+
+const char* GoalName(int g)
+{
+	return (g >= 0 && g < GOAL_COUNT) ? GOAL_KR[g] : "?";
+}
+
+const char* FactionName(int f)
+{
+	return (f >= 0 && f < FACTION_COUNT) ? FACTION_KR[f] : "?";
+}
+
+const char* BuildName(int b)
+{
+	return (b >= 0 && b < 4) ? BUILD_KR[b] : "?";
+}
+
+const char* AgeName(int a)
+{
+	return (a >= 0 && a < 3) ? AGE_KR[a] : "?";
+}
+
+/* ---------- 수작업 주민 ---------- */
+
+// World::npcs 와 같은 순서. 성향 순서는 탐욕·신심·용기·연민·규율·호기심·의심.
+struct AuthoredDef
+{
+	int role;
+	int faction;
+	int age;
+	float trait[TRAIT_COUNT];
+};
+
+static const AuthoredDef AUTHORED[NPC_COUNT] = {
+	{ ROLE_ELDER, FACTION_VILLAGE, AGE_ELDER, { 20, 55, 60, 70, 80, 30, 45 } },
+	{ ROLE_FISHER, FACTION_VILLAGE, AGE_ADULT, { 35, 40, 45, 55, 50, 25, 30 } },
+	{ ROLE_WOODSMAN, FACTION_VILLAGE, AGE_ADULT, { 30, 35, 70, 45, 65, 20, 40 } },
+	{ ROLE_CHILD, FACTION_VILLAGE, AGE_CHILD, { 20, 30, 25, 60, 20, 95, 15 } },
+	{ ROLE_SMITH, FACTION_VILLAGE, AGE_ADULT, { 55, 25, 75, 35, 70, 30, 55 } },
+	{ ROLE_PEDDLER, FACTION_GUILD, AGE_ADULT, { 85, 20, 40, 30, 45, 70, 35 } },
+	{ ROLE_PRIEST, FACTION_CHURCH, AGE_ADULT, { 30, 95, 50, 60, 80, 25, 75 } },
+	{ ROLE_GUARD, FACTION_VILLAGE, AGE_ADULT, { 35, 45, 80, 40, 85, 20, 65 } },
+	{ ROLE_SCRIBE, FACTION_GUILD, AGE_ADULT, { 45, 35, 25, 40, 90, 55, 50 } },
+	{ ROLE_MILLER, FACTION_VILLAGE, AGE_ADULT, { 60, 40, 35, 45, 60, 30, 40 } },
+	{ ROLE_WASHER, FACTION_VILLAGE, AGE_ADULT, { 25, 55, 35, 80, 60, 40, 30 } },
+	{ ROLE_CRONE, FACTION_VILLAGE, AGE_ELDER, { 15, 30, 65, 50, 40, 75, 60 } },
+	{ ROLE_HUNTER, FACTION_VILLAGE, AGE_ADULT, { 40, 20, 85, 30, 55, 60, 55 } },
+	{ ROLE_INNKEEP, FACTION_VILLAGE, AGE_ADULT, { 65, 30, 40, 55, 60, 65, 45 } },
+	{ ROLE_SHEPHERD, FACTION_VILLAGE, AGE_CHILD, { 20, 40, 45, 65, 55, 50, 20 } },
+	{ ROLE_MINER, FACTION_VILLAGE, AGE_ADULT, { 50, 25, 70, 35, 50, 85, 40 } },
+	{ ROLE_SCRIBE, FACTION_GUILD, AGE_ADULT, { 40, 45, 20, 45, 95, 35, 55 } },
+	{ ROLE_WANDERER, FACTION_DEBTOR, AGE_ADULT, { 55, 15, 55, 40, 15, 80, 50 } },
+};
+
+// 시드로 만들 주민의 직책. 마을이 돌아가는 데 모자란 손을 채운다.
+static const int GENERATED_ROLES[] = {
+	ROLE_FARMER, ROLE_FARMER, ROLE_FARMER, ROLE_FARMER, ROLE_GUARD,	  ROLE_GUARD,  ROLE_HUNTER,
+	ROLE_HUNTER, ROLE_CHILD,  ROLE_CHILD,  ROLE_CHILD,	ROLE_FISHER,  ROLE_WOODSMAN, ROLE_ASSAYER,
+	ROLE_PRIEST, ROLE_CRONE,  ROLE_PEDDLER, ROLE_MINER, ROLE_SHEPHERD, ROLE_WASHER,
+};
+
+static const int GENERATED_COUNT = (int)(sizeof(GENERATED_ROLES) / sizeof(GENERATED_ROLES[0]));
+
+static const char* EPITHET_HI[TRAIT_COUNT] = { "셈 빠른", "독실한", "겁 없는", "다정한",
+											   "꼼꼼한", "호기심 많은", "의심 많은" };
+static const char* EPITHET_LO[TRAIT_COUNT] = { "욕심 없는", "불경한", "겁 많은", "매정한",
+											   "게으른", "무심한", "귀 얇은" };
+static const char* CHILD_EPITHET[5] = { "주근깨", "맨발의", "코흘리개", "말괄량이", "개구쟁이" };
+
+/* ---------- 대사 ---------- */
+
+static const char* ROLE_INTRO[ROLE_COUNT][2] = {
+	{ "마을 일은 내가 접수하오. 규정대로.", "광장에 서 있으면 다 보이오. 보이는 것만." },
+	{ "장부에 적히지 않은 일은 일어나지 않은 거요.", "기입할 게 산더미라 말 걸지 마시오. 아, 이미 걸었군." },
+	{ "환산사요. 모든 것에는 값이 있지. 모르는 값도.", "오늘 환율? 어제보다 조금 더 불리하오. 늘 그렇소." },
+	{ "셈은 금지요. 기도는 무료요.", "교회 문은 열려 있소. 나가는 문도." },
+	{ "쇠는 정직하오. 두드린 만큼만 휘지.", "칼은 안 팔아. 괭이는 팔지." },
+	{ "올해 이랑은 곧게 났소. 곡식이 곧게 자랄지는 모르지만.", "비가 오면 좋고, 안 오면 기도하고. 둘 다 공짜는 아니오." },
+	{ "물은 차갑고 고기는 영리하오.", "호숫가에 서 있으면 마음이 편하오. 호수가 보이든 말든." },
+	{ "나무는 넘어갈 때 소리를 내오. 사람은 안 그렇지.", "장작 필요하면 말하시오. 값은 환산표대로." },
+	{ "숲은 넓고 늑대는 많소. 화살은 적고.", "발자국은 거짓말을 안 하오. 사람 발자국은 빼고." },
+	{ "울타리 안은 내 소관이오. 울타리 밖은 규정상 아니오.", "순찰 중이오. 수상한 사람을 찾고 있지. 당신 말고. 아마." },
+	{ "좋은 물건 있소. 값은 보고 나서 정하쇼.", "환산표 최신판! 틀린 곳이 작년보다 적소!" },
+	{ "방 있소. 손님이 줄어서.", "소문은 공짜요. 술은 아니고." },
+	{ "아저씨 누구야? 이름 없어?", "늑대 봤어? 나는 두 번 봤어. 한 번은 꿈이었고." },
+	{ "…자네 눈을 보니 이미 뭘 치렀군.", "나이 들면 잊는 게 많소. 다행이지." },
+	{ "맷돌은 돌고 밀은 줄지 않소. 이상하지.", "밀가루 필요하시오? 공짜는 수상하니 값을 받겠소." },
+	{ "빨래는 끝이 없소. 입는 사람은 줄어도.", "호숫물로 빨면 얼룩이 지워지오. 가끔 무늬도." },
+	{ "양은 세면 항상 같아요. 이상하죠?", "늑대가 오면 양보다 제가 먼저 뛰어요." },
+	{ "갱도 아래는 조용하오. 너무 조용하지.", "돌에 글자가 있소. 읽으면 잊소." },
+	{ "길은 어디든 이어지오. 돌아오는 길만 빼고.", "나는 어디서 왔는지 모르오. 값은 아직 안 냈는데." },
+};
+
+static const char* TRAIT_LINE_HI[TRAIT_COUNT] = {
+	"공짜는 없소. 특히 내 쪽에서는.",
+	"신께서 보고 계시오. 장부보다 먼저.",
+	"짐승이 오면 내가 먼저 나가겠소.",
+	"다친 데는 없소? 얼굴이 창백하구려.",
+	"일과는 지키라고 있는 거요.",
+	"울타리 밖에 뭐가 있는지 궁금하지 않소?",
+	"당신, 처음 보는 얼굴이군. 적어 두겠소.",
+};
+
+static const char* TRAIT_LINE_LO[TRAIT_COUNT] = {
+	"많이 가져서 뭐 하겠소. 들고 갈 데도 없는데.",
+	"기도? 효과 봤다는 사람을 장부에서 못 봤소.",
+	"늑대 소리만 들려도 다리가 풀리오.",
+	"남 걱정할 여유는 없소.",
+	"내일 할 수 있는 건 모레 하는 게 원칙이오.",
+	"알아서 좋을 게 없소. 모르는 게 약이지.",
+	"당신 좋은 사람 같소. 다들 그렇게 말하던데.",
+};
+
+// 목표를 시작할 때 가끔 혼잣말을 한다. 유머는 인간 쪽에만 (WORLD.md 8절)
+static const char* BARK[GOAL_COUNT][2] = {
+	{ "잠깐 숨 좀 돌리자.", "쉬는 것도 일이지." },
+	{ "배가 등가죽에 붙겠군.", "밥값은 장부에 안 적히겠지?" },
+	{ "눈꺼풀이 무겁군.", "오늘 치 일은 끝이야." },
+	{ "일하러 가야지.", "오늘도 규정대로." },
+	{ "누구 말동무 없나?", "소식 좀 들어 볼까." },
+	{ "싸게 사야 할 텐데.", "길드에 볼일이 있어." },
+	{ "아이고… 사제님께 가야겠다.", "상처가 욱신거려." },
+	{ "짐승이다! 문 닫아!", "살려 줘!" },
+	{ "저 너머엔 뭐가 있을까.", "어제 뭔가 봤는데…" },
+	{ "고해할 게 있어.", "교회에 알려야겠어." },
+	{ "물러서라, 짐승!", "덤벼라!" },
+};
+
+static const char* WORK_BARK[ROLE_COUNT] = {
+	"광장을 지켜야지.",	   "기입할 게 산더미야.", "오늘 환율이 흥미롭군.", "기도할 시간이오.",
+	"쇠가 식기 전에.",	   "이랑이 기다린다.",	  "호수가… 거기 있겠지.", "도끼가 어디 있더라.",
+	"오늘은 사슴 한 마리.", "순찰 시간이다.",		"환산표 사세요!",		  "손님 맞을 준비를.",
+	"놀러 가자!",		   "…",					  "맷돌을 돌려야지.",	  "빨래가 쌓였어.",
+	"양 세러 가야지.",	   "갱도로 간다.",		  "길은 어디든 이어져.",
+};
+
+/* ---------- 도움 함수 ---------- */
+
+static float Clampf(float v, float lo, float hi)
+{
+	return v < lo ? lo : (v > hi ? hi : v);
+}
+
+// 임계 부근에서 급상승하는 곡선 (SIMULATION.md 4절)
+static float Curve(float n, float th, float k)
+{
+	return 1.f / (1.f + expf(-(n - th) / k));
+}
+
+// 목적격 조사. 마지막 글자에 받침이 있으면 '을', 없으면 '를'.
+static const char* ObjParticle(const char* word)
+{
+	size_t n = strlen(word);
+	if (n < 3) return "을(를)";
+
+	const unsigned char* p = (const unsigned char*)word + n - 3;
+	if ((p[0] & 0xF0) != 0xE0) return "을(를)";
+
+	int cp = ((p[0] & 0x0F) << 12) | ((p[1] & 0x3F) << 6) | (p[2] & 0x3F);
+	if (cp < 0xAC00 || cp > 0xD7A3) return "을(를)";
+
+	return ((cp - 0xAC00) % 28) ? "을" : "를";
+}
+
+static float Dist(float ax, float ay, float bx, float by)
+{
+	float dx = ax - bx, dy = ay - by;
+	return sqrtf(dx * dx + dy * dy);
+}
+
+float SimWorld::Rnd()
+{
+	m_Seed = m_Seed * 1664525u + 1013904223u;
+	return ((m_Seed >> 8) & 0xFFFF) / 65535.f;
+}
+
+/* ---------- 초기화 ---------- */
+
+void SimWorld::Init(World& w, unsigned int seed)
+{
+	m_Seed = seed ? seed : 1u;
+	m_Count = 0;
+	m_EventN = 0;
+	m_EventHead = 0;
+	m_Clock = WorldClock();
+	m_Speed = 1;
+
+	// REPUTATION.md 8절 시작 스탯
+	m_Player.karma = -15.f;
+	m_Player.infamy = 0.f;
+	m_Player.affinity[FACTION_GUILD] = 0.f;
+	m_Player.affinity[FACTION_CHURCH] = 10.f;
+	m_Player.affinity[FACTION_VILLAGE] = 25.f;
+	m_Player.affinity[FACTION_DEBTOR] = -30.f;
+
+	m_Nav.Build(w);
+
+	// 성문 — 길이 울타리를 지나는 자리
+	m_GateX[0] = (float)World_RoadX(-26);
+	m_GateY[0] = -26.f;
+	m_GateX[1] = (float)World_RoadX(26);
+	m_GateY[1] = 26.f;
+	m_GateX[2] = 26.f;
+	m_GateY[2] = (float)World_RoadY(26);
+	m_GateX[3] = -26.f;
+	m_GateY[3] = (float)World_RoadY(-26);
+
+	// 건물 문 앞
+	m_DoorN = World_BuildingCount();
+	if (m_DoorN > MAX_DOORS) m_DoorN = MAX_DOORS;
+
+	for (int i = 0; i < m_DoorN; ++i)
+	{
+		const Building& b = World_Building(i);
+
+		// 쿼터뷰에서 +x,+y 쪽이 정면이다. 정면부터 빈 칸을 찾는다.
+		static const int CAND[6][2] = { { 1, 2 }, { 0, 2 }, { 2, 1 }, { 2, 0 }, { -1, 0 }, { 0, -1 } };
+		int dx = b.x + 1, dy = b.y + 2;
+		bool found = false;
+
+		for (int k = 0; k < 6 && !found; ++k)
+		{
+			int tx = b.x + CAND[k][0], ty = b.y + CAND[k][1];
+			if (m_Nav.Blocked(tx, ty)) continue;
+
+			dx = tx;
+			dy = ty;
+			found = true;
+		}
+
+		if (!found) m_Nav.NearestFree(b.x + 1.f, b.y + 2.f, &dx, &dy);
+
+		m_DoorX[i] = (float)dx;
+		m_DoorY[i] = (float)dy;
+	}
+
+	MakeAuthored(w);
+	MakeGenerated();
+	AssignHomes();
+	MakeBonds();
+
+	char buf[128];
+	sprintf_s(buf, "주민 %d명이 하루를 시작한다.", m_Count);
+	LogText(buf);
+}
+
+void SimWorld::MakeAuthored(World& w)
+{
+	for (int i = 0; i < NPC_COUNT && m_Count < MAX_AGENTS; ++i)
+	{
+		const Npc& n = w.npcs[i];
+		const AuthoredDef& d = AUTHORED[i];
+		Agent& a = m_A[m_Count];
+
+		a = Agent();
+		a.id = m_Count;
+		a.authored = i;
+		strcpy_s(a.name, n.name);
+		a.role = d.role;
+		a.faction = d.faction;
+		a.age = n.child ? AGE_CHILD : d.age;
+		a.build = n.build;
+		a.hat = n.hat;
+		a.cloth[0] = n.r;
+		a.cloth[1] = n.g;
+		a.cloth[2] = n.b;
+
+		for (int t = 0; t < TRAIT_COUNT; ++t) a.trait[t] = d.trait[t];
+
+		a.seed = (unsigned int)(i * 31 + 5);
+		a.height = (a.age == AGE_CHILD) ? 0.70f : (a.age == AGE_ELDER ? 0.90f : 0.96f + Rnd() * 0.14f);
+
+		FinishBody(a);
+		++m_Count;
+	}
+}
+
+void SimWorld::MakeGenerated()
+{
+	int childEp = (int)(Rnd() * 5.f);
+
+	for (int g = 0; g < GENERATED_COUNT && m_Count < MAX_AGENTS; ++g)
+	{
+		int role = GENERATED_ROLES[g];
+		const RoleDef& rd = RoleOf(role);
+		Agent& a = m_A[m_Count];
+
+		a = Agent();
+		a.id = m_Count;
+		a.authored = -1;
+		a.role = role;
+		a.faction = rd.faction;
+		a.hat = rd.hat;
+		a.seed = 9000u + (unsigned int)g * 131u;
+
+		// 성향 — 평균 근처에서 흔든 뒤 직책 쪽으로 기울인다
+		float bias[TRAIT_COUNT] = { 0, 0, 0, 0, 0, 0, 0 };
+
+		switch (role)
+		{
+		case ROLE_GUARD:
+			bias[TR_COURAGE] = 25;
+			bias[TR_DISCIPLINE] = 20;
+			bias[TR_SUSPICION] = 10;
+			break;
+		case ROLE_HUNTER:
+			bias[TR_COURAGE] = 22;
+			bias[TR_CURIOSITY] = 10;
+			break;
+		case ROLE_PRIEST:
+			bias[TR_PIETY] = 35;
+			bias[TR_SUSPICION] = 10;
+			break;
+		case ROLE_ASSAYER:
+			bias[TR_GREED] = 28;
+			bias[TR_DISCIPLINE] = 10;
+			break;
+		case ROLE_PEDDLER:
+			bias[TR_GREED] = 22;
+			bias[TR_CURIOSITY] = 15;
+			break;
+		case ROLE_CHILD:
+			bias[TR_CURIOSITY] = 28;
+			bias[TR_DISCIPLINE] = -25;
+			bias[TR_COURAGE] = -12;
+			break;
+		case ROLE_CRONE:
+			bias[TR_SUSPICION] = 15;
+			bias[TR_PIETY] = 10;
+			break;
+		case ROLE_FARMER:
+			bias[TR_DISCIPLINE] = 10;
+			break;
+		case ROLE_MINER:
+			bias[TR_COURAGE] = 10;
+			bias[TR_SUSPICION] = 10;
+			break;
+		default:
+			break;
+		}
+
+		for (int t = 0; t < TRAIT_COUNT; ++t) a.trait[t] = Clampf(50.f + (Rnd() - 0.5f) * 50.f + bias[t], 0.f, 100.f);
+
+		// 뚜렷한 성격 하나와 모자란 성격 하나 — 같은 직책끼리도 다르게 움직이도록
+		int hi = (int)(Rnd() * TRAIT_COUNT) % TRAIT_COUNT;
+		int lo = (hi + 1 + (int)(Rnd() * (TRAIT_COUNT - 1))) % TRAIT_COUNT;
+		a.trait[hi] = 82.f + Rnd() * 16.f;
+		a.trait[lo] = 4.f + Rnd() * 14.f;
+
+		// 신체
+		if (role == ROLE_CHILD)
+			a.age = AGE_CHILD;
+		else if (role == ROLE_CRONE)
+			a.age = AGE_ELDER;
+		else
+			a.age = (Rnd() < (rd.defender ? 0.05f : 0.18f)) ? AGE_ELDER : AGE_ADULT;
+
+		float r = Rnd();
+		float pStocky = 0.15f + 0.45f * rd.buildBias;
+		float pHeavy = 0.08f + 0.10f * rd.buildBias;
+		float pThin = 0.30f * (1.f - rd.buildBias);
+
+		if (a.age == AGE_CHILD)
+			a.build = (r < 0.4f) ? BUILD_THIN : BUILD_NORMAL;
+		else if (r < pThin)
+			a.build = BUILD_THIN;
+		else if (r < pThin + pStocky)
+			a.build = BUILD_STOCKY;
+		else if (r < pThin + pStocky + pHeavy)
+			a.build = BUILD_HEAVY;
+		else
+			a.build = BUILD_NORMAL;
+
+		if (a.age == AGE_CHILD)
+			a.height = 0.66f + Rnd() * 0.10f;
+		else if (a.age == AGE_ELDER)
+			a.height = 0.86f + Rnd() * 0.14f;
+		else
+			a.height = 0.86f + Rnd() * 0.32f;
+
+		// 옷 — 직책 색에서 조금씩 벗어난다
+		for (int c = 0; c < 3; ++c) a.cloth[c] = Clampf(rd.cloth[c] * (0.82f + Rnd() * 0.36f), 0.08f, 0.8f);
+
+		if (a.age == AGE_ELDER && a.hat == 0) a.hat = 1;
+
+		// 이름 — 두드러진 성격이나 몸에서 별명을 딴다
+		char nm[48];
+		bool ok = false;
+
+		for (int tryN = 0; tryN < 8 && !ok; ++tryN)
+		{
+			const char* ep = 0;
+			float pick = Rnd();
+
+			if (a.age == AGE_CHILD)
+			{
+				ep = CHILD_EPITHET[(childEp + tryN) % 5];
+				if (tryN == 0) childEp = (childEp + 1) % 5;
+			}
+			else if (pick < 0.55f || tryN >= 4)
+			{
+				ep = (Rnd() < 0.6f) ? EPITHET_HI[hi] : EPITHET_LO[lo];
+				if (tryN >= 5) ep = (tryN % 2) ? EPITHET_HI[(hi + tryN) % TRAIT_COUNT] : EPITHET_LO[(lo + tryN) % TRAIT_COUNT];
+			}
+			else if (a.age == AGE_ELDER)
+				ep = "늙은";
+			else if (a.height > 1.10f)
+				ep = "키 큰";
+			else if (a.height < 0.92f)
+				ep = "작달막한";
+			else if (a.build == BUILD_HEAVY)
+				ep = "배불뚝이";
+			else if (a.build == BUILD_STOCKY)
+				ep = "다부진";
+			else if (a.build == BUILD_THIN)
+				ep = "깡마른";
+			else
+				ep = EPITHET_HI[hi];
+
+			sprintf_s(nm, "%s %s", ep, rd.title);
+
+			ok = true;
+			for (int k = 0; k < m_Count; ++k)
+			{
+				if (strcmp(m_A[k].name, nm) == 0)
+				{
+					ok = false;
+					break;
+				}
+			}
+		}
+
+		if (!ok) sprintf_s(nm, "%s %d호", rd.title, m_Count);
+
+		strcpy_s(a.name, nm);
+
+		FinishBody(a);
+		++m_Count;
+	}
+}
+
+// 몸이 정해지면 활력·체력·욕구 초기값을 채운다
+void SimWorld::FinishBody(Agent& a)
+{
+	float base = (a.age == AGE_CHILD) ? 55.f : (a.age == AGE_ELDER ? 36.f : 68.f);
+	float adj = 0.f;
+
+	if (a.build == BUILD_THIN) adj = -6.f;
+	if (a.build == BUILD_STOCKY) adj = 12.f;
+	if (a.build == BUILD_HEAVY) adj = -4.f;
+
+	a.vigor = Clampf(base + adj + (Rnd() - 0.5f) * 30.f, 10.f, 100.f);
+	a.maxHp = ((a.age == AGE_CHILD) ? 26.f : 34.f) + a.vigor * 0.55f +
+			  (a.build == BUILD_STOCKY ? 10.f : (a.build == BUILD_HEAVY ? 18.f : 0.f));
+	a.hp = a.maxHp;
+
+	a.need[ND_HUNGER] = 12.f + Rnd() * 30.f;
+	a.need[ND_FATIGUE] = 4.f + Rnd() * 18.f;
+	a.need[ND_SAFETY] = 0.f;
+	a.need[ND_MONEY] = 20.f + Rnd() * 40.f;
+	a.need[ND_BELONGING] = 20.f + Rnd() * 40.f;
+	a.need[ND_MEANING] = 10.f + Rnd() * 55.f;
+
+	for (int g = 0; g < GOAL_COUNT; ++g) a.recent[g] = 0.f;
+
+	a.wealth = RoleOf(a.role).wealth + (int)(Rnd() * 12.f);
+	a.alive = true;
+	a.held = false;
+	a.goal = GOAL_IDLE;
+	a.state = ST_IDLE;
+	a.target = -1;
+	a.threat = -1;
+	a.threatDist = 999.f;
+	a.sawThreat = 9999.f;
+	a.home = -1;
+	a.dirX = 0.f;
+	a.dirY = 1.f;
+	a.tickSlot = a.id % 8;
+	a.say[0] = 0;
+	a.sayT = 0.f;
+	a.fxT = 0.f;
+	a.hitCd = 0.f;
+	a.alarmCd = 0.f;
+	a.wageAcc = 0.f;
+	a.wantInside = false;
+	a.nightShift = false;
+}
+
+void SimWorld::AssignHomes()
+{
+	int homes[MAX_DOORS];
+	int homeN = 0;
+
+	for (int i = 0; i < m_DoorN; ++i)
+	{
+		if (World_Building(i).place == PL_HOME) homes[homeN++] = i;
+	}
+
+	int next = 0;
+	bool priestHoused = false;
+	int adults[MAX_AGENTS];
+	int adultN = 0;
+	int guards = 0;
+
+	for (int i = 0; i < m_Count; ++i)
+	{
+		Agent& a = m_A[i];
+		int want = -1;
+
+		switch (a.role)
+		{
+		case ROLE_ELDER:
+			want = PL_ELDER_HOUSE;
+			break;
+		case ROLE_INNKEEP:
+			want = PL_INN;
+			break;
+		case ROLE_SMITH:
+			want = PL_SMITHY;
+			break;
+		case ROLE_MILLER:
+			want = PL_MILL;
+			break;
+		case ROLE_PRIEST:
+			if (!priestHoused) want = PL_CHURCH;
+			priestHoused = true;
+			break;
+		default:
+			break;
+		}
+
+		if (a.role == ROLE_GUARD)
+		{
+			// 순찰병은 둘 중 하나가 밤을 맡는다
+			a.nightShift = (guards % 2) == 1;
+			++guards;
+		}
+
+		if (want >= 0)
+		{
+			for (int k = 0; k < m_DoorN; ++k)
+			{
+				if (World_Building(k).place == want) a.home = k;
+			}
+		}
+
+		if (a.home < 0 && a.age != AGE_CHILD && homeN > 0)
+		{
+			a.home = homes[next % homeN];
+			++next;
+		}
+
+		if (a.age != AGE_CHILD && a.home >= 0) adults[adultN++] = i;
+	}
+
+	// 아이는 어른이 사는 집에 붙인다
+	for (int i = 0; i < m_Count; ++i)
+	{
+		Agent& a = m_A[i];
+		if (a.home >= 0) continue;
+
+		a.home = (adultN > 0) ? m_A[adults[(i * 5) % adultN]].home : 0;
+	}
+
+	for (int i = 0; i < m_Count; ++i)
+	{
+		Agent& a = m_A[i];
+		a.homeX = m_DoorX[a.home];
+		a.homeY = m_DoorY[a.home];
+		a.x = a.homeX + (Rnd() - 0.5f) * 0.6f;
+		a.y = a.homeY + (Rnd() - 0.5f) * 0.6f;
+
+		// 밤 근무자는 아침에 지쳐 있다
+		if (a.nightShift) a.need[ND_FATIGUE] = 62.f;
+	}
+}
+
+void SimWorld::MakeBonds()
+{
+	for (int i = 0; i < m_Count; ++i)
+	{
+		m_PlayerBond[i] = (m_A[i].role == ROLE_ELDER) ? 8.f : 0.f;
+
+		for (int j = 0; j < m_Count; ++j) m_Bond[i][j] = 0.f;
+	}
+
+	for (int i = 0; i < m_Count; ++i)
+	{
+		for (int j = i + 1; j < m_Count; ++j)
+		{
+			const Agent& a = m_A[i];
+			const Agent& b = m_A[j];
+
+			float v = (Rnd() - 0.5f) * 30.f;
+			if (a.home == b.home) v += 45.f;
+			if (a.faction == b.faction) v += 12.f;
+			if (a.role == b.role) v += 18.f;
+
+			v += (a.trait[TR_COMPASSION] + b.trait[TR_COMPASSION] - 100.f) * 0.15f;
+			v -= (a.trait[TR_SUSPICION] + b.trait[TR_SUSPICION] - 100.f) * 0.12f;
+
+			m_Bond[i][j] = m_Bond[j][i] = Clampf(v, -100.f, 100.f);
+		}
+	}
+}
+
+/* ---------- 조회 ---------- */
+
+bool SimWorld::Visible(int i) const
+{
+	if (i < 0 || i >= m_Count) return false;
+
+	return m_A[i].alive && m_A[i].state != ST_INSIDE;
+}
+
+bool SimWorld::Targetable(int i) const
+{
+	if (!Visible(i)) return false;
+
+	return m_A[i].state != ST_DOWNED;
+}
+
+int SimWorld::CountGoal(int goal) const
+{
+	int n = 0;
+	for (int i = 0; i < m_Count; ++i)
+		if (m_A[i].alive && m_A[i].goal == goal && m_A[i].state != ST_DOWNED) ++n;
+
+	return n;
+}
+
+int SimWorld::CountState(int state) const
+{
+	int n = 0;
+	for (int i = 0; i < m_Count; ++i)
+		if (m_A[i].alive && m_A[i].state == state) ++n;
+
+	return n;
+}
+
+const SimEvent& SimWorld::EventAt(int back) const
+{
+	int k = (m_EventHead - 1 - back + EVENT_CAP * 4) % EVENT_CAP;
+	return m_Events[k];
+}
+
+void SimWorld::CycleSpeed()
+{
+	m_Speed = (m_Speed == 1) ? 5 : (m_Speed == 5 ? 20 : 1);
+}
+
+void SimWorld::Hold(int i, bool on, float px, float py)
+{
+	if (i < 0 || i >= m_Count) return;
+
+	Agent& a = m_A[i];
+	a.held = on;
+
+	if (!on) return;
+
+	a.moving = false;
+	float dx = px - a.x, dy = py - a.y;
+	float d = sqrtf(dx * dx + dy * dy);
+
+	if (d > 0.01f)
+	{
+		a.dirX = dx / d;
+		a.dirY = dy / d;
+	}
+}
+
+/* ---------- 평판 (REPUTATION.md) ---------- */
+
+static const float KARMA_BIAS[FACTION_COUNT] = { 0.20f, 0.90f, 0.35f, -0.75f };
+static const float INFAMY_WEIGHT[FACTION_COUNT] = { -0.10f, -0.80f, -0.60f, 0.45f };
+static const float FACTION_REL[FACTION_COUNT][FACTION_COUNT] = {
+	{ 0.f, -40.f, 20.f, -60.f },
+	{ -40.f, 0.f, 35.f, -60.f },
+	{ 20.f, 35.f, 0.f, -60.f },
+	{ -60.f, -60.f, -60.f, 0.f },
+};
+
+float SimWorld::EffAffinity(int f) const
+{
+	float v = m_Player.affinity[f] + KARMA_BIAS[f] * m_Player.karma + INFAMY_WEIGHT[f] * m_Player.infamy;
+	return Clampf(v, -100.f, 100.f);
+}
+
+float SimWorld::Attitude(int i) const
+{
+	const Agent& a = m_A[i];
+	float fac = EffAffinity(a.faction);
+	float pers = m_PlayerBond[i];
+	float loyalty = a.trait[TR_DISCIPLINE] / 100.f;
+
+	return fac * (0.35f + 0.55f * loyalty) + pers * (0.65f - 0.55f * loyalty);
+}
+
+void SimWorld::ApplyFactionDelta(int f, float d)
+{
+	m_Player.affinity[f] = Clampf(m_Player.affinity[f] + d, -100.f, 100.f);
+
+	for (int g = 0; g < FACTION_COUNT; ++g)
+	{
+		if (g == f) continue;
+
+		float spill = d * (FACTION_REL[f][g] / 100.f) * 0.45f;
+		m_Player.affinity[g] = Clampf(m_Player.affinity[g] + spill, -100.f, 100.f);
+	}
+}
+
+void SimWorld::OnBeastKilledByPlayer(int beast, float bx, float by)
+{
+	bool saved = false;
+
+	for (int i = 0; i < m_Count; ++i)
+	{
+		Agent& a = m_A[i];
+		bool chased = (a.threat == beast) || (a.goal == GOAL_DEFEND && a.target == beast);
+		if (!a.alive || !chased) continue;
+
+		m_PlayerBond[i] = Clampf(m_PlayerBond[i] + 12.f, -100.f, 100.f);
+		Say(a, "고맙소! 빚을 졌구려.");
+
+		if (!saved) Log(a, "플레이어 덕에 짐승을 피했다");
+		saved = true;
+	}
+
+	if (saved) ApplyFactionDelta(FACTION_VILLAGE, 1.2f);
+
+	// 마을 근처의 짐승을 치우는 것만으로도 조금은 인정받는다
+	if (Dist(bx, by, 0.f, 0.f) < VILLAGE_R + 6.f) ApplyFactionDelta(FACTION_VILLAGE, 0.25f);
+}
+
+/* ---------- 기록 ---------- */
+
+void SimWorld::LogText(const char* text)
+{
+	SimEvent& e = m_Events[m_EventHead];
+	e.day = m_Clock.day;
+	e.minute = m_Clock.minute;
+	strcpy_s(e.text, text);
+
+	m_EventHead = (m_EventHead + 1) % EVENT_CAP;
+	if (m_EventN < EVENT_CAP) ++m_EventN;
+
+	printf("[%d일 %02d:%02d] %s\n", e.day, e.minute / 60, e.minute % 60, text);
+}
+
+void SimWorld::Log(const Agent& a, const char* what)
+{
+	char buf[128];
+	sprintf_s(buf, "%s · %s", a.name, what);
+	LogText(buf);
+}
+
+void SimWorld::Say(Agent& a, const char* s)
+{
+	strcpy_s(a.say, s);
+	a.sayT = 3.2f;
+}
+
+/* ---------- 갱신 ---------- */
+
+void SimWorld::Update(float realDt, Beasts& beasts, float px, float py)
+{
+	m_Px = px;
+	m_Py = py;
+
+	float dt = realDt * (float)m_Speed;
+
+	m_Clock.carry += dt * m_Clock.minutesPerSecond;
+
+	int guard = 0;
+	while (m_Clock.carry >= 1.f && guard++ < 400)
+	{
+		m_Clock.carry -= 1.f;
+		MinuteTick();
+	}
+
+	ScanThreats(beasts);
+
+	for (int i = 0; i < m_Count; ++i)
+	{
+		Agent& a = m_A[i];
+		if (!a.alive) continue;
+
+		if (a.sayT > 0.f) a.sayT -= realDt;
+		if (a.fxT > 0.f) a.fxT -= realDt;
+		if (a.hitCd > 0.f) a.hitCd -= dt;
+		if (a.alarmCd > 0.f) a.alarmCd -= dt;
+		if (a.repath > 0.f) a.repath -= dt;
+
+		if (a.held || a.state == ST_DOWNED || a.state == ST_INSIDE)
+		{
+			a.moving = false;
+			continue;
+		}
+
+		if (a.state == ST_IDLE) Decide(a, true);
+
+		// 움직이는 상대를 쫓는 이야기 — 가끔 경로를 다시 잡는다
+		if (a.goal == GOAL_SOCIALIZE && a.state == ST_TRAVEL && a.target >= 0 && a.repath <= 0.f)
+		{
+			const Agent& b = m_A[a.target];
+			a.repath = 1.5f;
+
+			if (Visible(b.id) && Dist(a.goalX, a.goalY, b.x, b.y) > 1.5f) TravelTo(a, b.x, b.y);
+		}
+
+		if (a.state == ST_TRAVEL) MoveAgent(a, dt);
+
+		bool fighting = (a.goal == GOAL_DEFEND) || (a.goal == GOAL_WORK && a.role == ROLE_HUNTER);
+		if (fighting) FightTick(a, dt, beasts);
+	}
+}
+
+void SimWorld::MinuteTick()
+{
+	++m_Clock.minute;
+
+	if (m_Clock.minute >= 24 * 60)
+	{
+		m_Clock.minute = 0;
+		++m_Clock.day;
+
+		char buf[64];
+		sprintf_s(buf, "— %d일차 —", m_Clock.day);
+		LogText(buf);
+	}
+
+	for (int i = 0; i < m_Count; ++i)
+	{
+		Agent& a = m_A[i];
+		if (!a.alive) continue;
+
+		NeedsTick(a);
+
+		for (int g = 0; g < GOAL_COUNT; ++g)
+		{
+			a.recent[g] -= 0.15f / 60.f;
+			if (a.recent[g] < 0.f) a.recent[g] = 0.f;
+		}
+
+		a.sawThreat += 1.f;
+
+		switch (a.state)
+		{
+		case ST_PERFORM:
+		case ST_INSIDE:
+			PerformTick(a);
+			a.actTimer -= 1.f;
+			a.goalLeft -= 1.f;
+			if (a.actTimer <= 0.f) FinishPerform(a);
+			break;
+
+		case ST_TRAVEL:
+			a.goalLeft -= 1.f;
+
+			// 길이 너무 멀면 포기하고 다시 생각한다
+			if (a.goalLeft < -90.f)
+			{
+				a.path.clear();
+				a.state = ST_IDLE;
+			}
+			break;
+
+		case ST_DOWNED:
+			a.actTimer -= 1.f;
+
+			if (a.actTimer <= 0.f)
+			{
+				a.hp = a.maxHp * 0.35f;
+				a.state = ST_IDLE;
+				Log(a, "정신을 차렸다");
+			}
+			break;
+
+		default:
+			break;
+		}
+	}
+
+	// 결정 틱을 8등분해 퍼뜨린다 (SIMULATION.md 5절)
+	if (m_Clock.minute % 5 == 0)
+	{
+		int slot = (m_Clock.minute / 5) % 8;
+
+		for (int i = 0; i < m_Count; ++i)
+		{
+			Agent& a = m_A[i];
+			if (a.alive && a.tickSlot == slot && (a.state == ST_PERFORM || a.state == ST_TRAVEL))
+				Decide(a, false);
+		}
+	}
+}
+
+// WORLD.md 5절 — 시간당 증가량을 분 단위로 나눈다
+void SimWorld::NeedsTick(Agent& a)
+{
+	const float H = 1.f / 60.f;
+	bool sleeping = (a.goal == GOAL_SLEEP && a.state == ST_INSIDE);
+
+	a.need[ND_HUNGER] += 4.f * H * (a.age == AGE_CHILD ? 1.2f : 1.f) * (sleeping ? 0.5f : 1.f);
+
+	if (sleeping)
+		a.need[ND_FATIGUE] -= 12.f * H;
+	else
+		a.need[ND_FATIGUE] += 3.f * H * (1.3f - a.vigor / 100.f * 0.6f) * (a.age == AGE_ELDER ? 1.25f : 1.f);
+
+	a.need[ND_MONEY] += (a.wealth < 5 ? 3.f : 1.f) * H;
+	a.need[ND_BELONGING] += 1.5f * H;
+	a.need[ND_MEANING] += 0.5f * H;
+
+	if (a.threat < 0) a.need[ND_SAFETY] -= 40.f * H;
+
+	for (int n = 0; n < NEED_COUNT; ++n) a.need[n] = Clampf(a.need[n], 0.f, 100.f);
+}
+
+bool SimWorld::InWorkHours(const Agent& a) const
+{
+	const RoleDef& rd = RoleOf(a.role);
+	int s = rd.workStart, e = rd.workEnd;
+
+	if (a.nightShift)
+	{
+		s = 18;
+		e = 6;
+	}
+
+	int h = m_Clock.Hour();
+
+	if (s < e) return h >= s && h < e;
+
+	return h >= s || h < e;
+}
+
+float SimWorld::Score(const Agent& a, int goal) const
+{
+	float greed = a.trait[TR_GREED] / 100.f;
+	float piety = a.trait[TR_PIETY] / 100.f;
+	float courage = a.trait[TR_COURAGE] / 100.f;
+	float comp = a.trait[TR_COMPASSION] / 100.f;
+	float disc = a.trait[TR_DISCIPLINE] / 100.f;
+	float cur = a.trait[TR_CURIOSITY] / 100.f;
+	float susp = a.trait[TR_SUSPICION] / 100.f;
+
+	int h = m_Clock.Hour();
+	bool night = a.nightShift ? (h >= 9 && h < 17) : (h >= 22 || h < 5);
+	bool day = (h >= 8 && h < 18);
+	bool meal = (h == 7 || h == 12 || h == 18);
+
+	float s = 0.f;
+
+	switch (goal)
+	{
+	case GOAL_EAT:
+		s = 1.15f * Curve(a.need[ND_HUNGER], 62.f, 8.f) + (meal ? 0.45f * Curve(a.need[ND_HUNGER], 22.f, 8.f) : 0.f);
+		break;
+
+	case GOAL_SLEEP:
+		s = 1.1f * Curve(a.need[ND_FATIGUE], 68.f, 7.f) +
+			(night ? (0.45f + 0.4f * disc) * Curve(a.need[ND_FATIGUE], 18.f, 8.f) : 0.f);
+		break;
+
+	case GOAL_WORK:
+		if (InWorkHours(a))
+			s = 0.42f + 0.38f * disc + 0.25f * Curve(a.need[ND_MONEY], 50.f, 15.f);
+		else
+			s = 0.02f + 0.08f * greed;
+		break;
+
+	case GOAL_SOCIALIZE:
+		s = Curve(a.need[ND_BELONGING], 52.f, 10.f) * (0.45f + 0.6f * comp) + ((h >= 17 && h < 21) ? 0.15f : 0.f);
+		break;
+
+	case GOAL_TRADE_GOODS:
+		if (a.age != AGE_CHILD && h >= 9 && h < 18) s = Curve(a.need[ND_MONEY], 52.f, 12.f) * (0.3f + 0.8f * greed);
+		break;
+
+	case GOAL_SEEK_HELP:
+		if (a.hp < a.maxHp * 0.6f) s = (1.f - a.hp / a.maxHp) * 1.5f;
+		break;
+
+	case GOAL_FLEE:
+		if (a.threat >= 0)
+			s = 1.6f * Curve(a.need[ND_SAFETY], 38.f, 8.f) * (1.25f - courage) *
+				(a.age == AGE_CHILD ? 1.5f : 1.f) * (a.age == AGE_ELDER ? 1.2f : 1.f);
+		break;
+
+	case GOAL_DEFEND:
+		if (a.threat >= 0 && a.age != AGE_CHILD && a.hp > a.maxHp * 0.4f)
+			s = Curve(a.need[ND_SAFETY], 28.f, 8.f) * (0.2f + 1.1f * courage) *
+				(RoleOf(a.role).defender ? 1.35f : 0.75f) * (0.5f + a.vigor / 140.f);
+		break;
+
+	case GOAL_INVESTIGATE:
+		if (day) s = Curve(a.need[ND_MEANING], 48.f, 12.f) * (0.12f + 0.95f * cur);
+		break;
+
+	case GOAL_REPORT:
+		s = Curve(a.need[ND_MEANING], 58.f, 12.f) * (0.15f + 0.9f * piety) +
+			((a.sawThreat < 120.f && susp > 0.6f) ? 0.25f : 0.f);
+		break;
+
+	case GOAL_IDLE:
+		s = 0.16f;
+		break;
+
+	default:
+		break;
+	}
+
+	// 방금 한 일은 덜 고른다. 생존과 직결된 목표는 예외다.
+	if (goal == GOAL_SOCIALIZE || goal == GOAL_TRADE_GOODS || goal == GOAL_INVESTIGATE || goal == GOAL_REPORT ||
+		goal == GOAL_IDLE || goal == GOAL_DEFEND)
+		s *= (1.f - a.recent[goal]);
+
+	return s < 0.f ? 0.f : s;
+}
+
+void SimWorld::Decide(Agent& a, bool force)
+{
+	if (!a.alive || a.held || a.state == ST_DOWNED) return;
+
+	// 자는 사람과 숨은 사람은 스스로 나올 때까지 둔다
+	if (!force && a.state == ST_INSIDE && (a.goal == GOAL_SLEEP || a.goal == GOAL_FLEE)) return;
+
+	// 싸우는 중에는 결정 틱이 끼어들지 않는다
+	if (!force && a.goal == GOAL_DEFEND) return;
+
+	int best = GOAL_IDLE;
+	float bestS = -1.f;
+
+	for (int g = 0; g < GOAL_COUNT; ++g)
+	{
+		float s = Score(a, g);
+
+		if (s > bestS)
+		{
+			bestS = s;
+			best = g;
+		}
+	}
+
+	// 히스테리시스 — 조금 더 나은 정도로는 하던 일을 바꾸지 않는다
+	if (!force && a.state != ST_IDLE)
+	{
+		float cur = Score(a, a.goal);
+		if (best == a.goal || bestS < cur * 1.25f + 0.08f) return;
+	}
+
+	BeginGoal(a, best);
+}
+
+void SimWorld::ReactToThreat(Agent& a)
+{
+	if (a.held || a.state == ST_INSIDE || a.state == ST_DOWNED) return;
+	if (a.goal == GOAL_FLEE || a.goal == GOAL_DEFEND) return;
+
+	float sf = Score(a, GOAL_FLEE);
+	float sd = Score(a, GOAL_DEFEND);
+	float cur = (a.state == ST_IDLE) ? 0.f : Score(a, a.goal);
+
+	if (sf < cur && sd < cur) return;
+
+	BeginGoal(a, (sd > sf) ? GOAL_DEFEND : GOAL_FLEE);
+}
+
+/* ---------- 목표 시작 ---------- */
+
+bool SimWorld::PickNear(float cx, float cy, float r, float* ox, float* oy)
+{
+	for (int k = 0; k < 12; ++k)
+	{
+		float ang = Rnd() * 6.2831853f;
+		float rr = sqrtf(Rnd()) * r;
+		int tx, ty;
+
+		if (!m_Nav.NearestFree(cx + cosf(ang) * rr, cy + sinf(ang) * rr, &tx, &ty)) continue;
+		if (Dist((float)tx, (float)ty, cx, cy) > r + 1.5f) continue;
+
+		*ox = (float)tx;
+		*oy = (float)ty;
+		return true;
+	}
+
+	int tx, ty;
+	if (!m_Nav.NearestFree(cx, cy, &tx, &ty)) return false;
+
+	*ox = (float)tx;
+	*oy = (float)ty;
+	return true;
+}
+
+// 울타리 밖 숲. 격자 안쪽 고리에서 고른다.
+bool SimWorld::PickForest(float* ox, float* oy)
+{
+	for (int k = 0; k < 10; ++k)
+	{
+		float ang = Rnd() * 6.2831853f;
+		float r = 31.f + Rnd() * 9.f;
+		int tx, ty;
+
+		if (!m_Nav.NearestFree(cosf(ang) * r, sinf(ang) * r, &tx, &ty)) continue;
+
+		*ox = (float)tx;
+		*oy = (float)ty;
+		return true;
+	}
+
+	return false;
+}
+
+void SimWorld::PlaceOf(const Agent& a, int place, float* ox, float* oy)
+{
+	if (place == PL_HOME)
+	{
+		*ox = a.homeX;
+		*oy = a.homeY;
+		return;
+	}
+
+	if (place == PL_FOREST)
+	{
+		if (PickForest(ox, oy)) return;
+
+		place = PL_PLAZA;
+	}
+
+	const Place& p = World_Place(place);
+
+	if (!PickNear(p.x, p.y, p.radius, ox, oy))
+	{
+		*ox = p.x;
+		*oy = p.y;
+	}
+}
+
+int SimWorld::NearestShelter(const Agent& a, float* ox, float* oy) const
+{
+	int best = a.home;
+	float bestD = Dist(a.x, a.y, a.homeX, a.homeY) * 0.8f;	// 집이면 조금 멀어도 집으로
+
+	for (int i = 0; i < m_DoorN; ++i)
+	{
+		float d = Dist(a.x, a.y, m_DoorX[i], m_DoorY[i]);
+
+		if (d < bestD)
+		{
+			bestD = d;
+			best = i;
+		}
+	}
+
+	*ox = m_DoorX[best];
+	*oy = m_DoorY[best];
+	return best;
+}
+
+int SimWorld::PickPartner(const Agent& a)
+{
+	int best = -1;
+	float bestV = -1e9f;
+
+	for (int j = 0; j < m_Count; ++j)
+	{
+		const Agent& b = m_A[j];
+		if (j == a.id || !Targetable(j) || b.held) continue;
+		if (b.goal == GOAL_FLEE || b.goal == GOAL_DEFEND || b.goal == GOAL_SEEK_HELP) continue;
+
+		float d = Dist(a.x, a.y, b.x, b.y);
+		if (d > 34.f) continue;
+
+		float v = m_Bond[a.id][j] + Rnd() * 20.f - d * 0.8f;
+
+		if (v > bestV)
+		{
+			bestV = v;
+			best = j;
+		}
+	}
+
+	// 싫은 사람과는 이야기하지 않는다
+	if (best >= 0 && m_Bond[a.id][best] < -30.f) return -1;
+
+	return best;
+}
+
+bool SimWorld::TravelTo(Agent& a, float x, float y)
+{
+	int sx, sy, tx, ty;
+
+	if (!m_Nav.NearestFree(a.x, a.y, &sx, &sy)) return false;
+	if (!m_Nav.NearestFree(x, y, &tx, &ty)) return false;
+	if (!m_Nav.FindPath(sx, sy, tx, ty, a.path)) return false;
+
+	a.goalX = (float)tx;
+	a.goalY = (float)ty;
+	a.pathPos = 0;
+	a.state = ST_TRAVEL;
+
+	if (a.path.empty()) Arrive(a);
+
+	return true;
+}
+
+void SimWorld::BeginGoal(Agent& a, int goal)
+{
+	const RoleDef& rd = RoleOf(a.role);
+
+	a.goal = goal;
+	a.target = -1;
+	a.patrol = 0;
+	a.path.clear();
+	a.moving = false;
+	a.wantInside = false;
+
+	float gx = a.x, gy = a.y;
+	float dur = 30.f, total = 120.f;
+
+	switch (goal)
+	{
+	case GOAL_EAT:
+		if (a.wealth >= 3 && Rnd() < 0.35f + a.need[ND_BELONGING] / 200.f - a.trait[TR_GREED] / 400.f)
+		{
+			PlaceOf(a, PL_INN, &gx, &gy);
+			a.target = -2;	 // 여관에서 사 먹는다
+		}
+		else
+		{
+			gx = a.homeX;
+			gy = a.homeY;
+			a.wantInside = true;
+		}
+		dur = 30.f;
+		break;
+
+	case GOAL_SLEEP:
+		gx = a.homeX;
+		gy = a.homeY;
+		a.wantInside = true;
+		dur = 60.f;
+		total = 900.f;
+		break;
+
+	case GOAL_WORK:
+		total = 150.f + Rnd() * 60.f;
+
+		if (a.role == ROLE_GUARD)
+		{
+			a.patrol = a.id % 5;
+			if (a.patrol < 4)
+			{
+				gx = m_GateX[a.patrol];
+				gy = m_GateY[a.patrol];
+			}
+			else
+				PlaceOf(a, PL_PLAZA, &gx, &gy);
+			dur = 8.f;
+		}
+		else if (a.role == ROLE_CHILD || a.role == ROLE_WANDERER || a.role == ROLE_HUNTER)
+		{
+			static const int PLAY[4] = { PL_PLAZA, PL_WELL, PL_PASTURE, PL_LAKE };
+			int place = (a.role == ROLE_CHILD) ? PLAY[(int)(Rnd() * 4.f) % 4] : PL_FOREST;
+
+			if (a.role == ROLE_WANDERER && Rnd() < 0.5f) place = PL_PLAZA;
+
+			PlaceOf(a, place, &gx, &gy);
+			dur = 15.f + Rnd() * 15.f;
+		}
+		else
+		{
+			PlaceOf(a, rd.workPlace, &gx, &gy);
+			dur = 90.f + Rnd() * 60.f;
+			total = dur + 120.f;
+		}
+		break;
+
+	case GOAL_SOCIALIZE:
+		a.target = PickPartner(a);
+
+		if (a.target >= 0)
+		{
+			gx = m_A[a.target].x;
+			gy = m_A[a.target].y;
+			dur = 25.f;
+		}
+		else
+		{
+			int h = m_Clock.Hour();
+			PlaceOf(a, (h >= 17) ? PL_INN : PL_PLAZA, &gx, &gy);
+			dur = 30.f;
+		}
+		break;
+
+	case GOAL_TRADE_GOODS:
+		PlaceOf(a, (a.trait[TR_GREED] > 60.f || a.faction == FACTION_GUILD) ? PL_GUILD : PL_PLAZA, &gx, &gy);
+		dur = 25.f;
+		break;
+
+	case GOAL_SEEK_HELP:
+		PlaceOf(a, PL_CHURCH, &gx, &gy);
+		dur = 120.f;
+		total = 300.f;
+		break;
+
+	case GOAL_FLEE:
+		NearestShelter(a, &gx, &gy);
+		a.wantInside = true;
+		dur = 40.f;
+		break;
+
+	case GOAL_INVESTIGATE:
+	{
+		float r = Rnd();
+
+		if (r < 0.5f)
+			PlaceOf(a, PL_FOREST, &gx, &gy);
+		else if (r < 0.75f)
+			PlaceOf(a, PL_LAKE, &gx, &gy);
+		else
+			PlaceOf(a, PL_MINE, &gx, &gy);
+
+		dur = 20.f;
+		break;
+	}
+
+	case GOAL_REPORT:
+		PlaceOf(a, PL_CHURCH, &gx, &gy);
+		dur = 40.f;
+		break;
+
+	case GOAL_DEFEND:
+		a.target = a.threat;
+		dur = 9999.f;
+		total = 90.f;
+		a.repath = 0.f;
+		break;
+
+	default:
+	{
+		bool social = a.trait[TR_COMPASSION] > 60.f;
+		float cx = social ? 0.f : a.homeX;
+		float cy = social ? 0.f : a.homeY;
+		PickNear(cx, cy, 5.f, &gx, &gy);
+		dur = 15.f + Rnd() * 15.f;
+		break;
+	}
+	}
+
+	a.actTimer = dur;
+	a.goalLeft = total;
+
+	// 혼잣말 — 도망과 맞섬은 늘, 나머지는 가끔
+	bool loud = (goal == GOAL_FLEE || goal == GOAL_DEFEND);
+
+	if (loud || Rnd() < 0.3f)
+	{
+		const char* line = BARK[goal][(int)(Rnd() * 2.f) % 2];
+
+		if (goal == GOAL_WORK) line = WORK_BARK[a.role];
+		if (goal == GOAL_FLEE && a.age == AGE_CHILD) line = "엄마!!";
+		if (goal == GOAL_EAT && a.trait[TR_GREED] > 75.f) line = "여관 밥은 비싸. 집에서 먹자.";
+
+		Say(a, line);
+	}
+
+	if (goal == GOAL_DEFEND && a.recent[GOAL_DEFEND] < 0.05f) Log(a, "짐승에 맞서 나섰다");
+
+	if (goal == GOAL_FLEE && a.recent[GOAL_FLEE] < 0.05f) Log(a, "짐승을 피해 달아났다");
+
+	// 싸움은 FightTick 이 끌고 간다
+	if (goal == GOAL_DEFEND)
+	{
+		a.state = ST_PERFORM;
+		return;
+	}
+
+	if (!TravelTo(a, gx, gy))
+	{
+		// 못 가면 그 자리에서 한다
+		a.state = a.wantInside ? ST_INSIDE : ST_PERFORM;
+	}
+}
+
+/* ---------- 도착과 수행 ---------- */
+
+void SimWorld::Arrive(Agent& a)
+{
+	a.moving = false;
+	a.path.clear();
+
+	if (a.goal == GOAL_DEFEND)
+	{
+		a.state = ST_PERFORM;
+		return;
+	}
+
+	a.state = a.wantInside ? ST_INSIDE : ST_PERFORM;
+
+	if (a.goal != GOAL_SOCIALIZE || a.target < 0) return;
+
+	// 상대가 받아 줄 수 있으면 둘이 마주 선다
+	Agent& b = m_A[a.target];
+	bool free = Targetable(b.id) && !b.held && Dist(a.x, a.y, b.x, b.y) < 2.6f &&
+				(b.goal == GOAL_IDLE || b.goal == GOAL_SOCIALIZE || b.goal == GOAL_TRADE_GOODS ||
+				 (b.goal == GOAL_WORK && b.trait[TR_DISCIPLINE] < 60.f));
+
+	if (!free)
+	{
+		a.target = -1;
+		return;
+	}
+
+	b.goal = GOAL_SOCIALIZE;
+	b.target = a.id;
+	b.state = ST_PERFORM;
+	b.path.clear();
+	b.moving = false;
+	b.actTimer = a.actTimer;
+	b.wantInside = false;
+
+	float dx = b.x - a.x, dy = b.y - a.y;
+	float d = sqrtf(dx * dx + dy * dy);
+
+	if (d > 0.01f)
+	{
+		a.dirX = dx / d;
+		a.dirY = dy / d;
+		b.dirX = -a.dirX;
+		b.dirY = -a.dirY;
+	}
+
+	if (Rnd() < 0.5f) Say(a, (m_Bond[a.id][b.id] > 40.f) ? "여어, 잘 지냈나?" : "…날씨가 참 그렇군.");
+}
+
+void SimWorld::PerformTick(Agent& a)
+{
+	const RoleDef& rd = RoleOf(a.role);
+
+	switch (a.goal)
+	{
+	case GOAL_EAT:
+		a.need[ND_HUNGER] -= 2.4f;
+		break;
+
+	case GOAL_SLEEP:
+	{
+		// 밤이 끝날 때까지, 또는 아직 지쳐 있으면 더 잔다
+		int h = m_Clock.Hour();
+		bool night = a.nightShift ? (h >= 9 && h < 17) : (h >= 22 || h < 5);
+
+		if (a.actTimer <= 1.f && a.goalLeft > 0.f && (night || a.need[ND_FATIGUE] > 30.f)) a.actTimer += 30.f;
+		break;
+	}
+
+	case GOAL_WORK:
+		a.need[ND_MONEY] -= 0.45f;
+		a.need[ND_MEANING] -= 0.05f;
+		a.need[ND_FATIGUE] += 1.f / 60.f;
+		a.wageAcc += rd.wage / 60.f;
+
+		if (a.wageAcc >= 1.f)
+		{
+			a.wealth += (int)a.wageAcc;
+			a.wageAcc -= (int)a.wageAcc;
+		}
+		break;
+
+	case GOAL_SOCIALIZE:
+		a.need[ND_BELONGING] -= (a.target >= 0) ? 1.6f : 0.8f;
+
+		if (a.target >= 0)
+		{
+			m_Bond[a.id][a.target] = Clampf(m_Bond[a.id][a.target] + 0.4f, -100.f, 100.f);
+
+			// 상대가 자리를 떴으면 이야기도 끝난다
+			const Agent& b = m_A[a.target];
+			if (!Targetable(b.id) || Dist(a.x, a.y, b.x, b.y) > 3.f) a.actTimer = 0.f;
+		}
+		break;
+
+	case GOAL_TRADE_GOODS:
+		a.need[ND_MONEY] -= 1.f;
+		break;
+
+	case GOAL_SEEK_HELP:
+	{
+		// 사제가 교회에 있으면 두 배로 낫는다
+		bool priest = false;
+		for (int j = 0; j < m_Count && !priest; ++j)
+		{
+			const Agent& p = m_A[j];
+			priest = (p.role == ROLE_PRIEST && p.goal == GOAL_WORK && p.state == ST_PERFORM &&
+					  Dist(p.x, p.y, a.x, a.y) < 5.f);
+		}
+
+		a.hp += (priest ? 1.0f : 0.5f);
+		if (a.hp >= a.maxHp * 0.9f) a.actTimer = 0.f;
+		break;
+	}
+
+	case GOAL_FLEE:
+		a.need[ND_SAFETY] -= 3.f;
+		break;
+
+	case GOAL_INVESTIGATE:
+		a.need[ND_MEANING] -= 1.3f;
+		break;
+
+	case GOAL_REPORT:
+		a.need[ND_MEANING] -= 1.4f;
+		break;
+
+	default:
+		break;
+	}
+
+	for (int n = 0; n < NEED_COUNT; ++n) a.need[n] = Clampf(a.need[n], 0.f, 100.f);
+	if (a.hp > a.maxHp) a.hp = a.maxHp;
+}
+
+bool SimWorld::NextStop(Agent& a)
+{
+	if (a.goal != GOAL_WORK || a.goalLeft <= 0.f) return false;
+	if (!InWorkHours(a)) return false;
+
+	float gx, gy;
+
+	if (a.role == ROLE_GUARD)
+	{
+		// 성문 넷과 광장을 번갈아 돈다
+		a.patrol = (a.patrol + 1 + (a.nightShift ? 2 : 0)) % 5;
+
+		if (a.patrol < 4)
+		{
+			gx = m_GateX[a.patrol];
+			gy = m_GateY[a.patrol];
+		}
+		else
+			PlaceOf(a, PL_PLAZA, &gx, &gy);
+
+		a.actTimer = 8.f;
+	}
+	else if (a.role == ROLE_CHILD)
+	{
+		static const int PLAY[4] = { PL_PLAZA, PL_WELL, PL_PASTURE, PL_LAKE };
+		PlaceOf(a, PLAY[(int)(Rnd() * 4.f) % 4], &gx, &gy);
+		a.actTimer = 15.f + Rnd() * 15.f;
+	}
+	else if (a.role == ROLE_HUNTER || a.role == ROLE_WANDERER)
+	{
+		PlaceOf(a, (a.role == ROLE_WANDERER && Rnd() < 0.4f) ? PL_PLAZA : PL_FOREST, &gx, &gy);
+		a.actTimer = 15.f + Rnd() * 15.f;
+	}
+	else
+		return false;
+
+	if (!TravelTo(a, gx, gy)) a.state = ST_PERFORM;
+
+	return true;
+}
+
+void SimWorld::FinishPerform(Agent& a)
+{
+	switch (a.goal)
+	{
+	case GOAL_EAT:
+		if (a.target == -2 && a.wealth >= 3)
+		{
+			a.wealth -= 3;
+
+			for (int j = 0; j < m_Count; ++j)
+			{
+				if (m_A[j].role != ROLE_INNKEEP) continue;
+
+				m_A[j].wealth += 3;
+				break;
+			}
+		}
+		break;
+
+	case GOAL_TRADE_GOODS:
+	{
+		int spend = 2 + (int)(Rnd() * 4.f);
+		if (spend > a.wealth) spend = a.wealth;
+
+		a.wealth -= spend;
+
+		// 파는 쪽 — 근처에서 일하는 행상인이나 환산사
+		for (int j = 0; j < m_Count; ++j)
+		{
+			Agent& s = m_A[j];
+			if ((s.role != ROLE_PEDDLER && s.role != ROLE_ASSAYER) || s.goal != GOAL_WORK) continue;
+			if (Dist(s.x, s.y, a.x, a.y) > 8.f) continue;
+
+			s.wealth += spend;
+			break;
+		}
+
+		// 탐욕스러운 사람은 가끔 남는 장사를 한다
+		if (Rnd() < a.trait[TR_GREED] / 250.f) a.wealth += spend + 1;
+		break;
+	}
+
+	default:
+		break;
+	}
+
+	a.recent[a.goal] = (a.goal == GOAL_IDLE) ? 0.35f : 0.6f;
+
+	if (NextStop(a)) return;
+
+	// 건물에서 나온다
+	if (a.state == ST_INSIDE)
+	{
+		a.x = a.homeX;
+		a.y = a.homeY;
+
+		if (a.goal == GOAL_FLEE || (a.goal == GOAL_EAT && a.target != -2))
+		{
+			// 들어간 문으로 나온다 — 숨은 곳이 집이 아닐 수도 있다
+			a.x = a.goalX;
+			a.y = a.goalY;
+		}
+	}
+
+	a.state = ST_IDLE;
+	a.target = -1;
+	Decide(a, true);
+}
+
+/* ---------- 이동 ---------- */
+
+void SimWorld::MoveAgent(Agent& a, float dt)
+{
+	float speed = 1.9f * (0.75f + a.vigor / 100.f * 0.5f);
+
+	if (a.age == AGE_CHILD) speed *= 0.95f;
+	if (a.age == AGE_ELDER) speed *= 0.72f;
+	if (a.build == BUILD_HEAVY) speed *= 0.9f;
+	if (a.goal == GOAL_FLEE) speed *= 1.7f;
+	if (a.goal == GOAL_DEFEND) speed *= 1.45f;
+
+	float step = speed * dt;
+
+	while (step > 0.f && a.pathPos < (int)a.path.size())
+	{
+		float tx = (float)SimNav::UnpackX(a.path[a.pathPos]);
+		float ty = (float)SimNav::UnpackY(a.path[a.pathPos]);
+		float dx = tx - a.x, dy = ty - a.y;
+		float d = sqrtf(dx * dx + dy * dy);
+
+		if (d > 0.001f)
+		{
+			a.dirX = dx / d;
+			a.dirY = dy / d;
+		}
+
+		if (d <= step)
+		{
+			a.x = tx;
+			a.y = ty;
+			step -= d;
+			++a.pathPos;
+			continue;
+		}
+
+		a.x += dx / d * step;
+		a.y += dy / d * step;
+		step = 0.f;
+	}
+
+	a.moving = true;
+	a.walk += dt * (speed / 1.9f) / (float)(m_Speed > 1 ? m_Speed : 1);
+
+	if (a.pathPos >= (int)a.path.size()) Arrive(a);
+}
+
+/* ---------- 위협과 싸움 ---------- */
+
+void SimWorld::ScanThreats(const Beasts& beasts)
+{
+	for (int i = 0; i < m_Count; ++i)
+	{
+		Agent& a = m_A[i];
+		int prev = a.threat;
+		a.threat = -1;
+		a.threatDist = 999.f;
+
+		if (!Targetable(i)) continue;
+
+		for (int k = 0; k < beasts.Count(); ++k)
+		{
+			const Beast& b = beasts.At(k);
+			if (!b.alive || !b.hostile) continue;
+
+			float d = Dist(a.x, a.y, b.x, b.y);
+			if (b.prey == i) d *= 0.6f;   // 나를 노리는 놈이 먼저다
+
+			if (d < 9.f && d < a.threatDist)
+			{
+				a.threatDist = d;
+				a.threat = k;
+			}
+		}
+
+		if (a.threat < 0) continue;
+
+		a.sawThreat = 0.f;
+		float fear = Clampf(100.f - a.threatDist * 10.f, 0.f, 100.f);
+		if (beasts.At(a.threat).prey == i) fear = fear > 85.f ? fear : 85.f;
+		if (fear > a.need[ND_SAFETY]) a.need[ND_SAFETY] = fear;
+
+		// 새로 보였거나 1초마다 — 달아날지 맞설지 다시 본다
+		if (prev < 0 || a.alarmCd <= 0.f)
+		{
+			a.alarmCd = 1.f;
+			ReactToThreat(a);
+		}
+	}
+}
+
+void SimWorld::FightTick(Agent& a, float dt, Beasts& beasts)
+{
+	(void)dt;
+
+	bool hunting = (a.goal == GOAL_WORK && a.role == ROLE_HUNTER);
+
+	// 사냥꾼은 일하는 동안 가까운 짐승을 찾는다 — 사나운 놈이든 아니든
+	if (hunting && (a.target < 0 || !beasts.At(a.target).alive))
+	{
+		a.target = -1;
+		float best = 22.f;
+
+		for (int k = 0; k < beasts.Count(); ++k)
+		{
+			const Beast& b = beasts.At(k);
+			if (!b.alive || Dist(b.x, b.y, 0.f, 0.f) < VILLAGE_SAFE_R) continue;
+
+			float d = Dist(a.x, a.y, b.x, b.y);
+
+			if (d < best)
+			{
+				best = d;
+				a.target = k;
+			}
+		}
+
+		if (a.target < 0) return;	// 사냥감이 없으면 평소처럼 숲을 돈다
+	}
+
+	if (a.target < 0 || a.target >= beasts.Count())
+	{
+		if (!hunting)
+		{
+			a.state = ST_IDLE;
+			a.goal = GOAL_IDLE;
+		}
+		return;
+	}
+
+	Beast* b = beasts.Mutable(a.target);
+
+	if (!b->alive)
+	{
+		a.target = -1;
+
+		if (!hunting)
+		{
+			a.recent[GOAL_DEFEND] = 0.3f;
+			a.state = ST_IDLE;
+			a.goal = GOAL_IDLE;
+		}
+		else if (!NextStop(a))
+			a.state = ST_IDLE;
+
+		return;
+	}
+
+	float d = Dist(a.x, a.y, b->x, b->y);
+	float range = (a.role == ROLE_HUNTER) ? 5.f : 1.25f;
+
+	// 너무 멀어지면 쫓지 않는다
+	if (d > 18.f || (a.goal == GOAL_DEFEND && a.goalLeft <= 0.f))
+	{
+		a.target = -1;
+		a.state = ST_IDLE;
+		if (!hunting) a.goal = GOAL_IDLE;
+		return;
+	}
+
+	if (d > range * 0.9f)
+	{
+		if (a.state != ST_TRAVEL || a.repath <= 0.f)
+		{
+			a.repath = 0.6f;
+
+			// 닿을 수 없는 곳 — 울타리 너머의 짐승을 밤새 노려보고 서 있지 않도록 포기한다
+			if (!TravelTo(a, b->x, b->y))
+			{
+				a.target = -1;
+				a.recent[GOAL_DEFEND] = 0.8f;
+				a.state = ST_IDLE;
+				if (!hunting) a.goal = GOAL_IDLE;
+			}
+		}
+		return;
+	}
+
+	// 사거리 안 — 멈춰 서서 친다
+	a.path.clear();
+	a.state = ST_PERFORM;
+	a.moving = false;
+
+	if (d > 0.01f)
+	{
+		a.dirX = (b->x - a.x) / d;
+		a.dirY = (b->y - a.y) / d;
+	}
+
+	if (a.hitCd > 0.f) return;
+
+	float bonus = 0.f;
+	if (a.role == ROLE_GUARD) bonus = 5.f;
+	if (a.role == ROLE_HUNTER) bonus = 4.f;
+	if (a.role == ROLE_SMITH || a.role == ROLE_WOODSMAN || a.role == ROLE_MINER) bonus = 3.f;
+
+	int dmg = (int)(3.f + a.vigor * 0.07f + bonus + Rnd() * 3.f);
+
+	a.hitCd = (a.role == ROLE_HUNTER) ? 1.4f : 1.05f;
+	a.fxT = 0.18f;
+	a.fxX = b->x;
+	a.fxY = b->y;
+
+	b->hp -= dmg;
+	b->hurt = 0.18f;
+
+	if (b->hp > 0) return;
+
+	b->alive = false;
+	b->dead = 0.f;
+
+	char buf[96];
+	sprintf_s(buf, "%s%s 쓰러뜨렸다", BeastName(b->kind), ObjParticle(BeastName(b->kind)));
+	Log(a, buf);
+
+	a.wealth += hunting ? 5 : 2;
+	a.need[ND_MEANING] -= 10.f;
+	if (a.need[ND_MEANING] < 0.f) a.need[ND_MEANING] = 0.f;
+}
+
+void SimWorld::Hurt(int i, float dmg, int beast, const Beasts& beasts)
+{
+	if (i < 0 || i >= m_Count) return;
+
+	Agent& a = m_A[i];
+	if (!Targetable(i)) return;
+
+	a.hp -= dmg;
+	a.need[ND_SAFETY] = 100.f;
+	a.fxT = 0.12f;
+	a.fxX = a.x;
+	a.fxY = a.y;
+
+	if (a.hp > 0.f)
+	{
+		if (Rnd() < 0.3f) Say(a, "아악!");
+
+		a.threat = beast;
+		ReactToThreat(a);
+		return;
+	}
+
+	a.hp = 0.f;
+	a.state = ST_DOWNED;
+	a.goal = GOAL_IDLE;
+	a.actTimer = 120.f;
+	a.path.clear();
+	a.moving = false;
+	a.held = false;
+
+	char buf[96];
+	sprintf_s(buf, "%s에게 물려 쓰러졌다", BeastName(beasts.At(beast).kind));
+	Log(a, buf);
+}
+
+/* ---------- 대사 ---------- */
+
+int SimWorld::BuildLines(int i, bool full, char (*buf)[192], int max) const
+{
+	if (i < 0 || i >= m_Count || max <= 0) return 0;
+
+	const Agent& a = m_A[i];
+	int n = 0;
+
+	if (a.state == ST_DOWNED)
+	{
+		sprintf_s(buf[n++], "…으으. (쓰러져 있다)");
+		return n;
+	}
+
+	if (full && n < max) sprintf_s(buf[n++], "%s", ROLE_INTRO[a.role][a.seed % 2]);
+
+	// 가장 두드러진 성격 하나
+	if (full && n < max)
+	{
+		int t = 0;
+		float dev = -1.f;
+
+		for (int k = 0; k < TRAIT_COUNT; ++k)
+		{
+			float v = fabsf(a.trait[k] - 50.f);
+
+			if (v > dev)
+			{
+				dev = v;
+				t = k;
+			}
+		}
+
+		sprintf_s(buf[n++], "%s", (a.trait[t] >= 50.f) ? TRAIT_LINE_HI[t] : TRAIT_LINE_LO[t]);
+	}
+
+	// 지금 하는 일
+	if (n < max)
+	{
+		const char* place = "";
+
+		switch (a.goal)
+		{
+		case GOAL_EAT:
+			place = (a.target == -2) ? "여관" : "집";
+			sprintf_s(buf[n++], "배가 고프오. %s 쪽으로 가던 참이오.", place);
+			break;
+		case GOAL_SLEEP:
+			sprintf_s(buf[n++], "졸려 죽겠소. 집에 가서 눈 좀 붙여야겠소.");
+			break;
+		case GOAL_WORK:
+			place = (a.role == ROLE_GUARD) ? "울타리 둘레" : World_Place(RoleOf(a.role).workPlace).name;
+			if (RoleOf(a.role).workPlace == PL_HOME) place = "집 앞";
+			sprintf_s(buf[n++], "지금은 %s에서 일할 시간이오.", place);
+			break;
+		case GOAL_SOCIALIZE:
+			if (a.target >= 0)
+				sprintf_s(buf[n++], "%s 만나러 가는 길이오. 소식 좀 들으려고.", m_A[a.target].name);
+			else
+				sprintf_s(buf[n++], "말동무를 찾고 있소. 당신은… 말이 통하려나.");
+			break;
+		case GOAL_TRADE_GOODS:
+			sprintf_s(buf[n++], "볼일이 있소. 돈 쓰는 볼일이지.");
+			break;
+		case GOAL_SEEK_HELP:
+			sprintf_s(buf[n++], "다쳤소… 교회에 가 봐야겠소.");
+			break;
+		case GOAL_FLEE:
+			sprintf_s(buf[n++], "지금 말 걸 때가 아니오! 짐승이오!");
+			break;
+		case GOAL_INVESTIGATE:
+			sprintf_s(buf[n++], "저 너머에 뭐가 있나 보러 가오. 금방 올 거요. 아마.");
+			break;
+		case GOAL_REPORT:
+			sprintf_s(buf[n++], "교회에 할 말이 있소. 고해든 고발이든.");
+			break;
+		case GOAL_DEFEND:
+			sprintf_s(buf[n++], "비키시오! 짐승을 막아야 하오!");
+			break;
+		default:
+			sprintf_s(buf[n++], "잠깐 쉬는 중이오. 쉬는 것도 일이오.");
+			break;
+		}
+	}
+
+	// 급한 욕구가 있으면 한마디 더
+	if (n < max && a.need[ND_HUNGER] > 80.f) sprintf_s(buf[n++], "…그나저나 배가 너무 고프오.");
+	else if (n < max && a.need[ND_FATIGUE] > 80.f) sprintf_s(buf[n++], "…하품이 멈추질 않소.");
+
+	// 플레이어를 향한 태도 (REPUTATION.md 7절)
+	if (n < max)
+	{
+		float att = Attitude(i);
+
+		if (att >= 40.f)
+			sprintf_s(buf[n++], "당신이라면 믿어 보겠소.");
+		else if (att >= 20.f)
+			sprintf_s(buf[n++], "나쁜 사람 같지는 않구려.");
+		else if (att <= -40.f)
+			sprintf_s(buf[n++], "…용건만 말하시오.");
+		else if (att <= -20.f)
+			sprintf_s(buf[n++], "당신을 보면 어쩐지 불편하오.");
+	}
+
+	return n;
+}

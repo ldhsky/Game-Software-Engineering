@@ -69,6 +69,7 @@ void Game::Init(Renderer* renderer, int windowW, int windowH)
 	m_H = windowH;
 	m_World.Init();
 	m_World.EnsureAround(m_PX, m_PY, 3);
+	m_Sim.Init(m_World, 20260928u);
 	m_Beasts.Init(m_World, m_PX, m_PY);
 
 	m_Meshes.LoadOrBuild("Cache/models.bin");
@@ -85,11 +86,7 @@ void Game::Init(Renderer* renderer, int windowW, int windowH)
 	m_PlayerStyle.accent[1] = 0.14f;
 	m_PlayerStyle.accent[2] = 0.10f;
 
-	for (int i = 0; i < NPC_COUNT; ++i)
-	{
-		const Npc& n = m_World.npcs[i];
-		m_NpcStyle[i] = MakeStyle(n.r, n.g, n.b, n.build, n.hat, n.child, (unsigned int)(i * 31 + 5));
-	}
+	BuildNpcStyles();
 
 	m_CamWX = m_PX;
 	m_CamWY = m_PY;
@@ -161,7 +158,18 @@ void Game::OnKeyDown(unsigned char key)
 		if (!m_LogDraw) printf("\n드로우콜 출력을 껐다. P 로 다시 켠다.\n");
 	}
 
-	if (m_State == GS_PLAY && m_Mode == MODE_LEVEL1)
+	if (key == 'n') m_Inspect = !m_Inspect;
+
+	if (key == 't' && m_Mode == MODE_TUTORIAL)
+	{
+		m_Sim.CycleSpeed();
+
+		char buf[64];
+		sprintf_s(buf, "시간 배속 ×%d", m_Sim.Speed());
+		Toast(buf);
+	}
+
+	if (m_State == GS_PLAY)
 	{
 		if (key == ' ') Dash();
 		if (key == '1') SpendPoint(0);
@@ -190,9 +198,12 @@ void Game::TryInteract()
 	int best = -1;
 	float bestD = 2.0f;
 
-	for (int i = 0; i < NPC_COUNT; ++i)
+	for (int i = 0; m_Mode == MODE_TUTORIAL && i < m_Sim.Count(); ++i)
 	{
-		float dx = m_World.npcs[i].hx - m_PX, dy = m_World.npcs[i].hy - m_PY;
+		if (!m_Sim.Visible(i)) continue;
+
+		const Agent& a = m_Sim.At(i);
+		float dx = a.x - m_PX, dy = a.y - m_PY;
 		float d = sqrtf(dx * dx + dy * dy);
 
 		if (d < bestD)
@@ -204,17 +215,39 @@ void Game::TryInteract()
 
 	if (best >= 0)
 	{
-		const Npc& n = m_World.npcs[best];
-		m_TalkingTo = best;
-		m_LineIdx = 0;
-		if (n.isElder)
-			m_Lines = (m_RecordCount >= 3) ? World_ElderDone(&m_LineCount) : World_ElderIntro(&m_LineCount);
+		const Agent& a = m_Sim.At(best);
+		int count = 0;
+
+		// 수작업 대사가 있으면 먼저. 퀘스트 대사는 그대로 두고 뒤에 지금 상태를 붙인다.
+		if (a.authored >= 0)
+		{
+			const Npc& n = m_World.npcs[a.authored];
+			const char* const* src = n.lines;
+			int srcN = n.lineCount;
+
+			if (n.isElder) src = (m_RecordCount >= 3) ? World_ElderDone(&srcN) : World_ElderIntro(&srcN);
+
+			for (int k = 0; k < srcN && count < 10; ++k) m_LinePtr[count++] = src[k];
+
+			if (!n.isElder && a.state != ST_DOWNED)
+			{
+				int extra = m_Sim.BuildLines(best, false, m_LineBuf, 10 - count);
+				for (int k = 0; k < extra; ++k) m_LinePtr[count++] = m_LineBuf[k];
+			}
+		}
 		else
 		{
-			m_Lines = n.lines;
-			m_LineCount = n.lineCount;
+			int made = m_Sim.BuildLines(best, true, m_LineBuf, 10);
+			for (int k = 0; k < made; ++k) m_LinePtr[count++] = m_LineBuf[k];
 		}
 
+		if (count == 0) return;
+
+		m_TalkingTo = best;
+		m_LineIdx = 0;
+		m_Lines = m_LinePtr;
+		m_LineCount = count;
+		m_Sim.Hold(best, true, m_PX, m_PY);
 		m_State = GS_DIALOG;
 		return;
 	}
@@ -243,7 +276,18 @@ void Game::AdvanceDialog()
 	++m_LineIdx;
 	if (m_LineIdx < m_LineCount) return;
 
-	const Npc& n = m_World.npcs[m_TalkingTo];
+	m_Sim.Hold(m_TalkingTo, false, m_PX, m_PY);
+
+	const Agent& ag = m_Sim.At(m_TalkingTo);
+
+	if (ag.authored < 0)
+	{
+		m_State = GS_PLAY;
+		m_TalkingTo = -1;
+		return;
+	}
+
+	const Npc& n = m_World.npcs[ag.authored];
 
 	if (n.recordId >= 0 && !m_Recorded[n.recordId])
 	{
@@ -336,17 +380,25 @@ void Game::Update(float dt)
 			if (m_Puffs[i].t >= m_Puffs[i].life) m_Puffs[i].life = 0.f;
 		}
 
-	if (m_Mode == MODE_TUTORIAL)
 	{
 		PROFILE_SCOPE(PROF_SIM_BEASTS);
-		m_Beasts.Update(dt, m_World, m_PX, m_PY);
-	}
-	else
-	{
+
+		if (m_Mode == MODE_TUTORIAL)
 		{
-			PROFILE_SCOPE(PROF_SIM_BEASTS);
-			m_Beasts.UpdateLevel(dt, &Game::LevelBlockedCb, this, m_PX, m_PY);
+			m_Beasts.Update(dt, &Game::VillageBlockedCb, this, &Game::PreyCb, this);
+			m_Beasts.Recycle(m_World, m_PX, m_PY, dt);
 		}
+		else
+			m_Beasts.Update(dt, &Game::LevelBlockedCb, this, &Game::PreyCb, this);
+	}
+
+	if (m_Mode == MODE_TUTORIAL)
+	{
+		PROFILE_SCOPE(PROF_SIM_AGENTS);
+		m_Sim.Update(dt, m_Beasts, m_PX, m_PY);
+	}
+
+	{
 		{
 			PROFILE_SCOPE(PROF_SIM_COMBAT);
 			UpdateCombat(dt);
@@ -851,34 +903,109 @@ void Game::DrawObject(int tx, int ty, float sx, float sy)
 
 void Game::DrawNpc(int i)
 {
-	const Npc& n = m_World.npcs[i];
+	if (!m_Sim.Visible(i)) return;
+
+	const Agent& a = m_Sim.At(i);
 	float sx, sy;
-	ToScreen(n.hx, n.hy, &sx, &sy);
+	ToScreen(a.x, a.y, &sx, &sy);
 
 	float lr, lg, lb;
 	LightAt(sx, sy + 20.f, &lr, &lg, &lb);
-	float t = FogT(n.hx, n.hy);
+	float t = FogT(a.x, a.y);
 	CharSetFog(t, FOG_R, FOG_G, FOG_B);
 
-	// 제자리에서 두리번거린다
-	float dx = sinf(m_Time * 0.35f + n.phase), dy = cosf(m_Time * 0.27f + n.phase * 1.7f);
-	DrawHuman(*m_R, sx, sy, dx, dy, 0.f, false, m_NpcStyle[i], lr, lg, lb, m_Time + n.phase);
-	CharSetFog(0.f, 0.f, 0.f, 0.f);
-
-	if (n.recordId >= 0 && !m_Recorded[n.recordId])
+	if (a.state == ST_DOWNED)
 	{
-		float p = 0.5f + sinf(m_Time * 3.f) * 0.4f;
-		m_R->Ellipse(sx, sy + 56.f, 4.5f, 5.5f, 8, 1.6f * p, 0.34f, 0.24f, 1.f);
-		for (int k = 3; k >= 1; --k)
-			m_R->Ellipse(sx, sy + 56.f, 6.f * k, 6.f * k, 9, 0.9f, 0.24f, 0.18f, 0.045f * p / k);
+		// 쓰러진 사람 — 옆으로 누운 몸과 머리
+		const CharStyle& st = m_NpcStyle[i];
+		float k = 1.f - t;
+		m_R->Ellipse(sx - 2.f, sy + 5.f, 15.f * a.height, 5.f, 12, st.cloth[0] * k + lr, st.cloth[1] * k + lg,
+					 st.cloth[2] * k + lb, 1.f);
+		m_R->Ellipse(sx + 14.f * a.height, sy + 7.f, 5.f, 4.6f, 10, st.skin[0] * k + lr, st.skin[1] * k + lg,
+					 st.skin[2] * k + lb, 1.f);
+	}
+	else
+	{
+		DrawHuman(*m_R, sx, sy, a.dirX, a.dirY, a.walk, a.moving, m_NpcStyle[i], lr, lg, lb,
+				  m_Time + a.id * 0.7f);
 	}
 
-	float d = sqrtf((n.hx - m_PX) * (n.hx - m_PX) + (n.hy - m_PY) * (n.hy - m_PY));
+	CharSetFog(0.f, 0.f, 0.f, 0.f);
+
+	// 타격 — 사냥꾼은 화살이 날아가고, 나머지는 맞은 자리가 번쩍인다
+	if (a.fxT > 0.f)
+	{
+		float fx, fy;
+		ToScreen(a.fxX, a.fxY, &fx, &fy);
+		float k = a.fxT / 0.18f;
+
+		if (a.role == ROLE_HUNTER && a.state != ST_DOWNED)
+		{
+			float x0 = sx, y0 = sy + 24.f, x1 = fx, y1 = fy + 12.f;
+			float dx = x1 - x0, dy = y1 - y0;
+			float d = sqrtf(dx * dx + dy * dy);
+			if (d < 0.001f) d = 0.001f;
+
+			float nx = -dy / d * 1.1f, ny = dx / d * 1.1f;
+			m_R->Quad(x0 + nx, y0 + ny, x1 + nx, y1 + ny, x1 - nx, y1 - ny, x0 - nx, y0 - ny, 1.4f * k, 1.2f * k,
+					  0.8f * k, k);
+		}
+
+		m_R->Ellipse(fx, fy + 12.f, 8.f * k + 3.f, 5.f * k + 2.f, 10, 1.6f, 1.2f, 0.8f, 0.55f * k);
+	}
+
+	// 체력 — 다쳤을 때만
+	if (a.hp < a.maxHp && a.state != ST_DOWNED)
+	{
+		float w = 26.f, hk = a.hp / a.maxHp;
+		m_R->Rect(sx, sy + 66.f, w + 2.f, 4.f, 0.02f, 0.02f, 0.02f, 0.8f * (1.f - t));
+		m_R->Rect(sx - w * 0.5f + w * hk * 0.5f, sy + 66.f, w * hk, 2.6f, 0.30f, 0.80f, 0.34f, 1.f - t);
+	}
+
+	// 튜토리얼 퀘스트 표식
+	if (a.authored >= 0)
+	{
+		const Npc& n = m_World.npcs[a.authored];
+
+		if (n.recordId >= 0 && !m_Recorded[n.recordId])
+		{
+			float p = 0.5f + sinf(m_Time * 3.f) * 0.4f;
+			m_R->Ellipse(sx, sy + 76.f, 4.5f, 5.5f, 8, 1.6f * p, 0.34f, 0.24f, 1.f);
+
+			for (int k = 3; k >= 1; --k)
+				m_R->Ellipse(sx, sy + 76.f, 6.f * k, 6.f * k, 9, 0.9f, 0.24f, 0.18f, 0.045f * p / k);
+		}
+	}
+
+	float d = sqrtf((a.x - m_PX) * (a.x - m_PX) + (a.y - m_PY) * (a.y - m_PY));
 	bool isNear = d < 2.0f;
-	float a = (1.f - t) * (isNear ? 1.f : 0.6f);
-	float w = m_F.Measure(n.name);
-	m_F.DrawShadowed(sx - w * 0.5f, sy - 4.f, n.name, 0.78f, 0.75f, 0.68f, a);
-	if (isNear) m_F.DrawShadowed(sx - 5.f, sy + 76.f, "E", 1.f, 0.88f, 0.52f, 1.f);
+
+	// 이름은 가까운 사람만 — 서른여덟 개가 한꺼번에 뜨면 화면이 글자로 덮인다
+	if (d < 11.f)
+	{
+		float al = (1.f - t) * (isNear ? 1.f : 0.6f) * Clamp01((11.f - d) / 3.f);
+		float w = m_F.Measure(a.name);
+		m_F.DrawShadowed(sx - w * 0.5f, sy - 4.f, a.name, 0.78f, 0.75f, 0.68f, al);
+
+		if (d < 6.5f)
+		{
+			const char* doing = (a.state == ST_DOWNED) ? "쓰러짐" : GoalName(a.goal);
+			float w2 = m_F.Measure(doing);
+			m_F.DrawShadowed(sx - w2 * 0.5f, sy - 24.f, doing, 0.50f, 0.56f, 0.52f, al * 0.85f);
+		}
+	}
+
+	if (isNear) m_F.DrawShadowed(sx - 5.f, sy + 96.f, "E", 1.f, 0.88f, 0.52f, 1.f);
+
+	// 혼잣말
+	if (a.sayT > 0.f && d < 16.f)
+	{
+		float al = Clamp01(a.sayT / 0.5f) * (1.f - t);
+		float w = m_F.Measure(a.say);
+		float by = sy + 84.f + a.height * 6.f;
+		m_R->Rect(sx, by + 7.f, w + 16.f, 24.f, 0.03f, 0.035f, 0.04f, 0.72f * al);
+		m_F.DrawShadowed(sx - w * 0.5f, by + 14.f, a.say, 0.92f, 0.90f, 0.84f, al);
+	}
 }
 
 void Game::DrawEnemy(int i)
@@ -893,6 +1020,15 @@ void Game::DrawEnemy(int i)
 	CharSetFog(t, FOG_R, FOG_G, FOG_B);
 	::DrawBeast(*m_R, sx, sy, b.vx, b.vy, b.walk, b.moving, b.kind, lr, lg, lb, m_Time);
 	CharSetFog(0.f, 0.f, 0.f, 0.f);
+
+	if (b.hp < b.maxHp && b.maxHp > 0)
+	{
+		float w = 24.f, hk = (float)b.hp / (float)b.maxHp;
+		if (hk < 0.f) hk = 0.f;
+
+		m_R->Rect(sx, sy + 34.f, w + 2.f, 4.f, 0.02f, 0.02f, 0.02f, 0.8f * (1.f - t));
+		m_R->Rect(sx - w * 0.5f + w * hk * 0.5f, sy + 34.f, w * hk, 2.6f, 0.86f, 0.22f, 0.18f, 1.f - t);
+	}
 
 	float d = sqrtf((b.x - m_PX) * (b.x - m_PX) + (b.y - m_PY) * (b.y - m_PY));
 
@@ -954,32 +1090,7 @@ void Game::DrawHud()
 
 	if (m_Mode == MODE_LEVEL1)
 	{
-		// 체력과 경험치 막대
-		float bw = 300.f;
-		float hpk = m_Stats.hp / (float)m_Stats.maxHp;
-		if (hpk < 0.f) hpk = 0.f;
-
-		m_R->Rect(-hw + 24.f + bw * 0.5f, -hh + 74.f, bw + 4.f, 20.f, 0.02f, 0.03f, 0.03f, 0.80f);
-		m_R->Rect(-hw + 24.f + bw * hpk * 0.5f, -hh + 74.f, bw * hpk, 16.f, 0.62f, 0.16f, 0.14f, 0.98f);
-
-		float xpk = m_Stats.xp / (float)m_Stats.xpNext;
-		if (xpk > 1.f) xpk = 1.f;
-
-		m_R->Rect(-hw + 24.f + bw * 0.5f, -hh + 54.f, bw + 4.f, 10.f, 0.02f, 0.03f, 0.03f, 0.80f);
-		m_R->Rect(-hw + 24.f + bw * xpk * 0.5f, -hh + 54.f, bw * xpk, 7.f, 0.18f, 0.56f, 0.62f, 0.98f);
-
-		sprintf_s(buf, "%d / %d", m_Stats.hp, m_Stats.maxHp);
-		m_F.DrawShadowed(-hw + 32.f, -hh + 84.f, buf, 0.92f, 0.86f, 0.80f);
-
-		sprintf_s(buf, "Lv %d", m_Stats.level);
-		m_FB.DrawShadowed(-hw + 24.f + bw + 18.f, -hh + 86.f, buf, 0.90f, 0.80f, 0.60f);
-
-		if (m_Stats.points > 0)
-			m_F.DrawShadowed(-hw + 24.f + bw + 18.f, -hh + 54.f, "[C] 스탯 분배 가능", 1.3f, 1.15f, 0.55f);
-
-		// 피격 시 화면을 붉게 물들인다
-		if (m_HurtFlash > 0.f)
-			m_R->Rect(0.f, 0.f, (float)m_W, (float)m_H, 0.55f, 0.06f, 0.05f, m_HurtFlash * 0.35f);
+		DrawVitals();
 
 		sprintf_s(buf, "남은 적 %d     처치 %d     %.0f FPS     드로우콜 %d",
 				  m_Beasts.AliveCount(), m_Stats.kills, m_Fps, m_R->DrawCalls());
@@ -1021,14 +1132,21 @@ void Game::DrawHud()
 		return;
 	}
 
-	m_R->Rect(-hw + 156.f, hh - 46.f, 300.f, 66.f, 0.026f, 0.034f, 0.038f, 0.60f);
-	m_R->Rect(-hw + 156.f, hh - 79.f, 300.f, 1.4f, 0.44f, 0.16f, 0.12f, 0.85f);
+	m_R->Rect(-hw + 176.f, hh - 58.f, 340.f, 92.f, 0.026f, 0.034f, 0.038f, 0.60f);
+	m_R->Rect(-hw + 176.f, hh - 104.f, 340.f, 1.4f, 0.44f, 0.16f, 0.12f, 0.85f);
 	sprintf_s(buf, "「미납」  기록 %d / 3", m_RecordCount);
 	m_F.DrawShadowed(-hw + 22.f, hh - 20.f, buf, 0.88f, 0.82f, 0.72f);
 	sprintf_s(buf, "장부 조각 %d        %02d:%02d        %.0f FPS", m_Fragments, (int)m_Elapsed / 60,
 			  (int)m_Elapsed % 60, m_Fps);
 	m_F.DrawShadowed(-hw + 22.f, hh - 46.f, buf, 0.56f, 0.58f, 0.55f);
-	m_F.DrawShadowed(-hw + 22.f, -hh + 34.f, "WASD 이동   Space 달리기   E 상호작용   Tab 장부   Esc 종료",
+	DrawVillageInfo();
+	DrawVitals();
+
+	if (m_StatOpen) DrawStatPanel();
+	if (m_Inspect) DrawInspector();
+
+	m_F.DrawShadowed(-hw + 22.f, -hh + 30.f,
+					 "WASD 이동  Shift 달리기  Space 회피  자동 사격  E 대화  N 주민 정보  T 배속  Tab 장부  C 능력",
 					 0.44f, 0.48f, 0.46f);
 
 	if (m_ToastTimer > 0.f && m_State != GS_DIALOG)
@@ -1046,7 +1164,7 @@ void Game::DrawHud()
 		m_R->Rect(0.f, cy, bw, bh, 0.022f, 0.030f, 0.034f, 0.95f);
 		m_R->Rect(0.f, cy + bh * 0.5f, bw, 2.f, 0.50f, 0.17f, 0.12f, 1.f);
 		m_R->Rect(0.f, cy - bh * 0.5f, bw, 1.f, 0.20f, 0.22f, 0.22f, 1.f);
-		const char* who = m_World.npcs[m_TalkingTo].name;
+		const char* who = m_Sim.At(m_TalkingTo).name;
 		m_FB.DrawShadowed(-bw * 0.5f + 26.f, cy + bh * 0.5f - 14.f, who, 0.86f, 0.46f, 0.34f);
 		m_F.DrawShadowed(-bw * 0.5f + 26.f, cy + 16.f, m_Lines[m_LineIdx], 0.90f, 0.88f, 0.82f);
 		sprintf_s(buf, "%d / %d      [E] 계속", m_LineIdx + 1, m_LineCount);
@@ -1274,20 +1392,22 @@ void Game::DrawDecalPass()
 		}
 	}
 
-	for (int i = 0; m_Mode == MODE_TUTORIAL && i < NPC_COUNT; ++i)
+	for (int i = 0; m_Mode == MODE_TUTORIAL && i < m_Sim.Count(); ++i)
 	{
+		if (!m_Sim.Visible(i)) continue;
+
+		const Agent& a = m_Sim.At(i);
 		float sx, sy;
-		ToScreen(m_World.npcs[i].hx, m_World.npcs[i].hy, &sx, &sy);
+		ToScreen(a.x, a.y, &sx, &sy);
 		if (sx < -m_CullX || sx > m_CullX || sy < -m_CullY || sy > m_CullY) continue;
 
-		m_R->SoftShadow(sx + 5.f, sy - 1.f, 8.5f, 4.2f,
-						(1.f - FogT(m_World.npcs[i].hx, m_World.npcs[i].hy)));
+		m_R->SoftShadow(sx + 5.f, sy - 1.f, 8.5f * a.height, 4.2f, (1.f - FogT(a.x, a.y)));
 	}
 
 	for (int i = 0; i < m_Beasts.Count(); ++i)
 	{
 		const Beast& b = m_Beasts.At(i);
-		if (m_Mode == MODE_LEVEL1 && !b.alive) continue;
+		if (!b.alive) continue;
 
 		float sx, sy;
 		ToScreen(b.x, b.y, &sx, &sy);
@@ -1332,8 +1452,14 @@ void Game::PlayerPos(float* x, float* y) const
 
 void Game::NpcPos(int i, float* x, float* y) const
 {
-	*x = m_World.npcs[i].hx;
-	*y = m_World.npcs[i].hy;
+	const Agent& a = m_Sim.At(i);
+	*x = a.x;
+	*y = a.y;
+}
+
+bool Game::NpcVisible(int i) const
+{
+	return m_Mode == MODE_TUTORIAL && m_Sim.Visible(i);
 }
 
 void Game::EnemyPos(int i, float* x, float* y) const
@@ -1345,8 +1471,6 @@ void Game::EnemyPos(int i, float* x, float* y) const
 
 bool Game::EnemyVisible(int i) const
 {
-	if (m_Mode == MODE_TUTORIAL) return true;
-
 	return m_Beasts.At(i).alive;
 }
 
@@ -1529,6 +1653,21 @@ void Game::UpdateCombat(float dt)
 		Beast* b = m_Beasts.Mutable(i);
 		if (!b->alive || !b->hostile) continue;
 
+		// 주민을 노리는 짐승
+		if (b->prey >= 0)
+		{
+			const Agent& ag = m_Sim.At(b->prey);
+			float ax = ag.x - b->x, ay = ag.y - b->y;
+			if (ax * ax + ay * ay > 1.15f * 1.15f || b->atkCd > 0.f) continue;
+
+			b->atkCd = 1.35f;
+			float bite = ((b->kind == BK_BOAR) ? 9.f : 6.f) + (float)(rand() % 3);
+			m_Sim.Hurt(b->prey, bite, i, m_Beasts);
+			continue;
+		}
+
+		if (b->prey != -1) continue;
+
 		float dx = m_PX - b->x;
 		float dy = m_PY - b->y;
 		float d = sqrtf(dx * dx + dy * dy);
@@ -1553,8 +1692,19 @@ void Game::UpdateCombat(float dt)
 			// 쓰러지면 시작 지점으로 돌아가고 경험치를 조금 잃는다
 			m_Stats.hp = m_Stats.maxHp;
 			m_Stats.xp = (int)(m_Stats.xp * 0.85f);
-			m_PX = m_Level.SpawnX() + 0.5f;
-			m_PY = m_Level.SpawnY() + 0.5f;
+			if (m_Mode == MODE_LEVEL1)
+			{
+				m_PX = m_Level.SpawnX() + 0.5f;
+				m_PY = m_Level.SpawnY() + 0.5f;
+			}
+			else
+			{
+				m_PX = (float)World::START_X;
+				m_PY = (float)World::START_Y;
+			}
+
+			m_VX = 0.f;
+			m_VY = 0.f;
 			Toast("쓰러졌다. 시작 지점으로 돌아왔다. (경험치 15% 손실)");
 		}
 	}
@@ -1572,7 +1722,9 @@ void Game::UpdateCombat(float dt)
 		}
 	}
 
-	// 출구 도달
+	// 출구 도달 — 첫 레벨에만 있다
+	if (m_Mode != MODE_LEVEL1) return;
+
 	if (!m_Cleared)
 	{
 		float dx = m_PX - (m_Level.ExitX() + 0.5f);
@@ -1831,7 +1983,7 @@ void Game::BuildScene()
 
 	if (m_Mode == MODE_TUTORIAL)
 	{
-		for (int i = 0; i < NPC_COUNT; ++i) m_Scene.Add(new CharacterActor(CK_NPC, i));
+		for (int i = 0; i < m_Sim.Count(); ++i) m_Scene.Add(new CharacterActor(CK_NPC, i));
 
 		SyncChunkProps();
 	}
@@ -2258,8 +2410,11 @@ void Game::UpdateBullets(float dt)
 			if (e->hp <= 0)
 			{
 				e->alive = false;
+				e->dead = 0.f;
 				++m_Stats.kills;
 				DropLoot(e->x, e->y, e->xp);
+
+				if (m_Mode == MODE_TUTORIAL) m_Sim.OnBeastKilledByPlayer(k, e->x, e->y);
 			}
 
 			break;
@@ -2299,4 +2454,244 @@ void Game::DrawBulletAt(int index)
 	m_R->Ellipse(sx, sy, 3.4f, 2.4f, 7, 2.60f, 1.90f, 0.90f, 1.f);
 	m_R->FxQuad(2, sx, sy, 34.f, 34.f, 0.f, 0.f, 1.f, 1.f, b.x + b.y, 0.75f, 1.00f, 0.78f, 0.36f,
 				0.9f);
+}
+
+/* ---------- 마을 시뮬레이션 연결 ---------- */
+
+void Game::DrawVitals()
+{
+	float hw = m_W * 0.5f, hh = m_H * 0.5f;
+	char buf[64];
+
+	// 체력과 경험치 막대
+	float bw = 300.f;
+	float hpk = m_Stats.hp / (float)m_Stats.maxHp;
+	if (hpk < 0.f) hpk = 0.f;
+
+	m_R->Rect(-hw + 24.f + bw * 0.5f, -hh + 74.f, bw + 4.f, 20.f, 0.02f, 0.03f, 0.03f, 0.80f);
+	m_R->Rect(-hw + 24.f + bw * hpk * 0.5f, -hh + 74.f, bw * hpk, 16.f, 0.62f, 0.16f, 0.14f, 0.98f);
+
+	float xpk = m_Stats.xp / (float)m_Stats.xpNext;
+	if (xpk > 1.f) xpk = 1.f;
+
+	m_R->Rect(-hw + 24.f + bw * 0.5f, -hh + 54.f, bw + 4.f, 10.f, 0.02f, 0.03f, 0.03f, 0.80f);
+	m_R->Rect(-hw + 24.f + bw * xpk * 0.5f, -hh + 54.f, bw * xpk, 7.f, 0.18f, 0.56f, 0.62f, 0.98f);
+
+	sprintf_s(buf, "%d / %d", m_Stats.hp, m_Stats.maxHp);
+	m_F.DrawShadowed(-hw + 32.f, -hh + 84.f, buf, 0.92f, 0.86f, 0.80f);
+
+	sprintf_s(buf, "Lv %d", m_Stats.level);
+	m_FB.DrawShadowed(-hw + 24.f + bw + 18.f, -hh + 86.f, buf, 0.90f, 0.80f, 0.60f);
+
+	if (m_Stats.points > 0)
+		m_F.DrawShadowed(-hw + 24.f + bw + 18.f, -hh + 54.f, "[C] 스탯 분배 가능", 1.3f, 1.15f, 0.55f);
+
+	// 피격 시 화면을 붉게 물들인다
+	if (m_HurtFlash > 0.f)
+		m_R->Rect(0.f, 0.f, (float)m_W, (float)m_H, 0.55f, 0.06f, 0.05f, m_HurtFlash * 0.35f);
+}
+
+// 주민 몸과 옷에서 그림 스타일을 만든다
+void Game::BuildNpcStyles()
+{
+	for (int i = 0; i < m_Sim.Count(); ++i)
+	{
+		const Agent& a = m_Sim.At(i);
+		CharStyle& s = m_NpcStyle[i];
+
+		s = MakeStyle(a.cloth[0], a.cloth[1], a.cloth[2], a.build, a.hat, a.age == AGE_CHILD, a.seed);
+		s.height = a.height;
+		s.elder = (a.age == AGE_ELDER);
+
+		// 노인은 머리가 세었다
+		if (s.elder)
+		{
+			float g = 0.48f + (a.seed % 7) * 0.03f;
+			s.hair[0] = g;
+			s.hair[1] = g;
+			s.hair[2] = g * 1.02f;
+		}
+	}
+}
+
+// 짐승은 마을 안쪽까지는 들어오지 못한다 — 광장과 큰 건물이 피난처가 된다
+bool Game::VillageBlockedCb(void* ctx, int x, int y)
+{
+	Game* g = (Game*)ctx;
+	if ((float)(x * x + y * y) < VILLAGE_SAFE_R * VILLAGE_SAFE_R) return true;
+
+	return g->m_World.Blocked(x, y);
+}
+
+bool Game::PreyCb(void* ctx, float x, float y, float range, float* tx, float* ty, int* id)
+{
+	Game* g = (Game*)ctx;
+	float best = range;
+	bool found = false;
+
+	if (g->m_State != GS_END)
+	{
+		float dx = g->m_PX - x, dy = g->m_PY - y;
+		float d = sqrtf(dx * dx + dy * dy);
+
+		if (d < best)
+		{
+			best = d;
+			*tx = g->m_PX;
+			*ty = g->m_PY;
+			*id = -1;
+			found = true;
+		}
+	}
+
+	if (g->m_Mode != MODE_TUTORIAL) return found;
+
+	for (int i = 0; i < g->m_Sim.Count(); ++i)
+	{
+		if (!g->m_Sim.Targetable(i)) continue;
+
+		const Agent& a = g->m_Sim.At(i);
+
+		// 짐승이 닿지 못하는 곳에 있는 사람은 노리지 않는다
+		if (a.x * a.x + a.y * a.y < VILLAGE_SAFE_R * VILLAGE_SAFE_R) continue;
+
+		float dx = a.x - x, dy = a.y - y;
+		float d = sqrtf(dx * dx + dy * dy);
+
+		if (d < best)
+		{
+			best = d;
+			*tx = a.x;
+			*ty = a.y;
+			*id = i;
+			found = true;
+		}
+	}
+
+	return found;
+}
+
+// 시계·인구·짐승 요약과 최근 사건
+void Game::DrawVillageInfo()
+{
+	float hw = m_W * 0.5f, hh = m_H * 0.5f;
+	char buf[192];
+
+	const WorldClock& c = m_Sim.Clock();
+	int outside = m_Sim.Count() - m_Sim.CountState(ST_INSIDE);
+
+	sprintf_s(buf, "%d일차 %02d:%02d  ×%d     주민 %d (밖 %d)     짐승 %d (사나운 %d)", c.day, c.minute / 60,
+			  c.minute % 60, m_Sim.Speed(), m_Sim.Count(), outside, m_Beasts.AliveCount(), m_Beasts.HostileAlive());
+	m_F.DrawShadowed(-hw + 22.f, hh - 72.f, buf, 0.66f, 0.64f, 0.56f);
+
+	// 최근 사건 — 오른쪽 아래, 오래된 것일수록 흐리게
+	int n = m_Sim.EventCount();
+	if (n > 6) n = 6;
+
+	for (int k = 0; k < n; ++k)
+	{
+		const SimEvent& e = m_Sim.EventAt(k);
+		sprintf_s(buf, "%02d:%02d  %s", e.minute / 60, e.minute % 60, e.text);
+
+		float a = 1.f - k * 0.13f;
+		float w = m_F.Measure(buf);
+		m_F.DrawShadowed(hw - 22.f - w, -hh + 30.f + k * 22.f, buf, 0.70f * a, 0.68f * a, 0.62f * a, a);
+	}
+}
+
+// N — 가까운 주민 한 명의 속을 들여다본다. 성향과 욕구가 행동으로 이어지는지 확인하는 용도.
+void Game::DrawInspector()
+{
+	int best = -1;
+	float bestD = 10.f;
+
+	for (int i = 0; i < m_Sim.Count(); ++i)
+	{
+		if (!m_Sim.Visible(i)) continue;
+
+		const Agent& a = m_Sim.At(i);
+		float d = sqrtf((a.x - m_PX) * (a.x - m_PX) + (a.y - m_PY) * (a.y - m_PY));
+
+		if (d < bestD)
+		{
+			bestD = d;
+			best = i;
+		}
+	}
+
+	if (m_State == GS_DIALOG && m_TalkingTo >= 0) best = m_TalkingTo;
+
+	float hw = m_W * 0.5f, hh = m_H * 0.5f;
+	float pw = 330.f, ph = 474.f;
+	float cx = hw - 22.f - pw * 0.5f, top = hh - 20.f;
+
+	m_R->Rect(cx, top - ph * 0.5f, pw, ph, 0.022f, 0.030f, 0.034f, 0.90f);
+	m_R->Rect(cx, top - 1.f, pw, 2.f, 0.50f, 0.17f, 0.12f, 1.f);
+
+	float x0 = cx - pw * 0.5f + 16.f;
+	float y = top - 26.f;
+
+	if (best < 0)
+	{
+		m_F.DrawShadowed(x0, y, "가까이에 주민이 없다.", 0.6f, 0.6f, 0.56f);
+		return;
+	}
+
+	const Agent& a = m_Sim.At(best);
+	const RoleDef& rd = RoleOf(a.role);
+	char buf[160];
+
+	m_FB.DrawShadowed(x0, y, a.name, 0.90f, 0.62f, 0.44f);
+	y -= 28.f;
+
+	sprintf_s(buf, "%s · %s%s", rd.title, FactionName(a.faction), a.nightShift ? " · 밤 근무" : "");
+	m_F.DrawShadowed(x0, y, buf, 0.72f, 0.70f, 0.64f);
+	y -= 22.f;
+
+	sprintf_s(buf, "%s · 체격 %s · 키 %.2f · 활력 %.0f", AgeName(a.age), BuildName(a.build), a.height, a.vigor);
+	m_F.DrawShadowed(x0, y, buf, 0.72f, 0.70f, 0.64f);
+	y -= 22.f;
+
+	const char* st = (a.state == ST_DOWNED) ? "쓰러짐" : GoalName(a.goal);
+	sprintf_s(buf, "지금 %s   체력 %.0f/%.0f   재산 %d", st, a.hp, a.maxHp, a.wealth);
+	m_F.DrawShadowed(x0, y, buf, 0.86f, 0.80f, 0.60f);
+	y -= 30.f;
+
+	// 막대 하나 — 이름, 값, 색
+	const float BW = 170.f;
+
+	m_F.DrawShadowed(x0, y, "성향", 0.56f, 0.58f, 0.54f);
+	y -= 20.f;
+
+	for (int k = 0; k < TRAIT_COUNT; ++k)
+	{
+		float v = a.trait[k] / 100.f;
+		m_F.DrawShadowed(x0, y, TraitName(k), 0.66f, 0.64f, 0.58f);
+		m_R->Rect(x0 + 110.f + BW * 0.5f, y - 6.f, BW, 8.f, 0.06f, 0.07f, 0.08f, 0.9f);
+		m_R->Rect(x0 + 110.f + BW * v * 0.5f, y - 6.f, BW * v, 6.f, 0.40f, 0.52f, 0.66f, 1.f);
+		y -= 18.f;
+	}
+
+	y -= 8.f;
+	m_F.DrawShadowed(x0, y, "욕구", 0.56f, 0.58f, 0.54f);
+	y -= 20.f;
+
+	for (int k = 0; k < NEED_COUNT; ++k)
+	{
+		float v = a.need[k] / 100.f;
+		float r = 0.30f + v * 0.60f, g = 0.62f - v * 0.40f;
+		m_F.DrawShadowed(x0, y, NeedName(k), 0.66f, 0.64f, 0.58f);
+		m_R->Rect(x0 + 110.f + BW * 0.5f, y - 6.f, BW, 8.f, 0.06f, 0.07f, 0.08f, 0.9f);
+		m_R->Rect(x0 + 110.f + BW * v * 0.5f, y - 6.f, BW * v, 6.f, r, g, 0.22f, 1.f);
+		y -= 18.f;
+	}
+
+	y -= 10.f;
+	sprintf_s(buf, "나를 향한 태도 %+.0f   (%s 유효 친화도 %+.0f)", m_Sim.Attitude(best), FactionName(a.faction),
+			  m_Sim.EffAffinity(a.faction));
+	m_F.DrawShadowed(x0, y, buf, 0.72f, 0.70f, 0.64f);
+	y -= 20.f;
+
+	sprintf_s(buf, "내 카르마 %+.0f   악명 %.0f", m_Sim.Player().karma, m_Sim.Player().infamy);
+	m_F.DrawShadowed(x0, y, buf, 0.50f, 0.52f, 0.50f);
 }
