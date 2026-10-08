@@ -144,6 +144,18 @@ const Place& World_Place(int kind);
 int World_BuildingCount();
 const Building& World_Building(int i);
 
+// 마을. 지금은 하나지만 통합 뒤에는 여럿이 된다 — 모니터는 이 목록으로 주민을 묶는다.
+struct Village
+{
+	const char* key;   // 기계용 id
+	const char* name;
+	float x, y;
+	float radius;
+};
+
+int World_VillageCount();
+const Village& World_Village(int i);
+
 const char* const* World_ElderIntro(int* count);
 const char* const* World_ElderDone(int* count);
 const char* World_FieldRecord(int idx);

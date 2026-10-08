@@ -24,6 +24,9 @@ BaseProject_SE/
     SimTypes.h            직책·성향·욕구·목표 열거형 (docs/WORLD.md 와 짝)
     SimNav.h / .cpp       마을 통행 격자와 A* 길찾기
     SimWorld.h / .cpp     주민 시뮬레이션 — 시계, 욕구, 효용 결정, 행동, 평판
+    Monitor.h / .cpp      내장 HTTP/SSE 서버와 JSON 작성기 (127.0.0.1:8787~)
+    GameMonitor.cpp       모니터로 나가는 hello·snapshot 메시지 작성
+    Monitor/monitor.html  로컬 모니터 페이지. 게임이 / 로 내보낸다
     Shaders/              SolidRect.vs, SolidRect.fs
     Dependencies/         glew, freeglut 헤더와 lib
   Debug/ Release/         런타임 DLL (추적 대상 — 지우지 말 것)
@@ -295,6 +298,8 @@ overlay / hud / submit / post
   (월드 시계, 효용 기반 결정, LOD 틱, 장부·결손 연쇄, 소문 전파, 구현 순서)
 - [docs/REPUTATION.md](docs/REPUTATION.md) — 카르마·악명·세력 친화도
   (스탯 블록, 유효 친화도 계산, 태도 판정과 히스테리시스, 파급, 초기 상태, 구현 순서)
+- [docs/MONITOR.md](docs/MONITOR.md) — 로컬 모니터와 JSON 메시지 형식 gsw.monitor.v1
+  (전송, hello/snapshot 필드, 버전 규칙, 다른 월드를 붙이는 법)
 - [docs/STORY.md](docs/STORY.md) — 이야기를 초기 조건·규칙·종료 조건으로 적은 명세
   (셈꾼의 구현 제약, 플레이어 장부 항목, 씨앗 5건, 국면 파생, 계시, 결말 5종)
 

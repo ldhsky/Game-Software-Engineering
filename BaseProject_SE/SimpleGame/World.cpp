@@ -267,6 +267,22 @@ int World_BuildingCount()
 	return BUILDING_COUNT;
 }
 
+static const Village VILLAGES[] = {
+	{ "start", "시작 마을", 0.f, 0.f, (float)VILLAGE_R },
+};
+
+int World_VillageCount()
+{
+	return (int)(sizeof(VILLAGES) / sizeof(VILLAGES[0]));
+}
+
+const Village& World_Village(int i)
+{
+	if (i < 0 || i >= World_VillageCount()) i = 0;
+
+	return VILLAGES[i];
+}
+
 const Building& World_Building(int i)
 {
 	if (i < 0 || i >= BUILDING_COUNT) i = 0;

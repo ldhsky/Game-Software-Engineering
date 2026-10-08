@@ -107,11 +107,14 @@ void Game::Init(Renderer* renderer, int windowW, int windowH)
 
 	BuildScene();
 
+	m_Monitor.Start(&Game::MonitorHelloCb, &Game::MonitorSnapshotCb, this);
+
 	Toast("촌장에게 말을 걸어라.   [E]");
 }
 
 void Game::Shutdown()
 {
+	m_Monitor.Stop();
 	m_F.Shutdown();
 	m_FB.Shutdown();
 }
@@ -159,6 +162,7 @@ void Game::OnKeyDown(unsigned char key)
 	}
 
 	if (key == 'n') m_Inspect = !m_Inspect;
+	if (key == 'm') m_Monitor.OpenInBrowser();
 
 	if (key == 't' && m_Mode == MODE_TUTORIAL)
 	{
@@ -396,6 +400,12 @@ void Game::Update(float dt)
 	{
 		PROFILE_SCOPE(PROF_SIM_AGENTS);
 		m_Sim.Update(dt, m_Beasts, m_PX, m_PY);
+	}
+
+	{
+		// 게임 시계가 아니라 실제 시간으로 민다 — 배속을 올려도 모니터 주기는 그대로
+		PROFILE_SCOPE(PROF_SIM_MONITOR);
+		m_Monitor.Poll(dt);
 	}
 
 	{
@@ -1146,7 +1156,7 @@ void Game::DrawHud()
 	if (m_Inspect) DrawInspector();
 
 	m_F.DrawShadowed(-hw + 22.f, -hh + 30.f,
-					 "WASD 이동  Shift 달리기  Space 회피  자동 사격  E 대화  N 주민 정보  T 배속  Tab 장부  C 능력",
+					 "WASD 이동  Shift 달리기  Space 회피  자동 사격  E 대화  N 주민 정보  T 배속  M 모니터  Tab 장부  C 능력",
 					 0.44f, 0.48f, 0.46f);
 
 	if (m_ToastTimer > 0.f && m_State != GS_DIALOG)
@@ -1515,6 +1525,7 @@ bool Game::LevelBlockedCb(void* ctx, int x, int y)
 void Game::EnterLevel1()
 {
 	m_Mode = MODE_LEVEL1;
+	m_Monitor.PushHello();
 
 	unsigned int seed = (unsigned int)(m_Time * 1000.f) ^ 0x9E3779B9u;
 	m_Level.Generate(seed);
@@ -2583,6 +2594,12 @@ void Game::DrawVillageInfo()
 	sprintf_s(buf, "%d일차 %02d:%02d  ×%d     주민 %d (밖 %d)     짐승 %d (사나운 %d)", c.day, c.minute / 60,
 			  c.minute % 60, m_Sim.Speed(), m_Sim.Count(), outside, m_Beasts.AliveCount(), m_Beasts.HostileAlive());
 	m_F.DrawShadowed(-hw + 22.f, hh - 72.f, buf, 0.66f, 0.64f, 0.56f);
+
+	if (m_Monitor.Running())
+	{
+		sprintf_s(buf, "모니터 127.0.0.1:%d   구독 %d   [M] 열기", m_Monitor.Port(), m_Monitor.StreamClients());
+		m_F.DrawShadowed(-hw + 22.f, hh - 94.f, buf, 0.46f, 0.50f, 0.48f);
+	}
 
 	// 최근 사건 — 오른쪽 아래, 오래된 것일수록 흐리게
 	int n = m_Sim.EventCount();

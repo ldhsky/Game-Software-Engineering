@@ -7,6 +7,7 @@
 #include "Level.h"
 #include "Mesh.h"
 #include "Rpg.h"
+#include "Monitor.h"
 #include "Scene.h"
 #include "SimWorld.h"
 #include "Text.h"
@@ -144,6 +145,12 @@ private:
 	void DrawVillageInfo();
 	void DrawInspector();
 	void BuildNpcStyles();
+
+	/* 모니터 메시지 (GameMonitor.cpp) */
+	void WriteMonitorHello(JsonWriter& w);
+	void WriteMonitorSnapshot(JsonWriter& w);
+	static void MonitorHelloCb(void* ctx, JsonWriter& w);
+	static void MonitorSnapshotCb(void* ctx, JsonWriter& w);
 	void LogDrawCalls();
 
 	void ToScreen(float wx, float wy, float* sx, float* sy);
@@ -166,6 +173,7 @@ private:
 
 	World m_World;
 	SimWorld m_Sim;
+	Monitor m_Monitor;	 // 로컬 HTML 모니터로 상태를 내보낸다 (docs/MONITOR.md)
 	Level m_Level;
 	Beasts m_Beasts;
 	MeshLibrary m_Meshes;

@@ -798,6 +798,7 @@ void SimWorld::LogText(const char* text)
 	SimEvent& e = m_Events[m_EventHead];
 	e.day = m_Clock.day;
 	e.minute = m_Clock.minute;
+	e.seq = ++m_EventSeq;
 	strcpy_s(e.text, text);
 
 	m_EventHead = (m_EventHead + 1) % EVENT_CAP;

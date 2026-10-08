@@ -103,6 +103,7 @@ struct Agent
 
 struct SimEvent
 {
+	int seq;	// 1부터 늘어나는 순번. 모니터가 중복을 거른다
 	int day, minute;
 	char text[128];
 };
@@ -218,6 +219,7 @@ private:
 	SimEvent m_Events[EVENT_CAP];
 	int m_EventN = 0;
 	int m_EventHead = 0;
+	int m_EventSeq = 0;
 
 	float m_GateX[4], m_GateY[4];
 
