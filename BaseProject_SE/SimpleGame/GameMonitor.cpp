@@ -258,7 +258,7 @@ void Game::WriteMonitorSnapshot(JsonWriter& w)
 		}
 
 		// 울타리 근처의 사나운 짐승
-		int near = 0;
+		int hostileNear = 0;
 		float nearest = 9999.f;
 
 		for (int i = 0; i < m_Beasts.Count(); ++i)
@@ -268,7 +268,7 @@ void Game::WriteMonitorSnapshot(JsonWriter& w)
 
 			float d = sqrtf((b.x - vi.x) * (b.x - vi.x) + (b.y - vi.y) * (b.y - vi.y)) - vi.radius;
 			if (d < nearest) nearest = d;
-			if (d < 6.f) ++near;
+			if (d < 6.f) ++hostileNear;
 		}
 
 		float inv = pop > 0 ? 1.f / pop : 0.f;
@@ -305,7 +305,7 @@ void Game::WriteMonitorSnapshot(JsonWriter& w)
 
 		w.Key("threat");
 		w.BeginObject();
-		w.KInt("hostileNear", near);
+		w.KInt("hostileNear", hostileNear);
 		w.KNum("nearestDist", nearest > 9000.f ? -1.f : nearest, 1);
 		w.EndObject();
 
