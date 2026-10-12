@@ -2156,7 +2156,8 @@ void Game::LogDrawCalls()
 
 // 즉시 최고 속도가 되지 않도록 가속과 마찰을 둔다.
 // 키를 떼면 미끄러지듯 멎어서 방향을 바꿀 때 덜 튄다.
-void Game::UpdateMovement(float dt)
+// WASD 를 쿼터뷰 월드 방향으로 바꾼다. 누른 키가 없으면 false.
+bool Game::MoveInput(float* x, float* y) const
 {
 	float ix = 0.f, iy = 0.f;
 
@@ -2185,31 +2186,42 @@ void Game::UpdateMovement(float dt)
 	}
 
 	float len = sqrtf(ix * ix + iy * iy);
-	if (len > 0.001f)
+
+	if (len < 0.001f)
 	{
-		ix /= len;
-		iy /= len;
+		*x = 0.f;
+		*y = 0.f;
+		return false;
 	}
+
+	*x = ix / len;
+	*y = iy / len;
+	return true;
+}
+
+void Game::UpdateMovement(float dt)
+{
+	float ix, iy;
+	float len = MoveInput(&ix, &iy) ? 1.f : 0.f;
 
 	if (m_DashCd > 0.f) m_DashCd -= dt;
 
 	bool run = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
 	float maxSpeed = m_Stats.speed * (run ? 1.7f : 1.f);
 
-	if (m_DashT > 0.f)
-	{
-		// 회피 중에는 입력을 무시하고 바라보던 쪽으로 쏘아진다
-		m_DashT -= dt;
-		ix = m_AimX;
-		iy = m_AimY;
-		len = 1.f;
-		maxSpeed = m_Stats.speed * 3.6f;
-	}
-
 	const float ACCEL = 42.f;
 	const float FRICTION = 18.f;
 
-	if (len > 0.001f)
+	if (m_DashT > 0.f)
+	{
+		// 회피 중에는 가속을 거치지 않고 시작할 때 고정한 방향 그대로 쏘아진다.
+		// 가속으로 처리하면 직전 속도와 섞여 방향이 휘고, 0.2초 안에 최고 속도에 닿지도 못한다.
+		m_DashT -= dt;
+		maxSpeed = m_Stats.speed * 3.6f;
+		m_VX = m_DashX * maxSpeed;
+		m_VY = m_DashY * maxSpeed;
+	}
+	else if (len > 0.001f)
 	{
 		m_VX += ix * ACCEL * dt;
 		m_VY += iy * ACCEL * dt;
@@ -2293,6 +2305,27 @@ void Game::Dash()
 {
 	if (m_DashCd > 0.f || m_DashT > 0.f) return;
 
+	// 방향은 누르고 있는 키가 우선이다. 자동 조준이 적을 보고 있어도 따라가지 않는다.
+	float dx, dy;
+
+	if (!MoveInput(&dx, &dy))
+	{
+		float sp = sqrtf(m_VX * m_VX + m_VY * m_VY);
+
+		if (sp > 0.35f)
+		{
+			dx = m_VX / sp;
+			dy = m_VY / sp;
+		}
+		else
+		{
+			dx = m_FaceX;
+			dy = m_FaceY;
+		}
+	}
+
+	m_DashX = dx;
+	m_DashY = dy;
 	m_DashT = 0.20f;
 	m_DashCd = 1.10f;
 	SpawnPuff(m_PX, m_PY, 0);

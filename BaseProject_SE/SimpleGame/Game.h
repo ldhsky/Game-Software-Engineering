@@ -118,6 +118,7 @@ private:
 	void SpawnBullet(float dx, float dy);
 	int FindTarget(float range) const;
 	void Dash();
+	bool MoveInput(float* x, float* y) const;
 	void UpdateCombat(float dt);
 	void UpdateItems(float dt);
 	void DropLoot(float x, float y, int xpAmount);
@@ -228,6 +229,7 @@ private:
 	float m_FireCd = 0.f;
 	float m_DashT = 0.f;
 	float m_DashCd = 0.f;
+	float m_DashX = 0.f, m_DashY = 1.f;   // 회피를 시작할 때 고정한 방향
 	float m_Muzzle = 0.f;           // 총구 섬광 잔여 시간
 
 	float m_AtkCd = 0.f;
