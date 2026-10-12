@@ -221,7 +221,14 @@ void Monitor::OpenInBrowser() const
 
 	char url[64];
 	sprintf_s(url, "http://127.0.0.1:%d/", m_Port);
-	ShellExecuteA(0, "open", url, 0, 0, SW_SHOWNORMAL);
+
+	// Edge 앱 모드 — 탭·주소창 없는 별도 창으로 뜬다. Edge 는 윈도우 10/11 에 기본으로 있다.
+	char args[160];
+	sprintf_s(args, "--app=%s --new-window --window-size=1280,900", url);
+
+	// ShellExecute 는 실패하면 32 이하를 돌려준다. 그때는 기본 브라우저의 새 탭으로 연다.
+	INT_PTR r = (INT_PTR)ShellExecuteA(0, "open", "msedge", args, 0, SW_SHOWNORMAL);
+	if (r <= 32) ShellExecuteA(0, "open", url, 0, 0, SW_SHOWNORMAL);
 }
 
 void Monitor::Accept()

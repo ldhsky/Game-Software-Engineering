@@ -97,7 +97,7 @@ public:
 	// 마지막 스냅숏 크기 — 프로파일러에 싣는다
 	int LastBytes() const { return m_LastBytes; }
 
-	// 기본 브라우저로 모니터를 연다
+	// 모니터를 게임과 별도의 브라우저 창으로 연다 (Edge 앱 모드, 없으면 기본 브라우저)
 	void OpenInBrowser() const;
 
 	// 월드 구성이 바뀌었을 때 (모드 전환 등) 구독자에게 hello 를 다시 보낸다
