@@ -411,6 +411,7 @@ function render() {
 	const s = w.snap, c = s.counts || {}, p = s.player || {}, pf = s.perf || {};
 
 	$("tiles").innerHTML = [
+		tile("챕터", esc(s.story ? s.story.chapterName : "—"), s.story ? `단서 ${s.story.clues}${s.story.ending ? " · 결말 " + esc(s.story.ending) : ""}` : ""),
 		tile("월드 시각", clockText(s.clock), `배속 ×${s.clock ? s.clock.speed : 1} · ${esc(s.mode)}`),
 		tile("주민", c.npc ?? 0, `밖 ${c.npcOutside ?? 0} · 실내 ${(c.npc ?? 0) - (c.npcOutside ?? 0)} · 쓰러짐 ${c.npcDowned ?? 0} · 사망 ${c.npcDead ?? 0} · 적대 ${c.npcHostile ?? 0}`),
 		tile("몹", `${c.mobAlive ?? 0}<span style="font-size:13px;color:var(--dim)"> / ${c.mob ?? 0}</span>`,

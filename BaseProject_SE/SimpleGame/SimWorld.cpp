@@ -567,6 +567,7 @@ void SimWorld::FinishBody(Agent& a)
 	a.fxT = 0.f;
 	a.hitCd = 0.f;
 	a.alarmCd = 0.f;
+	a.deficit = 0;
 	a.provoked = 0.f;
 	a.sawViolence = 0.f;
 	a.wageAcc = 0.f;
@@ -581,7 +582,7 @@ void SimWorld::AssignHomes()
 
 	for (int i = 0; i < m_DoorN; ++i)
 	{
-		if (World_Building(i).place == PL_HOME) homes[homeN++] = i;
+		if (World_Building(i).place == PL_HOME && i != World_EmptyHouse()) homes[homeN++] = i;
 	}
 
 	int next = 0;
@@ -2228,6 +2229,110 @@ bool SimWorld::PlayerHit(int i, float dmg)
 	return !v.alive;
 }
 
+/* ---------- 이야기 진행 ---------- */
+
+void SimWorld::StoryKarma(float karma, float infamy)
+{
+	m_Player.karma = Clampf(m_Player.karma + karma, -100.f, 100.f);
+	m_Player.infamy = Clampf(m_Player.infamy + infamy, 0.f, 100.f);
+}
+
+void SimWorld::SetDeficit(int i, bool on)
+{
+	if (i < 0 || i >= m_Count) return;
+
+	Agent& a = m_A[i];
+
+	if (on && !a.deficit)
+	{
+		a.deficit = 1;
+		a.vigor *= 0.5f;
+	}
+	else if (!on && a.deficit)
+	{
+		a.deficit = 0;
+		a.vigor = Clampf(a.vigor * 2.f, 0.f, 100.f);
+	}
+}
+
+bool SimWorld::DoorOf(int building, float* x, float* y) const
+{
+	if (building < 0 || building >= m_DoorN) return false;
+
+	*x = m_DoorX[building];
+	*y = m_DoorY[building];
+	return true;
+}
+
+int SimWorld::StoryDeal(int* target)
+{
+	*target = -1;
+
+	// 거래자 — 가장 궁한 어른. 촌장과 사제는 빼 둔다 (마을을 지탱하는 자리)
+	int dealer = -1;
+	float worst = 1e9f;
+
+	for (int i = 0; i < m_Count; ++i)
+	{
+		const Agent& a = m_A[i];
+		if (!a.alive || a.age != AGE_ADULT || a.role == ROLE_ELDER || a.role == ROLE_PRIEST) continue;
+
+		// 궁한 정도에 운을 섞는다 — 매번 같은 사람이 손을 대지 않도록
+		float v = (float)a.wealth - a.need[ND_HUNGER] * 0.3f - a.trait[TR_GREED] * 0.2f + a.trait[TR_PIETY] * 0.3f +
+				  Rnd() * 40.f;
+
+		if (v < worst)
+		{
+			worst = v;
+			dealer = i;
+		}
+	}
+
+	if (dealer < 0) return -1;
+
+	// 대가 — 거래자가 고르지 못한다. 가까운 사이일수록 걸리기 쉽다 (WORLD.md 6절)
+	float w[MAX_AGENTS];
+	float total = 0.f;
+
+	for (int j = 0; j < m_Count; ++j)
+	{
+		w[j] = 0.f;
+		if (j == dealer || !m_A[j].alive) continue;
+
+		float bond = m_Bond[dealer][j];
+		w[j] = (bond > -60.f ? bond + 60.f : 0.f) * 0.05f + 1.f;
+		total += w[j];
+	}
+
+	if (total <= 0.f) return -1;
+
+	float r = Rnd() * total;
+	int t = -1;
+
+	for (int j = 0; j < m_Count; ++j)
+	{
+		if (w[j] <= 0.f) continue;
+
+		t = j;
+		r -= w[j];
+		if (r <= 0.f) break;
+	}
+
+	if (t < 0) return -1;
+
+	SetDeficit(t, true);
+
+	// 둘 사이의 간선이 끊긴다
+	m_Bond[dealer][t] = 0.f;
+	m_Bond[t][dealer] = 0.f;
+
+	LogText("밤사이 마을 어딘가에서 셈이 있었다");
+	Log(m_A[t], "연장 쥐는 법을 잊었다");
+
+	*target = t;
+	return dealer;
+}
+
 /* ---------- 대사 ---------- */
 
 int SimWorld::BuildLines(int i, bool full, char (*buf)[192], int max) const
@@ -2336,6 +2441,10 @@ int SimWorld::BuildLines(int i, bool full, char (*buf)[192], int max) const
 			break;
 		}
 	}
+
+	// 결손 — 설명하지 않는다. 결과만 말한다 (WORLD.md 8절)
+	if (n < max && a.deficit)
+		sprintf_s(buf[n++], "%s", kid ? "손이 이상해. 숟가락 쥐는 법을 까먹었어." : "손이… 연장을 기억하지 못하오. 어제까지 쓰던 건데.");
 
 	// 급한 욕구가 있으면 한마디 더
 	if (n < max && a.need[ND_HUNGER] > 80.f)

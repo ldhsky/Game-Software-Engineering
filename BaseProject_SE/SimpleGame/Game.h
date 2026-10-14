@@ -10,6 +10,7 @@
 #include "Monitor.h"
 #include "Scene.h"
 #include "SimWorld.h"
+#include "Story.h"
 #include "Text.h"
 #include "World.h"
 
@@ -151,6 +152,30 @@ private:
 	void DrawInspector();
 	void BuildNpcStyles();
 
+	/* 챕터 (GameStory.cpp) */
+	void StoryInit();
+	void StartChapter(int ch);
+	bool StoryTalk(int agent);
+	bool StoryInteractPlace();
+	void StoryDialogEnd();
+	void StoryChoose(int pick);
+	bool ChoiceOption(int id, int i, const char** text) const;
+	void StoryUpdate(float dt);
+	void StoryDebugSkip();
+	void GiveClue(int c);
+	int ClueCount(int from, int to) const;
+	int AgentByAuthored(int authored) const;
+	const char* StoryChapterName() const;
+	void OpenStoryDialog(const char* who, int agent, const char* const* lines, int n, int choice);
+	void EnterDungeon(int depth);
+	void ReturnToVillage();
+	void OnDungeonExit();
+	void FinishEnding(int ending);
+	void DrawStoryPanel();
+	void DrawStoryMarkers();
+	void DrawStoryOverlay();
+	void DrawEnding();
+
 	/* 모니터 메시지 (GameMonitor.cpp) */
 	void WriteMonitorHello(JsonWriter& w);
 	void WriteMonitorSnapshot(JsonWriter& w);
@@ -209,7 +234,16 @@ private:
 	const char* const* m_Lines = 0;
 	char m_LineBuf[10][192];		// 상황에 따라 만든 대사
 	const char* m_LinePtr[10];
-	bool m_Inspect = false;			// N — 가까운 주민의 성향·욕구를 본다
+	bool m_Inspect = false;
+
+	/* 챕터 */
+	StoryState m_Story;
+	bool m_StoryDialog = false;		// 지금 대화가 이야기 대화인가
+	int m_ChoiceId = CHOICE_NONE;	// 마지막 줄에서 열 선택지
+	int m_PendingClue = -1;			// 대화가 끝나면 줄 단서
+	int m_AfterChapter = -1;		// 대화가 끝나면 시작할 챕터
+	char m_DialogWho[48] = { 0 };
+	float m_EntranceX = 31.f, m_EntranceY = 10.f;	 // 유적 입구 (동쪽 성문 밖)			// N — 가까운 주민의 성향·욕구를 본다
 	int m_LineCount = 0, m_LineIdx = 0, m_TalkingTo = -1;
 
 	/* 튜토리얼 퀘스트 */

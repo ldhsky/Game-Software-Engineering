@@ -107,6 +107,8 @@ void Game::Init(Renderer* renderer, int windowW, int windowH)
 
 	BuildScene();
 
+	StoryInit();
+
 	m_Monitor.Start(&Game::MonitorHelloCb, &Game::MonitorSnapshotCb, this);
 
 	Toast("촌장에게 말을 걸어라.   [E]");
@@ -129,6 +131,13 @@ void Game::OnKeyDown(unsigned char key)
 	if (key == 27)
 	{
 		glutLeaveMainLoop();
+		return;
+	}
+
+	// 이야기 선택지 — 대화 마지막 줄에서 1~3
+	if (m_State == GS_DIALOG && m_StoryDialog && m_ChoiceId != CHOICE_NONE && key >= '1' && key <= '3')
+	{
+		StoryChoose(key - '0');
 		return;
 	}
 
@@ -182,8 +191,8 @@ void Game::OnKeyDown(unsigned char key)
 		if (key == '3') SpendPoint(2);
 	}
 
-	// 개발용 — 튜토리얼을 건너뛰고 첫 레벨로 들어간다
-	if (key == '9' && m_Mode == MODE_TUTORIAL) EnterLevel1();
+	// 개발용 — 지금 챕터의 조건을 채우고 다음 챕터로 넘긴다
+	if (key == '9') StoryDebugSkip();
 }
 
 void Game::OnKeyUp(unsigned char key)
@@ -231,6 +240,9 @@ void Game::TryInteract()
 		}
 	}
 
+	// 챕터가 이 사람에게 할 말이 있으면 그쪽이 먼저
+	if (best >= 0 && StoryTalk(best)) return;
+
 	if (best >= 0)
 	{
 		const Agent& a = m_Sim.At(best);
@@ -266,9 +278,13 @@ void Game::TryInteract()
 		m_Lines = m_LinePtr;
 		m_LineCount = count;
 		m_Sim.Hold(best, true, m_PX, m_PY);
+		m_StoryDialog = false;
+		m_ChoiceId = CHOICE_NONE;
 		m_State = GS_DIALOG;
 		return;
 	}
+
+	if (StoryInteractPlace()) return;
 
 	for (int dy = -1; dy <= 1; ++dy)
 		for (int dx = -1; dx <= 1; ++dx)
@@ -291,8 +307,17 @@ void Game::TryInteract()
 
 void Game::AdvanceDialog()
 {
+	// 선택지가 걸린 마지막 줄에서는 E 로 넘기지 않는다 — 1~3 으로 고른다
+	if (m_StoryDialog && m_ChoiceId != CHOICE_NONE && m_LineIdx >= m_LineCount - 1) return;
+
 	++m_LineIdx;
 	if (m_LineIdx < m_LineCount) return;
+
+	if (m_StoryDialog)
+	{
+		StoryDialogEnd();
+		return;
+	}
 
 	m_Sim.Hold(m_TalkingTo, false, m_PX, m_PY);
 
@@ -324,7 +349,8 @@ void Game::AdvanceDialog()
 
 		if (m_R) m_R->SetColorFilter(0.18f, 0.96f, 1.f);
 
-		EnterLevel1();
+		// 서장 끝 — 제1장으로
+		StartChapter(CH_FOREST);
 		return;
 	}
 
@@ -434,6 +460,11 @@ void Game::Update(float dt)
 			UpdateItems(dt);
 		}
 	}
+
+	// 유적 출구에 닿았다 — 마을로 돌아간다
+	if (m_Mode == MODE_LEVEL1 && m_Cleared) OnDungeonExit();
+
+	StoryUpdate(dt);
 
 	// 씬 갱신은 어떤 조기 반환보다도 앞에 있어야 한다.
 	// 여기를 건너뛰면 월드 변환과 서브트리 경계가 멈춰 컬링이 통째로 무력해진다.
@@ -1137,6 +1168,8 @@ void Game::DrawHud()
 						 "WASD 이동   Shift 달리기   Space 회피   자동 사격   E 상호작용   C 능력", 0.44f,
 						 0.48f, 0.46f);
 
+		DrawStoryPanel();
+
 		if (m_StatOpen) DrawStatPanel();
 
 		if (m_Cleared)
@@ -1171,7 +1204,7 @@ void Game::DrawHud()
 
 	m_R->Rect(-hw + 176.f, hh - 58.f, 340.f, 92.f, 0.026f, 0.034f, 0.038f, 0.60f);
 	m_R->Rect(-hw + 176.f, hh - 104.f, 340.f, 1.4f, 0.44f, 0.16f, 0.12f, 0.85f);
-	sprintf_s(buf, "「미납」  기록 %d / 3", m_RecordCount);
+	sprintf_s(buf, "%s", StoryChapterName());
 	m_F.DrawShadowed(-hw + 22.f, hh - 20.f, buf, 0.88f, 0.82f, 0.72f);
 	sprintf_s(buf, "장부 조각 %d        %02d:%02d        %.0f FPS", m_Fragments, (int)m_Elapsed / 60,
 			  (int)m_Elapsed % 60, m_Fps);
@@ -1183,6 +1216,8 @@ void Game::DrawHud()
 
 	if (m_StatOpen) DrawStatPanel();
 	if (m_Inspect) DrawInspector();
+
+	DrawStoryPanel();
 
 	m_F.DrawShadowed(-hw + 22.f, -hh + 30.f,
 					 "WASD 이동  Shift 달리기  Space 회피  자동 사격  F 주민 공격  E 대화  N 주민 정보  T 배속  M 모니터  Tab 장부  C 능력",
@@ -1203,10 +1238,13 @@ void Game::DrawHud()
 		m_R->Rect(0.f, cy, bw, bh, 0.022f, 0.030f, 0.034f, 0.95f);
 		m_R->Rect(0.f, cy + bh * 0.5f, bw, 2.f, 0.50f, 0.17f, 0.12f, 1.f);
 		m_R->Rect(0.f, cy - bh * 0.5f, bw, 1.f, 0.20f, 0.22f, 0.22f, 1.f);
-		const char* who = m_Sim.At(m_TalkingTo).name;
+		const char* who = m_StoryDialog ? m_DialogWho : m_Sim.At(m_TalkingTo).name;
 		m_FB.DrawShadowed(-bw * 0.5f + 26.f, cy + bh * 0.5f - 14.f, who, 0.86f, 0.46f, 0.34f);
 		m_F.DrawShadowed(-bw * 0.5f + 26.f, cy + 16.f, m_Lines[m_LineIdx], 0.90f, 0.88f, 0.82f);
-		sprintf_s(buf, "%d / %d      [E] 계속", m_LineIdx + 1, m_LineCount);
+		if (m_StoryDialog && m_ChoiceId != CHOICE_NONE && m_LineIdx >= m_LineCount - 1)
+			sprintf_s(buf, "%d / %d      [1~3] 고르기", m_LineIdx + 1, m_LineCount);
+		else
+			sprintf_s(buf, "%d / %d      [E] 계속", m_LineIdx + 1, m_LineCount);
 		float w = m_F.Measure(buf);
 		m_F.DrawShadowed(bw * 0.5f - 26.f - w, cy - bh * 0.5f + 28.f, buf, 0.48f, 0.50f, 0.48f);
 	}
@@ -1229,29 +1267,6 @@ void Game::DrawHud()
 			  m_World.LoadedChunks(), m_R->DrawCalls(), m_Scene.DrawnCount(), m_Scene.ActorCount(),
 			  m_R->LastVertexCount());
 		m_F.DrawShadowed(-296.f, -112.f, buf, 0.30f, 0.33f, 0.32f);
-	}
-
-	if (m_State == GS_END)
-	{
-		m_R->SetFade(Clamp01(m_EndTimer * 0.35f) * 0.80f);
-
-		if (m_EndTimer > 1.0f)
-		{
-			float t = Clamp01((m_EndTimer - 1.f) * 0.8f);
-			m_FB.DrawShadowed(-52.f, 46.f, "「미납」", 3.0f * t, 2.6f * t, 2.2f * t, 1.f);
-			m_F.DrawShadowed(-300.f, 0.f, "세 건이 접수되었다. 촌장은 당신의 이름을 적으려 했고,", 1.6f,
-							 1.55f, 1.45f, t);
-			m_F.DrawShadowed(-300.f, -26.f, "그 칸은 비어 있는 채로 남았다.", 1.6f, 1.55f, 1.45f, t);
-
-			if (m_EndTimer > 2.6f)
-			{
-				float t2 = Clamp01((m_EndTimer - 2.6f) * 0.8f);
-				m_F.DrawShadowed(-300.f, -74.f, "결손 : 이 세계에서 붉은색이 빠져나갔다.", 1.8f, 1.1f, 0.9f,
-								 t2);
-				m_F.DrawShadowed(-300.f, -112.f, "튜토리얼 레벨 종료  ·  Esc 로 종료", 0.9f, 0.95f, 0.92f,
-								 t2);
-			}
-		}
 	}
 }
 
@@ -1290,7 +1305,9 @@ void Game::Render()
 	{
 		PROFILE_SCOPE(PROF_R_HUD);
 		DrawTexts();
-		DrawHud();
+		if (m_State != GS_END) DrawHud();
+
+		DrawStoryOverlay();
 	}
 
 	m_R->EndFrame();
@@ -1471,6 +1488,7 @@ void Game::DrawDecalPass()
 	m_R->SoftShadow(px + 5.f, py - 1.f, 9.f, 4.4f, 1.f);
 
 	DrawPuffs();
+	DrawStoryMarkers();
 }
 
 void Game::DrawObjectAt(int tx, int ty)

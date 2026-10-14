@@ -144,6 +144,9 @@ const Place& World_Place(int kind);
 int World_BuildingCount();
 const Building& World_Building(int i);
 
+// 아무도 살지 않는 집 (2장 단서). 주민 배정에서 빠진다.
+int World_EmptyHouse();
+
 // 마을. 지금은 하나지만 통합 뒤에는 여럿이 된다 — 모니터는 이 목록으로 주민을 묶는다.
 struct Village
 {

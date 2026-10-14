@@ -168,6 +168,18 @@ void Game::WriteMonitorSnapshot(JsonWriter& w)
 	w.KStr("mode", village ? "village" : "level1");
 	w.KNum("uptime", m_Time, 1);
 
+	int clues = 0;
+	for (int c = 0; c < CL_COUNT; ++c)
+		if (m_Story.clue[c]) ++clues;
+
+	w.Key("story");
+	w.BeginObject();
+	w.KInt("chapter", m_Story.chapter);
+	w.KStr("chapterName", ChapterName(m_Story.chapter));
+	w.KInt("clues", clues);
+	w.KStr("ending", EndingName(m_Story.ending));
+	w.EndObject();
+
 	w.Key("clock");
 	w.BeginObject();
 	w.KInt("day", c.day);

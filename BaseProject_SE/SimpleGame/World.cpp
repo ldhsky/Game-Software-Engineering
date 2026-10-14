@@ -283,6 +283,12 @@ const Village& World_Village(int i)
 	return VILLAGES[i];
 }
 
+int World_EmptyHouse()
+{
+	// 서쪽 끝, 호숫가에 가장 가까운 살림집
+	return BUILDING_COUNT - 1;
+}
+
 const Building& World_Building(int i)
 {
 	if (i < 0 || i >= BUILDING_COUNT) i = 0;

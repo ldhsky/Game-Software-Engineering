@@ -88,6 +88,7 @@ struct Agent
 	int wealth;
 	float wageAcc;		// 시급을 분 단위로 쌓는다
 	bool wantInside;	// 도착하면 건물 안으로 들어간다
+	int deficit;		// 결손 — 0 없음, 1 숙련(연장을 기억하지 못함)
 	float provoked;		// 플레이어에게 맞았거나 맞는 것을 보고 화가 난 남은 시간 (게임 분)
 	float sawViolence;	// 플레이어의 폭력을 본 뒤 겁먹은 남은 시간 (게임 분)
 	float alarmCd;		// 위협 재평가 간격 (실제 초)
@@ -154,6 +155,22 @@ public:
 	void OnPlayerDown();
 
 	int DeadCount() const;
+
+	/* 이야기 진행 (GameStory.cpp 가 부른다) */
+	float PlayerBond(int i) const { return (i >= 0 && i < m_Count) ? m_PlayerBond[i] : 0.f; }
+
+	void StoryFaction(int faction, float d) { ApplyFactionDelta(faction, d); }
+
+	void StoryLog(const char* text) { LogText(text); }
+
+	void StoryKarma(float karma, float infamy);
+
+	// 셈을 하나 일으킨다. 거래자를 돌려주고, 대가를 치른 사람은 target 에 담는다
+	int StoryDeal(int* target);
+
+	void SetDeficit(int i, bool on);
+
+	bool DoorOf(int building, float* x, float* y) const;
 
 	bool Visible(int i) const;
 
