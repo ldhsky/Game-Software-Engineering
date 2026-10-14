@@ -504,6 +504,17 @@ void Game::LightAt(float sx, float sy, float* lr, float* lg, float* lb)
 		b += m_Lights[i].b * f;
 	}
 
+	// 빛이 여럿 겹쳐도 하얗게 타지 않도록 부드럽게 눌러 준다. 하나뿐일 때는 거의 그대로 둔다.
+	float m = r > g ? (r > b ? r : b) : (g > b ? g : b);
+
+	if (m > 0.0001f)
+	{
+		float k = 1.f / (1.f + m * 0.9f);
+		r *= k;
+		g *= k;
+		b *= k;
+	}
+
 	*lr = r;
 	*lg = g;
 	*lb = b;
@@ -1341,9 +1352,20 @@ void Game::ComputeVisibleRange()
 			unsigned char o = MapO(tx, ty);
 			if (o != O_LAMP && o != O_HOUSE && o != O_RUIN) continue;
 
+			// 집은 2x2 타일이다. 타일마다 빛을 두면 한 집에 빛이 넷 겹치고, 64개 한도도 집이 다 먹는다.
+			// 최소 꼭짓점 타일에서만 하나를 둔다.
+			if (o == O_HOUSE && (MapO(tx - 1, ty) == O_HOUSE || MapO(tx, ty - 1) == O_HOUSE)) continue;
+
 			Light& L = m_Lights[m_LightCount++];
 			L.sx = sx + (o == O_LAMP ? 8.f : 0.f);
 			L.sy = sy + (o == O_LAMP ? 50.f : 16.f);
+
+			// 창문 빛은 집 몸통이 아니라 집 앞마당에 떨어뜨린다 — 집 자신이 하얗게 뜨지 않도록
+			if (o == O_HOUSE)
+			{
+				ToScreen(tx + 1.8f, ty + 1.8f, &L.sx, &L.sy);
+				L.sy += 4.f;
+			}
 
 			if (o == O_RUIN)
 			{
@@ -1357,7 +1379,7 @@ void Game::ComputeVisibleRange()
 				L.r = 0.40f;
 				L.g = 0.25f;
 				L.b = 0.095f;
-				L.str = (o == O_LAMP) ? 1.20f : 0.42f;
+				L.str = (o == O_LAMP) ? 1.20f : 0.38f;
 			}
 		}
 	}
@@ -1861,10 +1883,14 @@ void Game::MeshTint(float wx, float wy, float sx, float sy, float* mul, float* a
 	LightAt(sx, sy + 20.f, &lr, &lg, &lb);
 
 	float t = FogT(wx, wy);
-	*mul = 1.f - t;
-	*addR = FOG_R * t + lr;
-	*addG = FOG_G * t + lg;
-	*addB = FOG_B * t + lb;
+
+	// 빛을 더하기만 하면 모델 전체가 같은 양만큼 밝아져 명암이 사라진다 (집이 노랗게 뜨던 원인).
+	// 대부분은 곱해서 밝히고, 따뜻한 색만 조금 더한다 — 밝은 면과 어두운 면의 차이가 남는다.
+	float lum = (lr + lg + lb) * (1.f / 3.f);
+	*mul = (1.f - t) * (1.f + lum * 1.1f);
+	*addR = FOG_R * t + lr * 0.30f;
+	*addG = FOG_G * t + lg * 0.30f;
+	*addB = FOG_B * t + lb * 0.30f;
 }
 
 /* ---------- 아이템과 떠오르는 글자 ---------- */
