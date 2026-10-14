@@ -562,6 +562,9 @@ void SimWorld::FinishBody(Agent& a)
 	a.vigor = Clampf(base + adj + (Rnd() - 0.5f) * 30.f, 10.f, 100.f);
 	a.maxHp = ((a.age == AGE_CHILD) ? 26.f : 34.f) + a.vigor * 0.55f +
 			  (a.build == BUILD_STOCKY ? 10.f : (a.build == BUILD_HEAVY ? 18.f : 0.f));
+	// 순찰병과 간수는 맞는 게 일이다 — 훨씬 질기다
+	if (a.role == ROLE_GUARD || a.role == ROLE_JAILER) a.maxHp += 45.f;
+
 	a.hp = a.maxHp;
 
 	a.need[ND_HUNGER] = 12.f + Rnd() * 30.f;
@@ -2310,7 +2313,8 @@ bool SimWorld::PlayerHit(int i, float dmg)
 		if (!selfDefense) m_PlayerBond[j] = Clampf(m_PlayerBond[j] - (bond > 30.f ? 15.f : 6.f), -100.f, 100.f);
 
 		// 순찰병과, 친한 사이인 용감한 사람은 함께 덤빈다
-		bool joins = (w.role == ROLE_GUARD) || (bond > 50.f && w.trait[TR_COURAGE] > 60.f);
+		// 친한 사이인 용감한 주민만 함께 덤빈다. 순찰병은 덤비지 않고 잡으러 온다 (수배 → 체포)
+		bool joins = (w.role != ROLE_GUARD && w.role != ROLE_JAILER) && bond > 50.f && w.trait[TR_COURAGE] > 60.f;
 		if (joins && !selfDefense) w.provoked = 60.f;
 
 		w.alarmCd = 0.f;

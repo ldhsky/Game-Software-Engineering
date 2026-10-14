@@ -85,6 +85,7 @@ void Game::ArrestChoose(int pick, int guard)
 
 	if (pick == 1)
 	{
+		// 순순히 따르면 형기를 조금 깎아 준다
 		m_Sim.ResolveArrest(guard, ARREST_COMPLY, 0);
 		GoToJail();
 		return;
@@ -122,6 +123,13 @@ void Game::GoToJail()
 {
 	float jx, jy;
 	m_Sim.JailDoor(&jx, &jy);
+
+	// 대화 중이었다면 정리 — 붙잡혀 있던 순찰병을 놓아준다
+	if (m_TalkingTo >= 0) m_Sim.Hold(m_TalkingTo, false, m_PX, m_PY);
+
+	m_TalkingTo = -1;
+	m_StoryDialog = false;
+	m_ChoiceId = CHOICE_NONE;
 
 	m_Jailed = true;
 	m_JailServe = false;
@@ -269,7 +277,7 @@ bool Game::LawTalk(int agent)
 	if (m_Sim.PlayerCrime() < 0) return false;
 
 	const Agent& a = m_Sim.At(agent);
-	if (a.role != ROLE_GUARD || a.provoked > 0.f) return false;
+	if (a.role != ROLE_GUARD) return false;
 
 	OpenArrestDialog(agent);
 	return true;

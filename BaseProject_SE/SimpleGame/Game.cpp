@@ -218,6 +218,33 @@ void Game::TryInteract()
 {
 	if (m_Jailed) return;
 
+	// 수배 중이면 가까운 순찰병에게 자수한다. 덤벼 오던 순찰병이라도 말은 들어 준다
+	if (m_Mode == MODE_TUTORIAL && m_Sim.PlayerCrime() >= 0)
+	{
+		int guard = -1;
+		float gd = 2.4f;
+
+		for (int i = 0; i < m_Sim.Count(); ++i)
+		{
+			const Agent& a = m_Sim.At(i);
+			if (!m_Sim.Targetable(i) || a.role != ROLE_GUARD) continue;
+
+			float d = sqrtf((a.x - m_PX) * (a.x - m_PX) + (a.y - m_PY) * (a.y - m_PY));
+
+			if (d < gd)
+			{
+				gd = d;
+				guard = i;
+			}
+		}
+
+		if (guard >= 0)
+		{
+			OpenArrestDialog(guard);
+			return;
+		}
+	}
+
 	// 덤벼 오는 사람과는 말이 통하지 않는다
 	for (int i = 0; m_Mode == MODE_TUTORIAL && i < m_Sim.Count(); ++i)
 	{
@@ -1958,7 +1985,7 @@ void Game::UpdateCombat(float dt)
 
 	// 맞서는 주민이 준 피해
 	float npcDmg = (m_Mode == MODE_TUTORIAL) ? m_Sim.TakePlayerDamage() : 0.f;
-	if (m_Jailed) npcDmg = 0.f;
+	if (m_Jailed || m_State == GS_DIALOG) npcDmg = 0.f;
 
 	if (npcDmg > 0.f)
 	{
@@ -2808,6 +2835,10 @@ void Game::UpdateBullets(float dt)
 			if (!m_Sim.Targetable(k)) continue;
 			if (!b.atNpc && !m_Sim.HostileToPlayer(k)) continue;
 
+			// 자동 사격 탄은 순찰병·간수를 지나친다 — 자수하러 가다 쏴 죽이지 않도록
+			int role = m_Sim.At(k).role;
+			if (!b.atNpc && (role == ROLE_GUARD || role == ROLE_JAILER)) continue;
+
 			const Agent& a = m_Sim.At(k);
 			float dx = a.x - b.x;
 			float dy = a.y - b.y;
@@ -3129,6 +3160,10 @@ int Game::FindHostileNpc(float range, float* dist) const
 	for (int i = 0; i < m_Sim.Count(); ++i)
 	{
 		if (!m_Sim.Targetable(i) || !m_Sim.HostileToPlayer(i)) continue;
+
+		// 자동 사격은 실제로 덤벼 오는 사람만 겨눈다. 순찰병·간수는 F 로 직접 쏴야 한다
+		const Agent& h = m_Sim.At(i);
+		if (h.goal != GOAL_CONFRONT || h.role == ROLE_GUARD || h.role == ROLE_JAILER) continue;
 
 		const Agent& a = m_Sim.At(i);
 		float d = sqrtf((a.x - m_PX) * (a.x - m_PX) + (a.y - m_PY) * (a.y - m_PY));
