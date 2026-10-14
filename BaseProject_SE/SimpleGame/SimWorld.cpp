@@ -170,6 +170,32 @@ static const char* TRAIT_LINE_LO[TRAIT_COUNT] = {
 	"당신 좋은 사람 같소. 다들 그렇게 말하던데.",
 };
 
+// 아이 말투. 어른 표와 같은 순서 (탐욕·신심·용기·연민·규율·호기심·의심)
+static const char* KID_TRAIT_HI[TRAIT_COUNT] = {
+	"이거 내 거야. 안 줄 거야.",
+	"자기 전에 기도 꼭 해야 돼. 안 하면 큰일 나.",
+	"나 늑대 하나도 안 무서워!",
+	"아저씨 아파? 호 해 줄까?",
+	"엄마가 해 지기 전에 들어오랬어. 난 약속 지켜.",
+	"저 울타리 밖에는 뭐가 있어? 가 봤어?",
+	"아저씨 누구야? 진짜 이름 말해 봐.",
+};
+
+static const char* KID_TRAIT_LO[TRAIT_COUNT] = {
+	"이거 가질래? 난 또 주우면 돼.",
+	"기도 하기 싫어. 지루해.",
+	"늑대 소리 났어? 나 숨을래…",
+	"몰라. 내 알 바 아니야.",
+	"숙제? 내일 할 거야. 아마.",
+	"아무거나 상관없어.",
+	"아저씨 말 다 믿어!",
+};
+
+static const char* KID_BARK[GOAL_COUNT] = {
+	"심심해~",		 "배고파!",		 "졸려…",	"놀러 가자!",	"같이 놀 사람!",	 "심부름 가야지.",
+	"아파…",		 "엄마!!",		 "저기 뭐지?", "기도하러 가야 돼.", "늑대 무서워…", "나쁜 사람!",
+};
+
 // 목표를 시작할 때 가끔 혼잣말을 한다. 유머는 인간 쪽에만 (WORLD.md 8절)
 static const char* BARK[GOAL_COUNT][2] = {
 	{ "잠깐 숨 좀 돌리자.", "쉬는 것도 일이지." },
@@ -1457,10 +1483,10 @@ void SimWorld::BeginGoal(Agent& a, int goal)
 
 	if (loud || Rnd() < 0.3f)
 	{
-		const char* line = BARK[goal][(int)(Rnd() * 2.f) % 2];
+		const char* line = (a.age == AGE_CHILD) ? KID_BARK[goal] : BARK[goal][(int)(Rnd() * 2.f) % 2];
 
-		if (goal == GOAL_WORK) line = WORK_BARK[a.role];
-		if (goal == GOAL_FLEE && a.threat < 0) line = (Rnd() < 0.5f) ? "사람 살려!" : "저 사람이 미쳤어!";
+		if (goal == GOAL_WORK && a.age != AGE_CHILD) line = WORK_BARK[a.role];
+		if (goal == GOAL_FLEE && a.threat < 0 && a.age != AGE_CHILD) line = (Rnd() < 0.5f) ? "사람 살려!" : "저 사람이 미쳤어!";
 		if (goal == GOAL_FLEE && a.age == AGE_CHILD) line = "엄마!!";
 		if (goal == GOAL_EAT && a.trait[TR_GREED] > 75.f) line = "여관 밥은 비싸. 집에서 먹자.";
 
@@ -2219,6 +2245,9 @@ int SimWorld::BuildLines(int i, bool full, char (*buf)[192], int max) const
 
 	if (full && n < max) sprintf_s(buf[n++], "%s", ROLE_INTRO[a.role][a.seed % 2]);
 
+	// 아이는 반말을 쓴다. 어른 말투(하오체)와 섞이지 않도록 줄마다 두 벌을 둔다.
+	bool kid = (a.age == AGE_CHILD);
+
 	// 가장 두드러진 성격 하나
 	if (full && n < max)
 	{
@@ -2236,7 +2265,9 @@ int SimWorld::BuildLines(int i, bool full, char (*buf)[192], int max) const
 			}
 		}
 
-		sprintf_s(buf[n++], "%s", (a.trait[t] >= 50.f) ? TRAIT_LINE_HI[t] : TRAIT_LINE_LO[t]);
+		bool hi = (a.trait[t] >= 50.f);
+		const char* line = kid ? (hi ? KID_TRAIT_HI[t] : KID_TRAIT_LO[t]) : (hi ? TRAIT_LINE_HI[t] : TRAIT_LINE_LO[t]);
+		sprintf_s(buf[n++], "%s", line);
 	}
 
 	// 지금 하는 일
@@ -2248,52 +2279,69 @@ int SimWorld::BuildLines(int i, bool full, char (*buf)[192], int max) const
 		{
 		case GOAL_EAT:
 			place = (a.target == -2) ? "여관" : "집";
-			sprintf_s(buf[n++], "배가 고프오. %s 쪽으로 가던 참이오.", place);
+			if (kid)
+				sprintf_s(buf[n++], "배고파. %s에 밥 먹으러 가는 중이야.", place);
+			else
+				sprintf_s(buf[n++], "배가 고프오. %s 쪽으로 가던 참이오.", place);
 			break;
 		case GOAL_SLEEP:
-			sprintf_s(buf[n++], "졸려 죽겠소. 집에 가서 눈 좀 붙여야겠소.");
+			sprintf_s(buf[n++], "%s", kid ? "졸려… 집에 가서 잘 거야." : "졸려 죽겠소. 집에 가서 눈 좀 붙여야겠소.");
 			break;
 		case GOAL_WORK:
+			if (kid)
+			{
+				sprintf_s(buf[n++], "%s", (a.role == ROLE_SHEPHERD) ? "양 보러 가야 해. 한 마리라도 없어지면 혼나."
+																	: "놀러 가는 중이야! 같이 갈래?");
+				break;
+			}
+
 			place = (a.role == ROLE_GUARD) ? "울타리 둘레" : World_Place(RoleOf(a.role).workPlace).name;
 			if (RoleOf(a.role).workPlace == PL_HOME) place = "집 앞";
 			sprintf_s(buf[n++], "지금은 %s에서 일할 시간이오.", place);
 			break;
 		case GOAL_SOCIALIZE:
 			if (a.target >= 0)
-				sprintf_s(buf[n++], "%s 만나러 가는 길이오. 소식 좀 들으려고.", m_A[a.target].name);
+			{
+				if (kid)
+					sprintf_s(buf[n++], "%s한테 가는 중이야. 할 얘기가 있어.", m_A[a.target].name);
+				else
+					sprintf_s(buf[n++], "%s 만나러 가는 길이오. 소식 좀 들으려고.", m_A[a.target].name);
+			}
 			else
-				sprintf_s(buf[n++], "말동무를 찾고 있소. 당신은… 말이 통하려나.");
+				sprintf_s(buf[n++], "%s", kid ? "같이 놀 사람 찾고 있어. 아저씨는 바빠?" : "말동무를 찾고 있소. 당신은… 말이 통하려나.");
 			break;
 		case GOAL_TRADE_GOODS:
-			sprintf_s(buf[n++], "볼일이 있소. 돈 쓰는 볼일이지.");
+			sprintf_s(buf[n++], "%s", kid ? "심부름 가는 길이야. 동전 잃어버리면 안 돼." : "볼일이 있소. 돈 쓰는 볼일이지.");
 			break;
 		case GOAL_SEEK_HELP:
-			sprintf_s(buf[n++], "다쳤소… 교회에 가 봐야겠소.");
+			sprintf_s(buf[n++], "%s", kid ? "다쳤어… 사제님한테 가야 돼." : "다쳤소… 교회에 가 봐야겠소.");
 			break;
 		case GOAL_FLEE:
-			sprintf_s(buf[n++], "지금 말 걸 때가 아니오! 짐승이오!");
+			sprintf_s(buf[n++], "%s", kid ? "무서워! 저리 가!" : "지금 말 걸 때가 아니오! 짐승이오!");
 			break;
 		case GOAL_INVESTIGATE:
-			sprintf_s(buf[n++], "저 너머에 뭐가 있나 보러 가오. 금방 올 거요. 아마.");
+			sprintf_s(buf[n++], "%s", kid ? "저기 뭐가 있는지 보러 갈 거야. 엄마한테는 비밀!" : "저 너머에 뭐가 있나 보러 가오. 금방 올 거요. 아마.");
 			break;
 		case GOAL_REPORT:
-			sprintf_s(buf[n++], "교회에 할 말이 있소. 고해든 고발이든.");
+			sprintf_s(buf[n++], "%s", kid ? "교회 가야 돼. 기도하래." : "교회에 할 말이 있소. 고해든 고발이든.");
 			break;
 		case GOAL_DEFEND:
-			sprintf_s(buf[n++], "비키시오! 짐승을 막아야 하오!");
+			sprintf_s(buf[n++], "%s", kid ? "늑대 무서워…" : "비키시오! 짐승을 막아야 하오!");
 			break;
 		case GOAL_CONFRONT:
-			sprintf_s(buf[n++], "말로 할 단계는 지났소!");
+			sprintf_s(buf[n++], "%s", kid ? "나쁜 사람!" : "말로 할 단계는 지났소!");
 			break;
 		default:
-			sprintf_s(buf[n++], "잠깐 쉬는 중이오. 쉬는 것도 일이오.");
+			sprintf_s(buf[n++], "%s", kid ? "그냥 노는 중이야. 심심해." : "잠깐 쉬는 중이오. 쉬는 것도 일이오.");
 			break;
 		}
 	}
 
 	// 급한 욕구가 있으면 한마디 더
-	if (n < max && a.need[ND_HUNGER] > 80.f) sprintf_s(buf[n++], "…그나저나 배가 너무 고프오.");
-	else if (n < max && a.need[ND_FATIGUE] > 80.f) sprintf_s(buf[n++], "…하품이 멈추질 않소.");
+	if (n < max && a.need[ND_HUNGER] > 80.f)
+		sprintf_s(buf[n++], "%s", kid ? "…근데 배가 너무 고파." : "…그나저나 배가 너무 고프오.");
+	else if (n < max && a.need[ND_FATIGUE] > 80.f)
+		sprintf_s(buf[n++], "%s", kid ? "…하아암, 졸려." : "…하품이 멈추질 않소.");
 
 	// 플레이어를 향한 태도 (REPUTATION.md 7절)
 	if (n < max)
@@ -2301,13 +2349,13 @@ int SimWorld::BuildLines(int i, bool full, char (*buf)[192], int max) const
 		float att = Attitude(i);
 
 		if (att >= 40.f)
-			sprintf_s(buf[n++], "당신이라면 믿어 보겠소.");
+			sprintf_s(buf[n++], "%s", kid ? "아저씨 좋아!" : "당신이라면 믿어 보겠소.");
 		else if (att >= 20.f)
-			sprintf_s(buf[n++], "나쁜 사람 같지는 않구려.");
+			sprintf_s(buf[n++], "%s", kid ? "아저씨 착한 사람 같아." : "나쁜 사람 같지는 않구려.");
 		else if (att <= -40.f)
-			sprintf_s(buf[n++], "…용건만 말하시오.");
+			sprintf_s(buf[n++], "%s", kid ? "…엄마가 아저씨랑 말하지 말랬어." : "…용건만 말하시오.");
 		else if (att <= -20.f)
-			sprintf_s(buf[n++], "당신을 보면 어쩐지 불편하오.");
+			sprintf_s(buf[n++], "%s", kid ? "아저씨 좀 무서워." : "당신을 보면 어쩐지 불편하오.");
 	}
 
 	return n;

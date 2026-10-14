@@ -1177,7 +1177,9 @@ void Game::DrawHud()
 			  (int)m_Elapsed % 60, m_Fps);
 	m_F.DrawShadowed(-hw + 22.f, hh - 46.f, buf, 0.56f, 0.58f, 0.55f);
 	DrawVillageInfo();
-	DrawVitals();
+
+	// 글자는 도형보다 나중에 한꺼번에 그려진다. 대화창 뒤에 숨길 수 없으니 대화 중에는 아예 그리지 않는다.
+	if (m_State != GS_DIALOG) DrawVitals();
 
 	if (m_StatOpen) DrawStatPanel();
 	if (m_Inspect) DrawInspector();
@@ -2739,7 +2741,9 @@ void Game::DrawVillageInfo()
 		m_F.DrawShadowed(-hw + 22.f, hh - 94.f, buf, 0.46f, 0.50f, 0.48f);
 	}
 
-	// 최근 사건 — 오른쪽 아래, 오래된 것일수록 흐리게
+	// 최근 사건 — 오른쪽 아래, 오래된 것일수록 흐리게. 대화창과 겹치므로 대화 중에는 숨긴다
+	if (m_State == GS_DIALOG) return;
+
 	int n = m_Sim.EventCount();
 	if (n > 6) n = 6;
 
