@@ -162,6 +162,7 @@ void Game::OnKeyDown(unsigned char key)
 	}
 
 	if (key == 'n') m_Inspect = !m_Inspect;
+	if (key == 'f' && m_State == GS_PLAY && m_Mode == MODE_TUTORIAL) AttackNpc();
 	if (key == 'm') m_Monitor.OpenInBrowser();
 
 	if (key == 't' && m_Mode == MODE_TUTORIAL)
@@ -199,6 +200,19 @@ void Game::Toast(const char* msg)
 
 void Game::TryInteract()
 {
+	// 덤벼 오는 사람과는 말이 통하지 않는다
+	for (int i = 0; m_Mode == MODE_TUTORIAL && i < m_Sim.Count(); ++i)
+	{
+		const Agent& a = m_Sim.At(i);
+		if (!m_Sim.Visible(i) || a.goal != GOAL_CONFRONT) continue;
+
+		if (sqrtf((a.x - m_PX) * (a.x - m_PX) + (a.y - m_PY) * (a.y - m_PY)) < 2.f)
+		{
+			Toast("말을 걸 상황이 아니다.");
+			return;
+		}
+	}
+
 	int best = -1;
 	float bestD = 2.0f;
 
@@ -995,7 +1009,9 @@ void Game::DrawNpc(int i)
 	{
 		float al = (1.f - t) * (isNear ? 1.f : 0.6f) * Clamp01((11.f - d) / 3.f);
 		float w = m_F.Measure(a.name);
-		m_F.DrawShadowed(sx - w * 0.5f, sy - 4.f, a.name, 0.78f, 0.75f, 0.68f, al);
+		bool hostile = m_Sim.HostileToPlayer(i);
+		m_F.DrawShadowed(sx - w * 0.5f, sy - 4.f, a.name, hostile ? 1.5f : 0.78f, hostile ? 0.36f : 0.75f,
+						 hostile ? 0.30f : 0.68f, al);
 
 		if (d < 6.5f)
 		{
@@ -1156,7 +1172,7 @@ void Game::DrawHud()
 	if (m_Inspect) DrawInspector();
 
 	m_F.DrawShadowed(-hw + 22.f, -hh + 30.f,
-					 "WASD 이동  Shift 달리기  Space 회피  자동 사격  E 대화  N 주민 정보  T 배속  M 모니터  Tab 장부  C 능력",
+					 "WASD 이동  Shift 달리기  Space 회피  자동 사격  F 주민 공격  E 대화  N 주민 정보  T 배속  M 모니터  Tab 장부  C 능력",
 					 0.44f, 0.48f, 0.46f);
 
 	if (m_ToastTimer > 0.f && m_State != GS_DIALOG)
@@ -1658,6 +1674,25 @@ void Game::UpdateCombat(float dt)
 		if (m_Texts[i].t > 1.25f) m_Texts[i].alive = false;
 	}
 
+	// 맞서는 주민이 준 피해
+	float npcDmg = (m_Mode == MODE_TUTORIAL) ? m_Sim.TakePlayerDamage() : 0.f;
+
+	if (npcDmg > 0.f)
+	{
+		int dmg = (int)npcDmg - m_Stats.def;
+		if (dmg < 1) dmg = 1;
+
+		m_Stats.hp -= dmg;
+		m_HurtFlash = 0.25f;
+		m_NoCombat = 0.f;
+
+		char buf[24];
+		sprintf_s(buf, "-%d", dmg);
+		AddText(m_PX, m_PY, buf, 1.7f, 0.4f, 0.35f);
+
+		if (m_Stats.hp <= 0) PlayerDown();
+	}
+
 	// 적의 반격
 	for (int i = 0; i < m_Beasts.Count(); ++i)
 	{
@@ -1698,26 +1733,7 @@ void Game::UpdateCombat(float dt)
 		sprintf_s(buf, "-%d", dmg);
 		AddText(m_PX, m_PY, buf, 1.7f, 0.4f, 0.35f);
 
-		if (m_Stats.hp <= 0)
-		{
-			// 쓰러지면 시작 지점으로 돌아가고 경험치를 조금 잃는다
-			m_Stats.hp = m_Stats.maxHp;
-			m_Stats.xp = (int)(m_Stats.xp * 0.85f);
-			if (m_Mode == MODE_LEVEL1)
-			{
-				m_PX = m_Level.SpawnX() + 0.5f;
-				m_PY = m_Level.SpawnY() + 0.5f;
-			}
-			else
-			{
-				m_PX = (float)World::START_X;
-				m_PY = (float)World::START_Y;
-			}
-
-			m_VX = 0.f;
-			m_VY = 0.f;
-			Toast("쓰러졌다. 시작 지점으로 돌아왔다. (경험치 15% 손실)");
-		}
+		if (m_Stats.hp <= 0) PlayerDown();
 	}
 
 	// 전투가 없으면 천천히 회복한다
@@ -2272,7 +2288,7 @@ void Game::UpdateMovement(float dt)
 		m_Walk += dt * (sp / (m_Stats.speed > 0.1f ? m_Stats.speed : 1.f));
 
 		// 겨눌 적이 없을 때만 이동 방향을 본다
-		if (m_AimTarget < 0)
+		if (m_AimTarget < 0 && m_AimNpc < 0)
 		{
 			m_AimX = m_VX / sp;
 			m_AimY = m_VY / sp;
@@ -2358,7 +2374,7 @@ int Game::FindTarget(float range) const
 	return best;
 }
 
-void Game::SpawnBullet(float dx, float dy)
+void Game::SpawnBullet(float dx, float dy, bool atNpc)
 {
 	for (int i = 0; i < BULLET_MAX; ++i)
 	{
@@ -2374,6 +2390,7 @@ void Game::SpawnBullet(float dx, float dy)
 		b.dmg = m_Stats.atk + (rand() % 4) - 1;
 		if (b.dmg < 1) b.dmg = 1;
 		b.alive = true;
+		b.atNpc = atNpc;
 
 		m_Scene.Add(new BulletActor(i));
 		return;
@@ -2387,11 +2404,39 @@ void Game::AutoFire(float dt)
 	if (m_Muzzle > 0.f) m_Muzzle -= dt;
 
 	m_AimTarget = FindTarget(8.5f);
-	if (m_AimTarget < 0) return;
 
-	const Beast& t = m_Beasts.At(m_AimTarget);
-	float dx = t.x - m_PX;
-	float dy = t.y - m_PY;
+	// 덤벼 오는 주민이 짐승보다 가까우면 그쪽을 먼저
+	float npcD = 0.f;
+	m_AimNpc = (m_Mode == MODE_TUTORIAL) ? FindHostileNpc(8.5f, &npcD) : -1;
+
+	if (m_AimNpc >= 0 && m_AimTarget >= 0)
+	{
+		const Beast& bt = m_Beasts.At(m_AimTarget);
+		float bd = sqrtf((bt.x - m_PX) * (bt.x - m_PX) + (bt.y - m_PY) * (bt.y - m_PY));
+
+		if (bd < npcD)
+			m_AimNpc = -1;
+		else
+			m_AimTarget = -1;
+	}
+
+	if (m_AimTarget < 0 && m_AimNpc < 0) return;
+
+	float tx, ty;
+
+	if (m_AimNpc >= 0)
+	{
+		tx = m_Sim.At(m_AimNpc).x;
+		ty = m_Sim.At(m_AimNpc).y;
+	}
+	else
+	{
+		tx = m_Beasts.At(m_AimTarget).x;
+		ty = m_Beasts.At(m_AimTarget).y;
+	}
+
+	float dx = tx - m_PX;
+	float dy = ty - m_PY;
 	float d = sqrtf(dx * dx + dy * dy);
 	if (d < 0.001f) return;
 
@@ -2404,7 +2449,7 @@ void Game::AutoFire(float dt)
 	m_Muzzle = 0.08f;
 	m_NoCombat = 0.f;
 
-	SpawnBullet(m_AimX, m_AimY);
+	SpawnBullet(m_AimX, m_AimY, m_AimNpc >= 0);
 }
 
 void Game::UpdateBullets(float dt)
@@ -2459,6 +2504,40 @@ void Game::UpdateBullets(float dt)
 				DropLoot(e->x, e->y, e->xp);
 
 				if (m_Mode == MODE_TUTORIAL) m_Sim.OnBeastKilledByPlayer(k, e->x, e->y);
+			}
+
+			break;
+		}
+
+		if (!b.alive || m_Mode != MODE_TUTORIAL) continue;
+
+		// 주민 — 겨눠 쏜 탄이거나, 덤벼 오는 사람일 때만 맞는다
+		for (int k = 0; k < m_Sim.Count(); ++k)
+		{
+			if (!m_Sim.Targetable(k)) continue;
+			if (!b.atNpc && !m_Sim.HostileToPlayer(k)) continue;
+
+			const Agent& a = m_Sim.At(k);
+			float dx = a.x - b.x;
+			float dy = a.y - b.y;
+			if (dx * dx + dy * dy > 0.42f * 0.42f) continue;
+
+			float ax = a.x, ay = a.y;
+			b.alive = false;
+			m_NoCombat = 0.f;
+
+			char buf[24];
+			sprintf_s(buf, "%d", b.dmg);
+			AddText(ax, ay, buf, 1.6f, 0.9f, 0.7f);
+			SpawnPuff(b.x, b.y, 0);
+
+			if (m_Sim.PlayerHit(k, (float)b.dmg))
+			{
+				AddText(ax, ay, "살해", 1.8f, 0.3f, 0.3f);
+
+				// 가진 것 일부가 떨어진다
+				int coins = 1 + rand() % 3;
+				for (int c = 0; c < coins; ++c) AddItem(ax, ay, IT_COIN, true);
 			}
 
 			break;
@@ -2744,4 +2823,98 @@ void Game::DrawInspector()
 
 	sprintf_s(buf, "내 카르마 %+.0f   악명 %.0f", m_Sim.Player().karma, m_Sim.Player().infamy);
 	m_F.DrawShadowed(x0, y, buf, 0.50f, 0.52f, 0.50f);
+}
+
+/* ---------- 주민 공격 ---------- */
+
+// 사거리 안에서 덤벼 오는 주민 중 가장 가까운 사람. 없으면 -1.
+int Game::FindHostileNpc(float range, float* dist) const
+{
+	int best = -1;
+	float bestD = range;
+
+	for (int i = 0; i < m_Sim.Count(); ++i)
+	{
+		if (!m_Sim.Targetable(i) || !m_Sim.HostileToPlayer(i)) continue;
+
+		const Agent& a = m_Sim.At(i);
+		float d = sqrtf((a.x - m_PX) * (a.x - m_PX) + (a.y - m_PY) * (a.y - m_PY));
+
+		if (d < bestD)
+		{
+			bestD = d;
+			best = i;
+		}
+	}
+
+	*dist = bestD;
+	return best;
+}
+
+// F — 가장 가까운 주민을 일부러 쏜다. 자동 사격은 적대하지 않는 주민을 겨누지 않는다.
+void Game::AttackNpc()
+{
+	if (m_FireCd > 0.f) return;
+
+	int best = -1;
+	float bestD = 8.5f;
+
+	for (int i = 0; i < m_Sim.Count(); ++i)
+	{
+		if (!m_Sim.Targetable(i)) continue;
+
+		const Agent& a = m_Sim.At(i);
+		float d = sqrtf((a.x - m_PX) * (a.x - m_PX) + (a.y - m_PY) * (a.y - m_PY));
+
+		if (d < bestD)
+		{
+			bestD = d;
+			best = i;
+		}
+	}
+
+	if (best < 0)
+	{
+		Toast("가까이에 주민이 없다.");
+		return;
+	}
+
+	const Agent& a = m_Sim.At(best);
+	float dx = a.x - m_PX;
+	float dy = a.y - m_PY;
+	float d = sqrtf(dx * dx + dy * dy);
+	if (d < 0.001f) return;
+
+	m_AimX = dx / d;
+	m_AimY = dy / d;
+	m_FaceX = m_AimX;
+	m_FaceY = m_AimY;
+	m_FireCd = 0.40f / m_Stats.atkSpeed;
+	m_Muzzle = 0.08f;
+	m_NoCombat = 0.f;
+
+	SpawnBullet(m_AimX, m_AimY, true);
+}
+
+// 쓰러지면 시작 지점으로 돌아가고 경험치를 조금 잃는다
+void Game::PlayerDown()
+{
+	m_Stats.hp = m_Stats.maxHp;
+	m_Stats.xp = (int)(m_Stats.xp * 0.85f);
+
+	if (m_Mode == MODE_LEVEL1)
+	{
+		m_PX = m_Level.SpawnX() + 0.5f;
+		m_PY = m_Level.SpawnY() + 0.5f;
+	}
+	else
+	{
+		m_PX = (float)World::START_X;
+		m_PY = (float)World::START_Y;
+		m_Sim.OnPlayerDown();
+	}
+
+	m_VX = 0.f;
+	m_VY = 0.f;
+	Toast("쓰러졌다. 시작 지점으로 돌아왔다. (경험치 15% 손실)");
 }

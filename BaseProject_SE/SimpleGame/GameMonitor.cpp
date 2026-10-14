@@ -15,7 +15,7 @@ static const char* const WORLD_ID = "gsw-ldh";
 
 // 기계가 읽는 id. 화면에 쓰는 한국어 이름은 hello 의 labels 로 따로 보낸다.
 static const char* const GOAL_ID[GOAL_COUNT] = { "idle",	  "eat",  "sleep",		 "work",   "socialize", "trade",
-												 "seek_help", "flee", "investigate", "report", "defend" };
+												 "seek_help", "flee", "investigate", "report", "defend", "confront" };
 static const char* const STATE_ID[5] = { "idle", "travel", "perform", "inside", "downed" };
 static const char* const NEED_ID[NEED_COUNT] = { "hunger", "fatigue", "safety", "money", "belonging", "meaning" };
 static const char* const TRAIT_ID[TRAIT_COUNT] = { "greed",		 "piety",	   "courage",  "compassion",
@@ -217,12 +217,18 @@ void Game::WriteMonitorSnapshot(JsonWriter& w)
 	}
 
 	int npcN = village ? m_Sim.Count() : 0;
+	int hostileNpc = 0;
+
+	for (int i = 0; i < npcN; ++i)
+		if (m_Sim.HostileToPlayer(i)) ++hostileNpc;
 
 	w.Key("counts");
 	w.BeginObject();
 	w.KInt("npc", npcN);
-	w.KInt("npcOutside", village ? npcN - m_Sim.CountState(ST_INSIDE) : 0);
+	w.KInt("npcOutside", village ? npcN - m_Sim.CountState(ST_INSIDE) - m_Sim.DeadCount() : 0);
 	w.KInt("npcDowned", village ? m_Sim.CountState(ST_DOWNED) : 0);
+	w.KInt("npcDead", village ? m_Sim.DeadCount() : 0);
+	w.KInt("npcHostile", village ? hostileNpc : 0);
 	w.KInt("mob", m_Beasts.Count());
 	w.KInt("mobAlive", alive);
 	w.KInt("mobHostile", hostile);
@@ -344,6 +350,7 @@ void Game::WriteMonitorSnapshot(JsonWriter& w)
 		w.KInt("wealth", a.wealth);
 		w.KNum("attitude", m_Sim.Attitude(i), 0);
 		w.KBool("nightShift", a.nightShift);
+		w.KBool("hostile", m_Sim.HostileToPlayer(i));
 
 		if (a.target >= 0 && a.goal == GOAL_SOCIALIZE) w.KStr("with", m_Sim.At(a.target).name);
 		if (a.threat >= 0) w.KNum("threatDist", a.threatDist, 1);

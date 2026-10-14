@@ -88,6 +88,8 @@ struct Agent
 	int wealth;
 	float wageAcc;		// 시급을 분 단위로 쌓는다
 	bool wantInside;	// 도착하면 건물 안으로 들어간다
+	float provoked;		// 플레이어에게 맞았거나 맞는 것을 보고 화가 난 남은 시간 (게임 분)
+	float sawViolence;	// 플레이어의 폭력을 본 뒤 겁먹은 남은 시간 (게임 분)
 	float alarmCd;		// 위협 재평가 간격 (실제 초)
 	bool alive;
 	bool held;			// 대화 중
@@ -139,6 +141,20 @@ public:
 	// 플레이어가 짐승을 쓰러뜨렸다. 그 짐승에게 쫓기던 주민은 빚을 진다.
 	void OnBeastKilledByPlayer(int beast, float bx, float by);
 
+	// 플레이어가 주민을 쳤다. 평판·목격자·반응을 처리하고, 죽었으면 true
+	bool PlayerHit(int i, float dmg);
+
+	// 플레이어에게 덤비는 상태인가 — 도발당했거나 태도가 적대 문턱(-62) 아래
+	bool HostileToPlayer(int i) const;
+
+	// 이번 프레임에 주민들이 플레이어에게 준 피해. 읽으면 0 으로 돌아간다
+	float TakePlayerDamage();
+
+	// 플레이어가 쓰러졌다 — 도발을 거두고 맞서던 사람을 돌려보낸다
+	void OnPlayerDown();
+
+	int DeadCount() const;
+
 	bool Visible(int i) const;
 
 	// 짐승이 노릴 수 있는가 — 밖에 서 있고 쓰러지지 않았다
@@ -186,6 +202,9 @@ private:
 	void ScanThreats(const Beasts& beasts);
 	void MoveAgent(Agent& a, float dt);
 	void FightTick(Agent& a, float dt, Beasts& beasts);
+	void ConfrontTick(Agent& a);
+	void ReactToPlayer(Agent& a);
+	float PlayerDist(const Agent& a) const;
 
 	bool TravelTo(Agent& a, float x, float y);
 	bool PickNear(float cx, float cy, float r, float* ox, float* oy);
@@ -212,6 +231,7 @@ private:
 	WorldClock m_Clock;
 	int m_Speed = 1;
 	float m_Px = 0.f, m_Py = 0.f;
+	float m_PendingDmg = 0.f;
 
 	SimNav m_Nav;
 	unsigned int m_Seed = 1u;

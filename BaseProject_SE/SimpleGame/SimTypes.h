@@ -65,6 +65,7 @@ enum Goal
 	GOAL_INVESTIGATE,
 	GOAL_REPORT,
 	GOAL_DEFEND,
+	GOAL_CONFRONT,	// 플레이어에게 맞선다 (적대·도발)
 	GOAL_COUNT
 };
 

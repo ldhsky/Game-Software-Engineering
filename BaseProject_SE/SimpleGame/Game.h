@@ -47,6 +47,7 @@ struct Bullet
 	float life;
 	int dmg;
 	bool alive;
+	bool atNpc;	// 주민을 겨눠 쏜 탄. 아니면 적대하지 않는 주민은 통과한다
 };
 
 struct Puff
@@ -115,7 +116,10 @@ private:
 	void UpdateMovement(float dt);
 	void UpdateBullets(float dt);
 	void AutoFire(float dt);
-	void SpawnBullet(float dx, float dy);
+	void SpawnBullet(float dx, float dy, bool atNpc = false);
+	int FindHostileNpc(float range, float* dist) const;
+	void AttackNpc();
+	void PlayerDown();
 	int FindTarget(float range) const;
 	void Dash();
 	bool MoveInput(float* x, float* y) const;
@@ -226,6 +230,7 @@ private:
 	float m_VX = 0.f, m_VY = 0.f;   // 가속·마찰이 붙은 이동 속도
 	float m_AimX = 0.f, m_AimY = 1.f;
 	int m_AimTarget = -1;
+	int m_AimNpc = -1;			// 자동 조준 중인 적대 주민
 	float m_FireCd = 0.f;
 	float m_DashT = 0.f;
 	float m_DashCd = 0.f;

@@ -37,7 +37,7 @@ static const RoleDef ROLES[ROLE_COUNT] = {
 static const char* TRAIT_KR[TRAIT_COUNT] = { "탐욕", "신심", "용기", "연민", "규율", "호기심", "의심" };
 static const char* NEED_KR[NEED_COUNT] = { "허기", "피로", "불안", "돈", "소속감", "의미" };
 static const char* GOAL_KR[GOAL_COUNT] = { "쉬는 중", "식사", "잠",	  "일",	"이야기",	 "거래",
-										   "치료",	  "도망", "탐색", "기도", "짐승과 맞섬" };
+										   "치료",	  "도망", "탐색", "기도", "짐승과 맞섬", "플레이어와 맞섬" };
 static const char* FACTION_KR[FACTION_COUNT] = { "환산 길드", "교회", "마을", "채무자" };
 static const char* BUILD_KR[4] = { "마름", "보통", "다부짐", "풍채" };
 static const char* AGE_KR[3] = { "아이", "어른", "노인" };
@@ -183,6 +183,7 @@ static const char* BARK[GOAL_COUNT][2] = {
 	{ "저 너머엔 뭐가 있을까.", "어제 뭔가 봤는데…" },
 	{ "고해할 게 있어.", "교회에 알려야겠어." },
 	{ "물러서라, 짐승!", "덤벼라!" },
+	{ "거기 서라!", "가만두지 않겠다!" },
 };
 
 static const char* WORK_BARK[ROLE_COUNT] = {
@@ -540,6 +541,8 @@ void SimWorld::FinishBody(Agent& a)
 	a.fxT = 0.f;
 	a.hitCd = 0.f;
 	a.alarmCd = 0.f;
+	a.provoked = 0.f;
+	a.sawViolence = 0.f;
 	a.wageAcc = 0.f;
 	a.wantInside = false;
 	a.nightShift = false;
@@ -857,6 +860,14 @@ void SimWorld::Update(float realDt, Beasts& beasts, float px, float py)
 			continue;
 		}
 
+		// 플레이어가 위협이 되는가 — 1초에 한 번 다시 본다
+		if ((a.provoked > 0.f || a.sawViolence > 0.f || HostileToPlayer(i)) && a.alarmCd <= 0.f &&
+			PlayerDist(a) < 10.f)
+		{
+			a.alarmCd = 1.f;
+			ReactToPlayer(a);
+		}
+
 		if (a.state == ST_IDLE) Decide(a, true);
 
 		// 움직이는 상대를 쫓는 이야기 — 가끔 경로를 다시 잡는다
@@ -872,6 +883,8 @@ void SimWorld::Update(float realDt, Beasts& beasts, float px, float py)
 
 		bool fighting = (a.goal == GOAL_DEFEND) || (a.goal == GOAL_WORK && a.role == ROLE_HUNTER);
 		if (fighting) FightTick(a, dt, beasts);
+
+		if (a.goal == GOAL_CONFRONT) ConfrontTick(a);
 	}
 }
 
@@ -887,6 +900,9 @@ void SimWorld::MinuteTick()
 		char buf[64];
 		sprintf_s(buf, "— %d일차 —", m_Clock.day);
 		LogText(buf);
+
+		m_Player.infamy *= 0.985f;
+		m_Player.karma += (0.f - m_Player.karma) * 0.0015f;
 	}
 
 	for (int i = 0; i < m_Count; ++i)
@@ -903,6 +919,9 @@ void SimWorld::MinuteTick()
 		}
 
 		a.sawThreat += 1.f;
+
+		if (a.provoked > 0.f) a.provoked -= 1.f;
+		if (a.sawViolence > 0.f) a.sawViolence -= 1.f;
 
 		switch (a.state)
 		{
@@ -1046,6 +1065,21 @@ float SimWorld::Score(const Agent& a, int goal) const
 		if (a.threat >= 0)
 			s = 1.6f * Curve(a.need[ND_SAFETY], 38.f, 8.f) * (1.25f - courage) *
 				(a.age == AGE_CHILD ? 1.5f : 1.f) * (a.age == AGE_ELDER ? 1.2f : 1.f);
+
+		// 플레이어가 휘두르는 것을 봤거나 맞았다
+		if ((a.sawViolence > 0.f || a.provoked > 0.f) && PlayerDist(a) < 12.f)
+		{
+			float p = 1.3f * (1.25f - courage) * (a.age == AGE_CHILD ? 1.6f : 1.f) * (a.age == AGE_ELDER ? 1.2f : 1.f);
+			if (a.hp < a.maxHp * 0.35f) p += 0.8f;
+			if (p > s) s = p;
+		}
+		break;
+
+	case GOAL_CONFRONT:
+		// 아이는 덤비지 않는다. 다친 사람도.
+		if (HostileToPlayer(a.id) && a.age != AGE_CHILD && a.hp > a.maxHp * 0.35f && PlayerDist(a) < 14.f)
+			s = (0.3f + 1.1f * courage) * (RoleOf(a.role).defender ? 1.4f : 0.8f) * (0.5f + a.vigor / 140.f) *
+				(PlayerDist(a) < 9.f ? 1.f : 0.6f);
 		break;
 
 	case GOAL_DEFEND:
@@ -1087,7 +1121,7 @@ void SimWorld::Decide(Agent& a, bool force)
 	if (!force && a.state == ST_INSIDE && (a.goal == GOAL_SLEEP || a.goal == GOAL_FLEE)) return;
 
 	// 싸우는 중에는 결정 틱이 끼어들지 않는다
-	if (!force && a.goal == GOAL_DEFEND) return;
+	if (!force && (a.goal == GOAL_DEFEND || a.goal == GOAL_CONFRONT)) return;
 
 	int best = GOAL_IDLE;
 	float bestS = -1.f;
@@ -1116,7 +1150,7 @@ void SimWorld::Decide(Agent& a, bool force)
 void SimWorld::ReactToThreat(Agent& a)
 {
 	if (a.held || a.state == ST_INSIDE || a.state == ST_DOWNED) return;
-	if (a.goal == GOAL_FLEE || a.goal == GOAL_DEFEND) return;
+	if (a.goal == GOAL_FLEE || a.goal == GOAL_DEFEND || a.goal == GOAL_CONFRONT) return;
 
 	float sf = Score(a, GOAL_FLEE);
 	float sd = Score(a, GOAL_DEFEND);
@@ -1398,6 +1432,12 @@ void SimWorld::BeginGoal(Agent& a, int goal)
 		a.repath = 0.f;
 		break;
 
+	case GOAL_CONFRONT:
+		dur = 9999.f;
+		total = 120.f;
+		a.repath = 0.f;
+		break;
+
 	default:
 	{
 		bool social = a.trait[TR_COMPASSION] > 60.f;
@@ -1413,13 +1453,14 @@ void SimWorld::BeginGoal(Agent& a, int goal)
 	a.goalLeft = total;
 
 	// 혼잣말 — 도망과 맞섬은 늘, 나머지는 가끔
-	bool loud = (goal == GOAL_FLEE || goal == GOAL_DEFEND);
+	bool loud = (goal == GOAL_FLEE || goal == GOAL_DEFEND || goal == GOAL_CONFRONT);
 
 	if (loud || Rnd() < 0.3f)
 	{
 		const char* line = BARK[goal][(int)(Rnd() * 2.f) % 2];
 
 		if (goal == GOAL_WORK) line = WORK_BARK[a.role];
+		if (goal == GOAL_FLEE && a.threat < 0) line = (Rnd() < 0.5f) ? "사람 살려!" : "저 사람이 미쳤어!";
 		if (goal == GOAL_FLEE && a.age == AGE_CHILD) line = "엄마!!";
 		if (goal == GOAL_EAT && a.trait[TR_GREED] > 75.f) line = "여관 밥은 비싸. 집에서 먹자.";
 
@@ -1428,10 +1469,13 @@ void SimWorld::BeginGoal(Agent& a, int goal)
 
 	if (goal == GOAL_DEFEND && a.recent[GOAL_DEFEND] < 0.05f) Log(a, "짐승에 맞서 나섰다");
 
-	if (goal == GOAL_FLEE && a.recent[GOAL_FLEE] < 0.05f) Log(a, "짐승을 피해 달아났다");
+	if (goal == GOAL_FLEE && a.recent[GOAL_FLEE] < 0.05f)
+		Log(a, (a.threat >= 0) ? "짐승을 피해 달아났다" : "플레이어를 피해 달아났다");
 
-	// 싸움은 FightTick 이 끌고 간다
-	if (goal == GOAL_DEFEND)
+	if (goal == GOAL_CONFRONT && a.recent[GOAL_CONFRONT] < 0.05f) Log(a, "플레이어에게 맞서 나섰다");
+
+	// 싸움은 FightTick·ConfrontTick 이 끌고 간다
+	if (goal == GOAL_DEFEND || goal == GOAL_CONFRONT)
 	{
 		a.state = ST_PERFORM;
 		return;
@@ -1946,6 +1990,218 @@ void SimWorld::Hurt(int i, float dmg, int beast, const Beasts& beasts)
 	Log(a, buf);
 }
 
+/* ---------- 플레이어와 주민 ---------- */
+
+float SimWorld::PlayerDist(const Agent& a) const
+{
+	return Dist(a.x, a.y, m_Px, m_Py);
+}
+
+bool SimWorld::HostileToPlayer(int i) const
+{
+	if (i < 0 || i >= m_Count || !m_A[i].alive) return false;
+
+	// REPUTATION.md 4절 ATT_HOSTILE 진입 문턱
+	return m_A[i].provoked > 0.f || Attitude(i) <= -62.f;
+}
+
+float SimWorld::TakePlayerDamage()
+{
+	float d = m_PendingDmg;
+	m_PendingDmg = 0.f;
+	return d;
+}
+
+int SimWorld::DeadCount() const
+{
+	int n = 0;
+	for (int i = 0; i < m_Count; ++i)
+		if (!m_A[i].alive) ++n;
+
+	return n;
+}
+
+void SimWorld::OnPlayerDown()
+{
+	for (int i = 0; i < m_Count; ++i)
+	{
+		Agent& a = m_A[i];
+		a.provoked = 0.f;
+		a.sawViolence = 0.f;
+
+		if (a.alive && a.goal == GOAL_CONFRONT)
+		{
+			a.path.clear();
+			a.state = ST_IDLE;
+			a.goal = GOAL_IDLE;
+		}
+	}
+}
+
+// 달아날지 맞설지 — 짐승 위협과 같은 방식으로 점수를 비교한다
+void SimWorld::ReactToPlayer(Agent& a)
+{
+	if (a.held || a.state == ST_INSIDE || a.state == ST_DOWNED) return;
+	if (a.goal == GOAL_FLEE || a.goal == GOAL_CONFRONT || a.goal == GOAL_DEFEND) return;
+
+	float sc = Score(a, GOAL_CONFRONT);
+	float sf = Score(a, GOAL_FLEE);
+	float cur = (a.state == ST_IDLE) ? 0.f : Score(a, a.goal);
+
+	if (sc < cur && sf < cur) return;
+	if (sc <= 0.f && sf <= 0.f) return;
+
+	a.threat = -1;	 // 짐승이 아니라 사람에게서 달아난다
+	BeginGoal(a, (sc > sf) ? GOAL_CONFRONT : GOAL_FLEE);
+}
+
+void SimWorld::ConfrontTick(Agent& a)
+{
+	float d = PlayerDist(a);
+
+	// 화가 풀렸거나 너무 멀어졌다
+	if (!HostileToPlayer(a.id) || d > 20.f || a.goalLeft <= 0.f)
+	{
+		a.path.clear();
+		a.state = ST_IDLE;
+		a.goal = GOAL_IDLE;
+		a.recent[GOAL_CONFRONT] = 0.5f;
+		return;
+	}
+
+	// 크게 다치면 물러난다
+	if (a.hp < a.maxHp * 0.3f)
+	{
+		a.threat = -1;
+		BeginGoal(a, GOAL_FLEE);
+		return;
+	}
+
+	float range = (a.role == ROLE_HUNTER) ? 5.f : 1.3f;
+
+	if (d > range * 0.9f)
+	{
+		if (a.state != ST_TRAVEL || a.repath <= 0.f)
+		{
+			a.repath = 0.6f;
+
+			if (!TravelTo(a, m_Px, m_Py))
+			{
+				a.state = ST_IDLE;
+				a.goal = GOAL_IDLE;
+			}
+		}
+		return;
+	}
+
+	// 사거리 안 — 멈춰 서서 친다
+	a.path.clear();
+	a.state = ST_PERFORM;
+	a.moving = false;
+
+	if (d > 0.01f)
+	{
+		a.dirX = (m_Px - a.x) / d;
+		a.dirY = (m_Py - a.y) / d;
+	}
+
+	if (a.hitCd > 0.f) return;
+
+	float bonus = 0.f;
+	if (a.role == ROLE_GUARD) bonus = 4.f;
+	if (a.role == ROLE_HUNTER) bonus = 3.f;
+	if (a.role == ROLE_SMITH || a.role == ROLE_WOODSMAN || a.role == ROLE_MINER) bonus = 2.f;
+
+	m_PendingDmg += 3.f + a.vigor * 0.06f + bonus + Rnd() * 2.f;
+
+	a.hitCd = (a.role == ROLE_HUNTER) ? 1.5f : 1.1f;
+	a.fxT = 0.18f;
+	a.fxX = m_Px;
+	a.fxY = m_Py;
+
+	if (Rnd() < 0.25f) Say(a, BARK[GOAL_CONFRONT][(int)(Rnd() * 2.f) % 2]);
+}
+
+bool SimWorld::PlayerHit(int i, float dmg)
+{
+	if (i < 0 || i >= m_Count || !Targetable(i)) return false;
+
+	Agent& v = m_A[i];
+
+	// 먼저 덤빈 사람을 친 것은 정당방위에 가깝다 — 대가가 작다
+	bool selfDefense = (v.goal == GOAL_CONFRONT);
+
+	v.hp -= dmg;
+	v.fxT = 0.12f;
+	v.fxX = v.x;
+	v.fxY = v.y;
+	v.need[ND_SAFETY] = 100.f;
+	v.provoked = 90.f;
+	m_PlayerBond[i] = Clampf(m_PlayerBond[i] - 25.f, -100.f, 100.f);
+
+	// 목격자 — 밖에 있고 가까운 사람. 아는 사이일수록 크게 돌아선다.
+	int witnesses = 0;
+
+	for (int j = 0; j < m_Count; ++j)
+	{
+		Agent& w = m_A[j];
+		if (j == i || !Visible(j) || w.state == ST_DOWNED) continue;
+		if (Dist(w.x, w.y, v.x, v.y) > 10.f) continue;
+
+		++witnesses;
+		w.sawViolence = 60.f;
+		w.need[ND_SAFETY] = 90.f;
+
+		float bond = m_Bond[j][i];
+		if (!selfDefense) m_PlayerBond[j] = Clampf(m_PlayerBond[j] - (bond > 30.f ? 15.f : 6.f), -100.f, 100.f);
+
+		// 순찰병과, 친한 사이인 용감한 사람은 함께 덤빈다
+		bool joins = (w.role == ROLE_GUARD) || (bond > 50.f && w.trait[TR_COURAGE] > 60.f);
+		if (joins && !selfDefense) w.provoked = 60.f;
+
+		w.alarmCd = 0.f;
+	}
+
+	int alive = m_Count - DeadCount();
+	float ratio = (float)(witnesses + 1) / (float)(alive > 0 ? alive : 1);
+
+	char buf[96];
+
+	if (v.hp > 0.f)
+	{
+		// REPUTATION.md 5절에는 폭행 행이 없다. 절도와 살해 사이로 잡았다.
+		m_Player.karma -= selfDefense ? 0.5f : 4.f;
+		m_Player.infamy += 8.f * ratio;
+		ApplyFactionDelta(v.faction, selfDefense ? -1.f : -4.f);
+
+		Say(v, selfDefense ? "크윽…!" : "무슨 짓이오!");
+		v.alarmCd = 0.f;
+		ReactToPlayer(v);
+	}
+	else
+	{
+		v.hp = 0.f;
+		v.alive = false;
+		v.path.clear();
+		v.moving = false;
+		v.held = false;
+
+		m_Player.karma -= selfDefense ? 8.f : 25.f;
+		m_Player.infamy += 30.f * ratio;
+		ApplyFactionDelta(v.faction, selfDefense ? -8.f : -25.f);
+
+		Log(v, selfDefense ? "플레이어에게 맞서다 죽었다" : "플레이어에게 살해당했다");
+
+		sprintf_s(buf, "목격자 %d명", witnesses);
+		if (witnesses > 0) LogText(buf);
+	}
+
+	m_Player.karma = Clampf(m_Player.karma, -100.f, 100.f);
+	m_Player.infamy = Clampf(m_Player.infamy, 0.f, 100.f);
+
+	return !v.alive;
+}
+
 /* ---------- 대사 ---------- */
 
 int SimWorld::BuildLines(int i, bool full, char (*buf)[192], int max) const
@@ -2025,6 +2281,9 @@ int SimWorld::BuildLines(int i, bool full, char (*buf)[192], int max) const
 			break;
 		case GOAL_DEFEND:
 			sprintf_s(buf[n++], "비키시오! 짐승을 막아야 하오!");
+			break;
+		case GOAL_CONFRONT:
+			sprintf_s(buf[n++], "말로 할 단계는 지났소!");
 			break;
 		default:
 			sprintf_s(buf[n++], "잠깐 쉬는 중이오. 쉬는 것도 일이오.");
