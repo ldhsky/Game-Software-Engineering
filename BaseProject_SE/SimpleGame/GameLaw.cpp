@@ -85,7 +85,6 @@ void Game::ArrestChoose(int pick, int guard)
 
 	if (pick == 1)
 	{
-		// 순순히 따르면 형기를 조금 깎아 준다
 		m_Sim.ResolveArrest(guard, ARREST_COMPLY, 0);
 		GoToJail();
 		return;
