@@ -32,12 +32,13 @@ static const RoleDef ROLES[ROLE_COUNT] = {
 	{ "shepherd", "목동", PL_PASTURE, 20, 6, 17, 2, FACTION_VILLAGE, 2, { 0.34f, 0.38f, 0.26f }, false, 0.3f },
 	{ "miner", "광부", PL_MINE, 35, 7, 16, 4, FACTION_VILLAGE, 1, { 0.24f, 0.24f, 0.26f }, false, 0.8f },
 	{ "wanderer", "떠돌이", PL_FOREST, 10, 10, 18, 0, FACTION_DEBTOR, 3, { 0.26f, 0.22f, 0.24f }, false, 0.3f },
+	{ "jailer", "간수", PL_JAIL, 40, 6, 22, 3, FACTION_VILLAGE, 1, { 0.22f, 0.22f, 0.25f }, true, 0.7f },
 };
 
 static const char* TRAIT_KR[TRAIT_COUNT] = { "탐욕", "신심", "용기", "연민", "규율", "호기심", "의심" };
 static const char* NEED_KR[NEED_COUNT] = { "허기", "피로", "불안", "돈", "소속감", "의미" };
 static const char* GOAL_KR[GOAL_COUNT] = { "쉬는 중", "식사", "잠",	  "일",	"이야기",	 "거래",
-										   "치료",	  "도망", "탐색", "기도", "짐승과 맞섬", "플레이어와 맞섬" };
+										   "치료",	  "도망", "탐색", "기도", "짐승과 맞섬", "플레이어와 맞섬", "도둑질", "체포", "수감" };
 static const char* FACTION_KR[FACTION_COUNT] = { "환산 길드", "교회", "마을", "채무자" };
 static const char* BUILD_KR[4] = { "마름", "보통", "다부짐", "풍채" };
 static const char* AGE_KR[3] = { "아이", "어른", "노인" };
@@ -115,7 +116,7 @@ static const AuthoredDef AUTHORED[NPC_COUNT] = {
 static const int GENERATED_ROLES[] = {
 	ROLE_FARMER, ROLE_FARMER, ROLE_FARMER, ROLE_FARMER, ROLE_GUARD,	  ROLE_GUARD,  ROLE_HUNTER,
 	ROLE_HUNTER, ROLE_CHILD,  ROLE_CHILD,  ROLE_CHILD,	ROLE_FISHER,  ROLE_WOODSMAN, ROLE_ASSAYER,
-	ROLE_PRIEST, ROLE_CRONE,  ROLE_PEDDLER, ROLE_MINER, ROLE_SHEPHERD, ROLE_WASHER,
+	ROLE_PRIEST, ROLE_CRONE,  ROLE_PEDDLER, ROLE_MINER, ROLE_SHEPHERD, ROLE_WASHER, ROLE_JAILER,
 };
 
 static const int GENERATED_COUNT = (int)(sizeof(GENERATED_ROLES) / sizeof(GENERATED_ROLES[0]));
@@ -148,6 +149,7 @@ static const char* ROLE_INTRO[ROLE_COUNT][2] = {
 	{ "양은 세면 항상 같아요. 이상하죠?", "늑대가 오면 양보다 제가 먼저 뛰어요." },
 	{ "갱도 아래는 조용하오. 너무 조용하지.", "돌에 글자가 있소. 읽으면 잊소." },
 	{ "길은 어디든 이어지오. 돌아오는 길만 빼고.", "나는 어디서 왔는지 모르오. 값은 아직 안 냈는데." },
+	{ "간수요. 열쇠는 내가 쥐고 있소.", "감옥은 늘 반쯤 비어 있소. 반쯤만." },
 };
 
 static const char* TRAIT_LINE_HI[TRAIT_COUNT] = {
@@ -194,6 +196,7 @@ static const char* KID_TRAIT_LO[TRAIT_COUNT] = {
 static const char* KID_BARK[GOAL_COUNT] = {
 	"심심해~",		 "배고파!",		 "졸려…",	"놀러 가자!",	"같이 놀 사람!",	 "심부름 가야지.",
 	"아파…",		 "엄마!!",		 "저기 뭐지?", "기도하러 가야 돼.", "늑대 무서워…", "나쁜 사람!",
+	"…",			 "…",			 "잘못했어요…",
 };
 
 // 목표를 시작할 때 가끔 혼잣말을 한다. 유머는 인간 쪽에만 (WORLD.md 8절)
@@ -210,6 +213,9 @@ static const char* BARK[GOAL_COUNT][2] = {
 	{ "고해할 게 있어.", "교회에 알려야겠어." },
 	{ "물러서라, 짐승!", "덤벼라!" },
 	{ "거기 서라!", "가만두지 않겠다!" },
+	{ "슬쩍…", "아무도 안 보겠지." },
+	{ "규칙은 규칙이오.", "거기 서시오!" },
+	{ "억울하오!", "알았소, 알았소." },
 };
 
 static const char* WORK_BARK[ROLE_COUNT] = {
@@ -217,7 +223,7 @@ static const char* WORK_BARK[ROLE_COUNT] = {
 	"쇠가 식기 전에.",	   "이랑이 기다린다.",	  "호수가… 거기 있겠지.", "도끼가 어디 있더라.",
 	"오늘은 사슴 한 마리.", "순찰 시간이다.",		"환산표 사세요!",		  "손님 맞을 준비를.",
 	"놀러 가자!",		   "…",					  "맷돌을 돌려야지.",	  "빨래가 쌓였어.",
-	"양 세러 가야지.",	   "갱도로 간다.",		  "길은 어디든 이어져.",
+	"양 세러 가야지.",	   "갱도로 간다.",		  "길은 어디든 이어져.", "열쇠 꾸러미를 세야지.",
 };
 
 /* ---------- 도움 함수 ---------- */
@@ -324,6 +330,24 @@ void SimWorld::Init(World& w, unsigned int seed)
 	MakeGenerated();
 	AssignHomes();
 	MakeBonds();
+
+	// 감옥 문과 간수
+	for (int b = 0; b < m_DoorN; ++b)
+	{
+		if (World_Building(b).place != PL_JAIL) continue;
+
+		m_JailX = m_DoorX[b];
+		m_JailY = m_DoorY[b];
+	}
+
+	m_Jailer = -1;
+	m_PlayerCrime = -1;
+	m_PlayerSentence = 0.f;
+	m_PlayerJailed = false;
+	m_ArrestReq = -1;
+
+	for (int i = 0; i < m_Count; ++i)
+		if (m_A[i].role == ROLE_JAILER) m_Jailer = i;
 
 	char buf[128];
 	sprintf_s(buf, "주민 %d명이 하루를 시작한다.", m_Count);
@@ -568,6 +592,8 @@ void SimWorld::FinishBody(Agent& a)
 	a.hitCd = 0.f;
 	a.alarmCd = 0.f;
 	a.deficit = 0;
+	a.crime = -1;
+	a.jailT = 0.f;
 	a.provoked = 0.f;
 	a.sawViolence = 0.f;
 	a.wageAcc = 0.f;
@@ -898,7 +924,7 @@ void SimWorld::Update(float realDt, Beasts& beasts, float px, float py)
 		if (a.state == ST_IDLE) Decide(a, true);
 
 		// 움직이는 상대를 쫓는 이야기 — 가끔 경로를 다시 잡는다
-		if (a.goal == GOAL_SOCIALIZE && a.state == ST_TRAVEL && a.target >= 0 && a.repath <= 0.f)
+		if ((a.goal == GOAL_SOCIALIZE || a.goal == GOAL_STEAL) && a.state == ST_TRAVEL && a.target >= 0 && a.repath <= 0.f)
 		{
 			const Agent& b = m_A[a.target];
 			a.repath = 1.5f;
@@ -912,6 +938,7 @@ void SimWorld::Update(float realDt, Beasts& beasts, float px, float py)
 		if (fighting) FightTick(a, dt, beasts);
 
 		if (a.goal == GOAL_CONFRONT) ConfrontTick(a);
+		if (a.goal == GOAL_ARREST) ArrestTick(a);
 	}
 }
 
@@ -950,6 +977,12 @@ void SimWorld::MinuteTick()
 		if (a.provoked > 0.f) a.provoked -= 1.f;
 		if (a.sawViolence > 0.f) a.sawViolence -= 1.f;
 
+		if (a.goal == GOAL_JAILED && a.state == ST_INSIDE)
+		{
+			JailTick(a);
+			continue;
+		}
+
 		switch (a.state)
 		{
 		case ST_PERFORM:
@@ -986,6 +1019,8 @@ void SimWorld::MinuteTick()
 			break;
 		}
 	}
+
+	if (m_Clock.minute % 60 == 0) CurfewCheck();
 
 	// 결정 틱을 8등분해 퍼뜨린다 (SIMULATION.md 5절)
 	if (m_Clock.minute % 5 == 0)
@@ -1124,6 +1159,20 @@ float SimWorld::Score(const Agent& a, int goal) const
 			((a.sawThreat < 120.f && susp > 0.6f) ? 0.25f : 0.f);
 		break;
 
+	case GOAL_STEAL:
+		// 탐욕스럽고 규율 없는 사람이 돈이 급할 때. 밤에 조금 더
+		if (a.age != AGE_CHILD && a.crime < 0 && greed > 0.55f && disc < 0.55f)
+			s = Curve(a.need[ND_MONEY], 60.f, 10.f) * (greed - disc * 0.5f) * 0.9f * ((h >= 19 || h < 6) ? 1.2f : 1.f);
+		break;
+
+	case GOAL_ARREST:
+		if (a.role == ROLE_GUARD && a.provoked <= 0.f && a.hp > a.maxHp * 0.4f)
+		{
+			bool player = (m_PlayerCrime >= 0 && !m_PlayerJailed && PlayerDist(a) < 16.f);
+			if (PickWanted(a) >= 0 || player) s = InWorkHours(a) ? 1.35f : 0.5f;
+		}
+		break;
+
 	case GOAL_IDLE:
 		s = 0.16f;
 		break;
@@ -1134,7 +1183,7 @@ float SimWorld::Score(const Agent& a, int goal) const
 
 	// 방금 한 일은 덜 고른다. 생존과 직결된 목표는 예외다.
 	if (goal == GOAL_SOCIALIZE || goal == GOAL_TRADE_GOODS || goal == GOAL_INVESTIGATE || goal == GOAL_REPORT ||
-		goal == GOAL_IDLE || goal == GOAL_DEFEND)
+		goal == GOAL_IDLE || goal == GOAL_DEFEND || goal == GOAL_STEAL || goal == GOAL_ARREST)
 		s *= (1.f - a.recent[goal]);
 
 	return s < 0.f ? 0.f : s;
@@ -1142,13 +1191,13 @@ float SimWorld::Score(const Agent& a, int goal) const
 
 void SimWorld::Decide(Agent& a, bool force)
 {
-	if (!a.alive || a.held || a.state == ST_DOWNED) return;
+	if (!a.alive || a.held || a.state == ST_DOWNED || a.goal == GOAL_JAILED) return;
 
 	// 자는 사람과 숨은 사람은 스스로 나올 때까지 둔다
 	if (!force && a.state == ST_INSIDE && (a.goal == GOAL_SLEEP || a.goal == GOAL_FLEE)) return;
 
 	// 싸우는 중에는 결정 틱이 끼어들지 않는다
-	if (!force && (a.goal == GOAL_DEFEND || a.goal == GOAL_CONFRONT)) return;
+	if (!force && (a.goal == GOAL_DEFEND || a.goal == GOAL_CONFRONT || a.goal == GOAL_ARREST)) return;
 
 	int best = GOAL_IDLE;
 	float bestS = -1.f;
@@ -1176,7 +1225,7 @@ void SimWorld::Decide(Agent& a, bool force)
 
 void SimWorld::ReactToThreat(Agent& a)
 {
-	if (a.held || a.state == ST_INSIDE || a.state == ST_DOWNED) return;
+	if (a.held || a.state == ST_INSIDE || a.state == ST_DOWNED || a.goal == GOAL_JAILED) return;
 	if (a.goal == GOAL_FLEE || a.goal == GOAL_DEFEND || a.goal == GOAL_CONFRONT) return;
 
 	float sf = Score(a, GOAL_FLEE);
@@ -1459,6 +1508,53 @@ void SimWorld::BeginGoal(Agent& a, int goal)
 		a.repath = 0.f;
 		break;
 
+	case GOAL_STEAL:
+		a.target = PickMark(a);
+
+		if (a.target < 0)
+		{
+			// 노릴 사람이 없다 — 그냥 서성인다
+			goal = GOAL_IDLE;
+			a.goal = GOAL_IDLE;
+			PickNear(a.x, a.y, 4.f, &gx, &gy);
+			dur = 10.f;
+			break;
+		}
+
+		gx = m_A[a.target].x;
+		gy = m_A[a.target].y;
+		dur = 4.f;
+		a.repath = 1.f;
+		break;
+
+	case GOAL_ARREST:
+		a.target = PickWanted(a);
+		if (a.target < 0 && m_PlayerCrime >= 0 && !m_PlayerJailed) a.target = PLAYER_TARGET;
+
+		if (a.target == PLAYER_TARGET)
+		{
+			gx = m_Px;
+			gy = m_Py;
+		}
+		else if (a.target >= 0)
+		{
+			gx = m_A[a.target].x;
+			gy = m_A[a.target].y;
+		}
+		else
+		{
+			goal = GOAL_IDLE;
+			a.goal = GOAL_IDLE;
+			PickNear(a.x, a.y, 3.f, &gx, &gy);
+			dur = 10.f;
+			break;
+		}
+
+		dur = 9999.f;
+		total = 180.f;
+		a.repath = 0.7f;
+		break;
+
 	case GOAL_CONFRONT:
 		dur = 9999.f;
 		total = 120.f;
@@ -1501,6 +1597,14 @@ void SimWorld::BeginGoal(Agent& a, int goal)
 
 	if (goal == GOAL_CONFRONT && a.recent[GOAL_CONFRONT] < 0.05f) Log(a, "플레이어에게 맞서 나섰다");
 
+	if (goal == GOAL_ARREST && a.recent[GOAL_ARREST] < 0.05f)
+	{
+		char lb[96];
+		const char* who = (a.target == PLAYER_TARGET) ? "플레이어" : m_A[a.target].name;
+		sprintf_s(lb, "%s%s 잡으러 나섰다", who, ObjParticle(who));
+		Log(a, lb);
+	}
+
 	// 싸움은 FightTick·ConfrontTick 이 끌고 간다
 	if (goal == GOAL_DEFEND || goal == GOAL_CONFRONT)
 	{
@@ -1521,6 +1625,29 @@ void SimWorld::Arrive(Agent& a)
 {
 	a.moving = false;
 	a.path.clear();
+
+	if (a.goal == GOAL_ARREST)
+	{
+		// 호송을 마쳤으면 끝, 아니면 ArrestTick 이 계속 쫓는다
+		if (a.target == -1)
+		{
+			a.state = ST_IDLE;
+			a.goal = GOAL_IDLE;
+			a.recent[GOAL_ARREST] = 0.4f;
+		}
+		else
+			a.state = ST_PERFORM;
+
+		return;
+	}
+
+	if (a.goal == GOAL_STEAL)
+	{
+		DoTheft(a);
+		a.state = ST_PERFORM;
+		a.actTimer = 3.f;
+		return;
+	}
 
 	if (a.goal == GOAL_DEFEND)
 	{
@@ -2068,7 +2195,7 @@ void SimWorld::OnPlayerDown()
 // 달아날지 맞설지 — 짐승 위협과 같은 방식으로 점수를 비교한다
 void SimWorld::ReactToPlayer(Agent& a)
 {
-	if (a.held || a.state == ST_INSIDE || a.state == ST_DOWNED) return;
+	if (a.held || a.state == ST_INSIDE || a.state == ST_DOWNED || a.goal == GOAL_JAILED) return;
 	if (a.goal == GOAL_FLEE || a.goal == GOAL_CONFRONT || a.goal == GOAL_DEFEND) return;
 
 	float sc = Score(a, GOAL_CONFRONT);
@@ -2200,6 +2327,7 @@ bool SimWorld::PlayerHit(int i, float dmg)
 		m_Player.karma -= selfDefense ? 0.5f : 4.f;
 		m_Player.infamy += 8.f * ratio;
 		ApplyFactionDelta(v.faction, selfDefense ? -1.f : -4.f);
+		if (!selfDefense && witnesses > 0) AddPlayerCrime(CR_ASSAULT);
 
 		Say(v, selfDefense ? "크윽…!" : "무슨 짓이오!");
 		v.alarmCd = 0.f;
@@ -2216,6 +2344,7 @@ bool SimWorld::PlayerHit(int i, float dmg)
 		m_Player.karma -= selfDefense ? 8.f : 25.f;
 		m_Player.infamy += 30.f * ratio;
 		ApplyFactionDelta(v.faction, selfDefense ? -8.f : -25.f);
+		if (!selfDefense && witnesses > 0) AddPlayerCrime(CR_MURDER);
 
 		Log(v, selfDefense ? "플레이어에게 맞서다 죽었다" : "플레이어에게 살해당했다");
 
@@ -2227,6 +2356,448 @@ bool SimWorld::PlayerHit(int i, float dmg)
 	m_Player.infamy = Clampf(m_Player.infamy, 0.f, 100.f);
 
 	return !v.alive;
+}
+
+/* ---------- 법 (docs/LAW.md) ---------- */
+
+static const LawDef LAWS[CR_COUNT] = {
+	{ "절도", "남의 것을 훔친 자", 240, 10 },
+	{ "폭행", "사람을 친 자", 360, 15 },
+	{ "살인", "사람을 죽인 자", 1440, 60 },
+	{ "통금 위반", "밤 열한 시부터 새벽 다섯 시까지 까닭 없이 나다닌 자", 120, 4 },
+	{ "탈옥", "감옥을 빠져나간 자", 480, 20 },
+};
+
+const LawDef& LawOf(int crime)
+{
+	if (crime < 0 || crime >= CR_COUNT) crime = CR_THEFT;
+
+	return LAWS[crime];
+}
+
+void SimWorld::JailDoor(float* x, float* y) const
+{
+	*x = m_JailX;
+	*y = m_JailY;
+}
+
+bool SimWorld::JailerOnDuty() const
+{
+	if (m_Jailer < 0 || !m_A[m_Jailer].alive) return false;
+
+	const Agent& j = m_A[m_Jailer];
+	return j.goal == GOAL_WORK && j.state == ST_PERFORM && Dist(j.x, j.y, m_JailX, m_JailY) < 4.f;
+}
+
+int SimWorld::BribePrice(int crime) const
+{
+	return LawOf(crime).fine * 2 + 5;
+}
+
+void SimWorld::PayAgent(int i, int coins)
+{
+	if (i >= 0 && i < m_Count) m_A[i].wealth += coins;
+}
+
+int SimWorld::CountPrisoners() const
+{
+	int n = 0;
+	for (int i = 0; i < m_Count; ++i)
+		if (m_A[i].alive && m_A[i].goal == GOAL_JAILED && m_A[i].state == ST_INSIDE) ++n;
+
+	return n;
+}
+
+int SimWorld::CountWanted() const
+{
+	int n = 0;
+	for (int i = 0; i < m_Count; ++i)
+		if (m_A[i].alive && m_A[i].crime >= 0 && m_A[i].goal != GOAL_JAILED) ++n;
+
+	return n;
+}
+
+void SimWorld::AddPlayerCrime(int crime)
+{
+	if (crime < 0 || crime >= CR_COUNT) return;
+
+	bool worse = (m_PlayerCrime < 0) || LawOf(crime).sentence > LawOf(m_PlayerCrime).sentence;
+	if (worse) m_PlayerCrime = crime;
+
+	m_PlayerSentence += (float)LawOf(crime).sentence;
+	if (m_PlayerSentence > 2880.f) m_PlayerSentence = 2880.f;
+
+	if (worse)
+	{
+		char buf[96];
+		sprintf_s(buf, "플레이어가 %s 혐의로 수배되었다", LawOf(crime).name);
+		LogText(buf);
+	}
+}
+
+void SimWorld::ClearPlayerCrime()
+{
+	m_PlayerCrime = -1;
+	m_PlayerSentence = 0.f;
+	m_ArrestReq = -1;
+}
+
+void SimWorld::SetPlayerJailed(bool on)
+{
+	m_PlayerJailed = on;
+	m_ArrestReq = -1;
+
+	if (!on) return;
+
+	// 갇힌 사람을 더 쫓지 않는다
+	for (int i = 0; i < m_Count; ++i)
+	{
+		Agent& a = m_A[i];
+		a.provoked = 0.f;
+
+		bool chasing = (a.goal == GOAL_ARREST && a.target == PLAYER_TARGET) || a.goal == GOAL_CONFRONT;
+
+		if (a.alive && chasing)
+		{
+			a.path.clear();
+			a.state = ST_IDLE;
+			a.goal = GOAL_IDLE;
+		}
+	}
+}
+
+bool SimWorld::TakeArrestRequest(int* guard)
+{
+	if (m_ArrestReq < 0 || m_PlayerJailed || m_PlayerCrime < 0) return false;
+
+	*guard = m_ArrestReq;
+	m_ArrestReq = -1;
+	return true;
+}
+
+void SimWorld::ResolveArrest(int guard, int outcome, int coins)
+{
+	if (guard < 0 || guard >= m_Count) return;
+
+	Agent& g = m_A[guard];
+
+	switch (outcome)
+	{
+	case ARREST_COMPLY:
+	case ARREST_BRIBE_FAILED:
+		if (outcome == ARREST_BRIBE_FAILED)
+		{
+			m_PlayerSentence += 120.f;
+			Say(g, "뇌물까지?");
+		}
+
+		// 감옥까지 데려간다
+		g.target = -1;
+		g.goalLeft = 120.f;
+		if (!TravelTo(g, m_JailX, m_JailY)) g.state = ST_IDLE;
+		Log(g, "플레이어를 붙잡아 감옥에 넣었다");
+		break;
+
+	case ARREST_BRIBED:
+		g.wealth += coins;
+		g.path.clear();
+		g.state = ST_IDLE;
+		g.goal = GOAL_IDLE;
+		g.recent[GOAL_ARREST] = 1.f;
+		ClearPlayerCrime();
+		break;
+
+	default:
+		// 저항 — 근처 순찰병이 모두 덤빈다
+		for (int i = 0; i < m_Count; ++i)
+		{
+			Agent& o = m_A[i];
+			if (!o.alive || o.role != ROLE_GUARD || Dist(o.x, o.y, g.x, g.y) > 15.f) continue;
+
+			o.provoked = 60.f;
+			o.alarmCd = 0.f;
+			o.goal = GOAL_IDLE;
+			o.state = ST_IDLE;
+		}
+
+		Say(g, "저항하는가!");
+		break;
+	}
+}
+
+// 훔칠 상대 — 밖에 있고, 돈이 있고, 순찰병이 아닌 사람
+int SimWorld::PickMark(const Agent& a) const
+{
+	int best = -1;
+	float bv = -1e9f;
+
+	for (int j = 0; j < m_Count; ++j)
+	{
+		const Agent& b = m_A[j];
+		if (j == a.id || !Targetable(j) || b.held || b.wealth < 15) continue;
+		if (b.role == ROLE_GUARD || b.role == ROLE_JAILER || b.goal == GOAL_JAILED) continue;
+
+		float d = Dist(a.x, a.y, b.x, b.y);
+		if (d > 25.f) continue;
+
+		float v = b.wealth - d * 2.f;
+
+		if (v > bv)
+		{
+			bv = v;
+			best = j;
+		}
+	}
+
+	return best;
+}
+
+// 순찰병이 쫓을 죄인 — 가장 가까운 사람
+int SimWorld::PickWanted(const Agent& g) const
+{
+	int best = -1;
+	float bd = 30.f;
+
+	for (int j = 0; j < m_Count; ++j)
+	{
+		const Agent& c = m_A[j];
+		if (j == g.id || !Targetable(j) || c.crime < 0 || c.goal == GOAL_JAILED) continue;
+
+		float d = Dist(g.x, g.y, c.x, c.y);
+
+		if (d < bd)
+		{
+			bd = d;
+			best = j;
+		}
+	}
+
+	return best;
+}
+
+void SimWorld::DoTheft(Agent& a)
+{
+	if (a.target < 0) return;
+
+	Agent& v = m_A[a.target];
+	if (!Targetable(v.id) || Dist(a.x, a.y, v.x, v.y) > 2.2f) return;
+
+	int amt = (int)(v.wealth * 0.3f);
+	if (amt < 3) amt = 3;
+	if (amt > 20) amt = 20;
+	if (amt > v.wealth) amt = v.wealth;
+	if (amt <= 0) return;
+
+	v.wealth -= amt;
+	a.wealth += amt;
+	a.need[ND_MONEY] = Clampf(a.need[ND_MONEY] - 30.f, 0.f, 100.f);
+
+	// 목격자 — 가까이 밖에 있던 사람
+	int seen = 0;
+
+	for (int j = 0; j < m_Count; ++j)
+	{
+		if (j == a.id || j == v.id || !Visible(j)) continue;
+		if (Dist(m_A[j].x, m_A[j].y, a.x, a.y) > 8.f) continue;
+
+		++seen;
+		m_Bond[j][a.id] = Clampf(m_Bond[j][a.id] - 10.f, -100.f, 100.f);
+	}
+
+	bool noticed = Rnd() < 0.25f + v.trait[TR_SUSPICION] / 200.f;
+	char buf[128];
+
+	if (seen > 0 || noticed)
+	{
+		a.crime = CR_THEFT;
+		m_Bond[v.id][a.id] = Clampf(m_Bond[v.id][a.id] - 30.f, -100.f, 100.f);
+		sprintf_s(buf, "%s의 돈주머니를 털다 들켰다", v.name);
+		Log(a, buf);
+		Say(v, (v.age == AGE_CHILD) ? "도둑이야! 엄마!" : "도둑이야!");
+	}
+	else
+	{
+		// 아무도 못 봤다 — 누가 했는지는 적지 않는다
+		sprintf_s(buf, "%s의 돈주머니가 가벼워졌다", v.name);
+		LogText(buf);
+	}
+}
+
+void SimWorld::Arrest(Agent& g, Agent& c)
+{
+	c.goal = GOAL_JAILED;
+	c.target = g.id;
+	c.held = false;
+	c.path.clear();
+	c.jailT = (float)LawOf(c.crime).sentence;
+	c.wantInside = true;
+	c.goalLeft = 1e9f;
+	c.actTimer = 1e9f;
+
+	if (!TravelTo(c, m_JailX, m_JailY))
+	{
+		c.x = m_JailX;
+		c.y = m_JailY;
+		c.state = ST_INSIDE;
+	}
+
+	Say(c, (c.age == AGE_CHILD) ? "잘못했어요…" : ((c.trait[TR_COURAGE] > 60.f) ? "억울하오!" : "알았소, 알았소."));
+
+	char buf[128];
+	sprintf_s(buf, "%s%s %s 혐의로 붙잡았다", c.name, ObjParticle(c.name), LawOf(c.crime).name);
+	Log(g, buf);
+
+	// 감옥까지 데려간다
+	g.target = -1;
+	g.goalLeft = 120.f;
+	if (!TravelTo(g, m_JailX, m_JailY)) g.state = ST_IDLE;
+}
+
+void SimWorld::ArrestTick(Agent& g)
+{
+	if (g.target == -1) return;	  // 호송 중 — 감옥 문 앞에 닿으면 Arrive 가 끝낸다
+
+	float tx, ty;
+	bool valid;
+
+	if (g.target == PLAYER_TARGET)
+	{
+		valid = (m_PlayerCrime >= 0 && !m_PlayerJailed);
+		tx = m_Px;
+		ty = m_Py;
+	}
+	else
+	{
+		const Agent& c = m_A[g.target];
+		valid = c.alive && c.crime >= 0 && c.goal != GOAL_JAILED && Targetable(c.id);
+		tx = c.x;
+		ty = c.y;
+	}
+
+	if (!valid || g.goalLeft <= 0.f)
+	{
+		g.path.clear();
+		g.state = ST_IDLE;
+		g.goal = GOAL_IDLE;
+		g.recent[GOAL_ARREST] = 0.4f;
+		return;
+	}
+
+	float d = Dist(g.x, g.y, tx, ty);
+
+	if (d > 1.3f)
+	{
+		if (g.state != ST_TRAVEL || g.repath <= 0.f)
+		{
+			g.repath = 0.7f;
+
+			if (!TravelTo(g, tx, ty))
+			{
+				g.state = ST_IDLE;
+				g.goal = GOAL_IDLE;
+			}
+		}
+		return;
+	}
+
+	g.path.clear();
+	g.state = ST_PERFORM;
+	g.moving = false;
+
+	if (d > 0.01f)
+	{
+		g.dirX = (tx - g.x) / d;
+		g.dirY = (ty - g.y) / d;
+	}
+
+	if (g.target == PLAYER_TARGET)
+	{
+		// 게임 쪽이 대화로 받는다
+		if (m_ArrestReq < 0)
+		{
+			m_ArrestReq = g.id;
+			Say(g, "거기 서시오!");
+		}
+		return;
+	}
+
+	Arrest(g, m_A[g.target]);
+}
+
+void SimWorld::Release(Agent& a)
+{
+	a.crime = -1;
+	a.jailT = 0.f;
+	a.goal = GOAL_IDLE;
+	a.state = ST_IDLE;
+	a.target = -1;
+	a.x = m_JailX;
+	a.y = m_JailY;
+	a.path.clear();
+}
+
+// 감옥 안 — 형기가 줄고, 한 시간에 한 번 간수에게 뒷돈을 내밀어 본다
+void SimWorld::JailTick(Agent& a)
+{
+	a.jailT -= 1.f;
+	a.need[ND_HUNGER] = Clampf(a.need[ND_HUNGER] - 4.f / 60.f, 0.f, 100.f);	  // 밥은 나온다
+	a.need[ND_FATIGUE] = Clampf(a.need[ND_FATIGUE] - 4.f / 60.f, 0.f, 100.f);
+
+	if (m_Clock.minute % 60 == 0 && JailerOnDuty())
+	{
+		Agent& j = m_A[m_Jailer];
+		int price = BribePrice(a.crime);
+
+		if (a.wealth >= price)
+		{
+			float chance = Clampf(j.trait[TR_GREED] / 100.f * 0.9f - j.trait[TR_DISCIPLINE] / 100.f * 0.3f, 0.02f, 0.9f);
+
+			if (Rnd() < chance)
+			{
+				a.wealth -= price;
+				j.wealth += price;
+				Log(a, "간수에게 뒷돈을 주고 풀려났다");
+				Release(a);
+				return;
+			}
+
+			if (Rnd() < 0.3f) Log(j, "죄수의 뒷돈을 거절했다");
+		}
+	}
+
+	if (a.jailT <= 0.f)
+	{
+		Log(a, "형기를 마치고 풀려났다");
+		Release(a);
+	}
+}
+
+// 밤 열한 시부터 새벽 다섯 시 — 순찰병 눈에 띈 사람은 통금 위반. 열 시부터 한 시간은 집에 갈 여유
+void SimWorld::CurfewCheck()
+{
+	int h = m_Clock.Hour();
+	if (!(h >= 23 || h < 5)) return;
+
+	for (int gi = 0; gi < m_Count; ++gi)
+	{
+		const Agent& g = m_A[gi];
+		if (!Targetable(gi) || g.role != ROLE_GUARD || g.provoked > 0.f) continue;
+
+		for (int i = 0; i < m_Count; ++i)
+		{
+			Agent& c = m_A[i];
+			if (i == gi || !Targetable(i) || c.crime >= 0) continue;
+			if (c.role == ROLE_GUARD || c.role == ROLE_JAILER || c.nightShift || c.age == AGE_CHILD) continue;
+
+			// 집으로 가는 중이거나 급한 일이면 봐준다
+			bool loitering = (c.goal == GOAL_IDLE || c.goal == GOAL_SOCIALIZE || c.goal == GOAL_STEAL ||
+							  c.goal == GOAL_INVESTIGATE || c.goal == GOAL_TRADE_GOODS);
+			if (!loitering || Dist(c.x, c.y, g.x, g.y) > 8.f) continue;
+
+			c.crime = CR_CURFEW;
+			Log(c, "통금을 어기다 순찰병 눈에 띄었다");
+		}
+	}
 }
 
 /* ---------- 이야기 진행 ---------- */
@@ -2436,11 +3007,24 @@ int SimWorld::BuildLines(int i, bool full, char (*buf)[192], int max) const
 		case GOAL_CONFRONT:
 			sprintf_s(buf[n++], "%s", kid ? "나쁜 사람!" : "말로 할 단계는 지났소!");
 			break;
+		case GOAL_STEAL:
+			sprintf_s(buf[n++], "%s", kid ? "아무것도 안 했어!" : "그냥 지나가는 길이오. 정말이오.");
+			break;
+		case GOAL_ARREST:
+			sprintf_s(buf[n++], "규칙을 어긴 자를 잡으러 가오. 비키시오.");
+			break;
+		case GOAL_JAILED:
+			sprintf_s(buf[n++], "%s", kid ? "잘못했어요…" : "억울하오. 나는 그냥…");
+			break;
 		default:
 			sprintf_s(buf[n++], "%s", kid ? "그냥 노는 중이야. 심심해." : "잠깐 쉬는 중이오. 쉬는 것도 일이오.");
 			break;
 		}
 	}
+
+	// 쫓기는 사람
+	if (n < max && a.crime >= 0 && a.goal != GOAL_JAILED)
+		sprintf_s(buf[n++], "%s", kid ? "나 혼날 거야…" : "…순찰병이 나를 찾는다더군. 당신은 못 본 거요.");
 
 	// 결손 — 설명하지 않는다. 결과만 말한다 (WORLD.md 8절)
 	if (n < max && a.deficit)

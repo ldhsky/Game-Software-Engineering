@@ -413,7 +413,7 @@ function render() {
 	$("tiles").innerHTML = [
 		tile("챕터", esc(s.story ? s.story.chapterName : "—"), s.story ? `단서 ${s.story.clues}${s.story.ending ? " · 결말 " + esc(s.story.ending) : ""}` : ""),
 		tile("월드 시각", clockText(s.clock), `배속 ×${s.clock ? s.clock.speed : 1} · ${esc(s.mode)}`),
-		tile("주민", c.npc ?? 0, `밖 ${c.npcOutside ?? 0} · 실내 ${(c.npc ?? 0) - (c.npcOutside ?? 0)} · 쓰러짐 ${c.npcDowned ?? 0} · 사망 ${c.npcDead ?? 0} · 적대 ${c.npcHostile ?? 0}`),
+		tile("주민", c.npc ?? 0, `밖 ${c.npcOutside ?? 0} · 실내 ${(c.npc ?? 0) - (c.npcOutside ?? 0)} · 쓰러짐 ${c.npcDowned ?? 0} · 사망 ${c.npcDead ?? 0} · 적대 ${c.npcHostile ?? 0} · 수감 ${c.prisoners ?? 0} · 수배 ${c.wanted ?? 0}`),
 		tile("몹", `${c.mobAlive ?? 0}<span style="font-size:13px;color:var(--dim)"> / ${c.mob ?? 0}</span>`,
 			`사나운 ${c.mobHostile ?? 0} · 추격 중 ${c.mobHunting ?? 0}`),
 		tile("플레이어", `Lv ${p.level ?? "—"}`, `HP ${p.hp ?? 0}/${p.maxHp ?? 0} · 처치 ${p.kills ?? 0} · 카르마 ${p.karma ?? 0}`),

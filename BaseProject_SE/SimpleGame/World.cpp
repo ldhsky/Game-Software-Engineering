@@ -214,6 +214,7 @@ static const Building BUILDINGS[] = {
 	{ -12, 1, PL_SMITHY, "대장간" },
 	{ 15, 9, PL_MILL, "방앗간" },
 	{ 3, -9, PL_ELDER_HOUSE, "촌장 집" },
+	{ 13, -1, PL_JAIL, "감옥" },
 
 	{ -21, -9, PL_HOME, 0 },
 	{ -19, -13, PL_HOME, 0 },
@@ -251,6 +252,7 @@ static const Place PLACES[PL_COUNT] = {
 	{ "목초지", -5.f, 21.f, 2.6f },
 	{ "갱도", 29.f, -12.f, 1.5f },
 	{ "우물", 4.f, 4.2f, 1.0f },
+	{ "감옥", 14.f, 1.f, 1.0f },
 	{ "숲", 0.f, 0.f, 0.f },
 	{ "집", 0.f, 0.f, 0.f },
 };

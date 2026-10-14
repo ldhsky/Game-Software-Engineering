@@ -65,6 +65,14 @@ enum GroundLayer
 	GLY_WATER
 };
 
+// 감옥에서 나온 방법
+enum JailExit
+{
+	JAIL_SERVED = 0,
+	JAIL_BRIBED,
+	JAIL_ESCAPED
+};
+
 class Game
 {
 public:
@@ -192,6 +200,20 @@ private:
 	void DrawStoryOverlay();
 	void DrawEnding();
 
+	/* 마을 규칙과 감옥 (GameLaw.cpp) */
+	int SimMinutes() const;
+	void OpenArrestDialog(int guard);
+	bool ArrestOption(int i, const char** text) const;
+	void ArrestChoose(int pick, int guard);
+	void GoToJail();
+	void LeaveJail(int how);
+	void JailChoose(int pick);
+	void LawUpdate();
+	bool LawTalk(int agent);
+	bool LawInteractPlace();
+	void DrawLawMarkers();
+	void DrawLawHud();
+
 	/* 모니터 메시지 (GameMonitor.cpp) */
 	void WriteMonitorHello(JsonWriter& w);
 	void WriteMonitorSnapshot(JsonWriter& w);
@@ -259,6 +281,12 @@ private:
 	int m_PendingClue = -1;			// 대화가 끝나면 줄 단서
 	int m_AfterChapter = -1;		// 대화가 끝나면 시작할 챕터
 	char m_DialogWho[48] = { 0 };
+
+	/* 감옥 */
+	bool m_Jailed = false;
+	bool m_JailServe = false;	// 형기를 채우는 중 — 배속 ×20
+	float m_JailT = 0.f;		// 남은 형기 (게임 분)
+	int m_JailClock = 0;
 	float m_EntranceX = 31.f, m_EntranceY = 10.f;	 // 유적 입구 (동쪽 성문 밖)			// N — 가까운 주민의 성향·욕구를 본다
 	int m_LineCount = 0, m_LineIdx = 0, m_TalkingTo = -1;
 

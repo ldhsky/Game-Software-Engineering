@@ -194,6 +194,7 @@
     <ClCompile Include="Monitor.cpp" />
     <ClCompile Include="GameMonitor.cpp" />
     <ClCompile Include="GameStory.cpp" />
+    <ClCompile Include="GameLaw.cpp" />
     <ClCompile Include="SceneActors.cpp" />
     <ClCompile Include="Char.cpp" />
     <ClCompile Include="Game.cpp" />

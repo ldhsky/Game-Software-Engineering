@@ -88,6 +88,8 @@ struct Agent
 	int wealth;
 	float wageAcc;		// 시급을 분 단위로 쌓는다
 	bool wantInside;	// 도착하면 건물 안으로 들어간다
+	int crime;			// 수배 중인 죄 (Crime). -1 없음
+	float jailT;		// 남은 형기 (게임 분)
 	int deficit;		// 결손 — 0 없음, 1 숙련(연장을 기억하지 못함)
 	float provoked;		// 플레이어에게 맞았거나 맞는 것을 보고 화가 난 남은 시간 (게임 분)
 	float sawViolence;	// 플레이어의 폭력을 본 뒤 겁먹은 남은 시간 (게임 분)
@@ -172,6 +174,32 @@ public:
 
 	bool DoorOf(int building, float* x, float* y) const;
 
+	/* 마을 규칙과 감옥 */
+	static const int PLAYER_TARGET = -10;	// 체포 대상이 플레이어일 때
+
+	int PlayerCrime() const { return m_PlayerCrime; }
+
+	float PlayerSentence() const { return m_PlayerSentence; }
+
+	void AddPlayerCrime(int crime);
+	void ClearPlayerCrime();
+	void SetPlayerJailed(bool on);
+
+	// 순찰병이 수배된 플레이어 앞에 섰다. 한 번 읽으면 지워진다.
+	bool TakeArrestRequest(int* guard);
+	void ResolveArrest(int guard, int outcome, int coins);
+
+	int Jailer() const { return m_Jailer; }
+
+	bool JailerOnDuty() const;
+	void JailDoor(float* x, float* y) const;
+	int BribePrice(int crime) const;
+	void PayAgent(int i, int coins);
+	int CountPrisoners() const;
+	int CountWanted() const;
+
+	void SetSpeed(int s) { m_Speed = s; }
+
 	bool Visible(int i) const;
 
 	// 짐승이 노릴 수 있는가 — 밖에 서 있고 쓰러지지 않았다
@@ -223,6 +251,15 @@ private:
 	void ReactToPlayer(Agent& a);
 	float PlayerDist(const Agent& a) const;
 
+	int PickMark(const Agent& a) const;
+	int PickWanted(const Agent& g) const;
+	void DoTheft(Agent& a);
+	void Arrest(Agent& g, Agent& c);
+	void ArrestTick(Agent& g);
+	void JailTick(Agent& a);
+	void Release(Agent& a);
+	void CurfewCheck();
+
 	bool TravelTo(Agent& a, float x, float y);
 	bool PickNear(float cx, float cy, float r, float* ox, float* oy);
 	bool PickForest(float* ox, float* oy);
@@ -249,6 +286,13 @@ private:
 	int m_Speed = 1;
 	float m_Px = 0.f, m_Py = 0.f;
 	float m_PendingDmg = 0.f;
+
+	int m_PlayerCrime = -1;
+	float m_PlayerSentence = 0.f;
+	bool m_PlayerJailed = false;
+	int m_ArrestReq = -1;	 // 플레이어 앞에 선 순찰병
+	int m_Jailer = -1;
+	float m_JailX = 14.f, m_JailY = 1.f;
 
 	SimNav m_Nav;
 	unsigned int m_Seed = 1u;

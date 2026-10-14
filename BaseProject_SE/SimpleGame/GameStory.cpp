@@ -538,6 +538,9 @@ bool Game::ChoiceOption(int id, int i, const char** text) const
 		*text = NAME[i];
 		return *text != 0;
 
+	case CHOICE_ARREST:
+		return ArrestOption(i, text);
+
 	case CHOICE_FINAL:
 	{
 		*text = FINAL[i];
@@ -558,7 +561,7 @@ void Game::StoryChoose(int pick)
 	if (!ChoiceOption(id, pick - 1, &text))
 	{
 		if (text)
-			Toast((id == CHOICE_DEBT) ? "동전이 모자란다." : "그 길은 아직 열리지 않았다.");
+			Toast((id == CHOICE_DEBT || id == CHOICE_ARREST) ? "동전이 모자란다." : "그 길은 아직 열리지 않았다.");
 		return;
 	}
 
@@ -663,6 +666,10 @@ void Game::StoryChoose(int pick)
 
 		L[n++] = "「장부 0번. 깊은 유적 끝에 있을 거네. 같은 계단으로 내려가게.」";
 		break;
+
+	case CHOICE_ARREST:
+		ArrestChoose(pick, agent);
+		return;
 
 	case CHOICE_FINAL:
 		m_Story.choice[CS_FINAL] = pick;

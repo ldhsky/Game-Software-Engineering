@@ -120,6 +120,7 @@ enum PlaceKind
 	PL_PASTURE,
 	PL_MINE,
 	PL_WELL,
+	PL_JAIL,
 	PL_FOREST,	 // 울타리 밖 숲. 위치는 쓰는 쪽이 고른다
 	PL_HOME,	 // 자기 집. 에이전트마다 다르다
 	PL_COUNT

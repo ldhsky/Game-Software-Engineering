@@ -28,6 +28,7 @@ BaseProject_SE/
     GameMonitor.cpp       모니터로 나가는 hello·snapshot 메시지 작성
     Story.h               챕터·단서·선택·결말 정의
     GameStory.cpp         챕터 진행, 이야기 대사, 유적 출입, 결말 화면
+    GameLaw.cpp           마을 규칙 — 체포 대화, 감옥, 뒷돈, 탈옥, 게시판
     Monitor/monitor.html  로컬 모니터 페이지. 게임이 / 로 내보낸다
     Shaders/              SolidRect.vs, SolidRect.fs
     Dependencies/         glew, freeglut 헤더와 lib
@@ -302,6 +303,7 @@ overlay / hud / submit / post
   (스탯 블록, 유효 친화도 계산, 태도 판정과 히스테리시스, 파급, 초기 상태, 구현 순서)
 - [docs/MONITOR.md](docs/MONITOR.md) — 로컬 모니터와 JSON 메시지 형식 gsw.monitor.v1
   (전송, hello/snapshot 필드, 버전 규칙, 다른 월드를 붙이는 법)
+- [docs/LAW.md](docs/LAW.md) — 마을 규칙, 도둑질·통금·체포·감옥·뒷돈
 - [docs/CHAPTERS.md](docs/CHAPTERS.md) — 서장~종장 단서형 챕터, 선택, 대체 경로
 - [docs/STORY.md](docs/STORY.md) — 이야기를 초기 조건·규칙·종료 조건으로 적은 명세
   (셈꾼의 구현 제약, 플레이어 장부 항목, 씨앗 5건, 국면 파생, 계시, 결말 5종)

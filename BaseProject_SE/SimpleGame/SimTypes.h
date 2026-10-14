@@ -25,6 +25,7 @@ enum Role
 	ROLE_SHEPHERD,
 	ROLE_MINER,
 	ROLE_WANDERER,
+	ROLE_JAILER,
 	ROLE_COUNT
 };
 
@@ -66,6 +67,9 @@ enum Goal
 	GOAL_REPORT,
 	GOAL_DEFEND,
 	GOAL_CONFRONT,	// 플레이어에게 맞선다 (적대·도발)
+	GOAL_STEAL,		// 남의 돈주머니를 노린다
+	GOAL_ARREST,	// (순찰병) 죄인을 잡아 감옥으로 데려간다
+	GOAL_JAILED,	// 호송되거나 감옥 안에 있다
 	GOAL_COUNT
 };
 
@@ -112,6 +116,35 @@ struct RoleDef
 };
 
 const RoleDef& RoleOf(int role);
+
+// 마을 규칙 (docs/LAW.md)
+enum Crime
+{
+	CR_THEFT = 0,
+	CR_ASSAULT,
+	CR_MURDER,
+	CR_CURFEW,
+	CR_ESCAPE,
+	CR_COUNT
+};
+
+struct LawDef
+{
+	const char* name;	// "절도"
+	const char* rule;	// 게시판 문구
+	int sentence;		// 형기 (게임 분)
+	int fine;			// 벌금 (동전). 뒷돈 값의 바탕
+};
+
+const LawDef& LawOf(int crime);
+
+enum ArrestOutcome
+{
+	ARREST_COMPLY = 0,
+	ARREST_BRIBED,
+	ARREST_BRIBE_FAILED,
+	ARREST_RESIST
+};
 const char* TraitName(int trait);
 const char* NeedName(int need);
 const char* GoalName(int goal);

@@ -62,7 +62,8 @@ enum ChoiceId
 	CHOICE_ELDER = 0,
 	CHOICE_DEBT,
 	CHOICE_NAME,
-	CHOICE_FINAL
+	CHOICE_FINAL,
+	CHOICE_ARREST	// 순찰병 앞 — 따름 / 뒷돈 / 저항
 };
 
 // STORY.md 7절

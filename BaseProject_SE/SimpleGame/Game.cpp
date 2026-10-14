@@ -134,6 +134,13 @@ void Game::OnKeyDown(unsigned char key)
 		return;
 	}
 
+	// 감옥 — 1 형기를 채운다, 2 뒷돈, 3 탈옥
+	if (m_Jailed && m_State == GS_PLAY && key >= '1' && key <= '3')
+	{
+		JailChoose(key - '0');
+		return;
+	}
+
 	// 이야기 선택지 — 대화 마지막 줄에서 1~3
 	if (m_State == GS_DIALOG && m_StoryDialog && m_ChoiceId != CHOICE_NONE && key >= '1' && key <= '3')
 	{
@@ -209,6 +216,8 @@ void Game::Toast(const char* msg)
 
 void Game::TryInteract()
 {
+	if (m_Jailed) return;
+
 	// 덤벼 오는 사람과는 말이 통하지 않는다
 	for (int i = 0; m_Mode == MODE_TUTORIAL && i < m_Sim.Count(); ++i)
 	{
@@ -241,6 +250,8 @@ void Game::TryInteract()
 	}
 
 	// 챕터가 이 사람에게 할 말이 있으면 그쪽이 먼저
+	// 수배 중이면 순찰병에게 자수, 아니면 챕터 대사
+	if (best >= 0 && LawTalk(best)) return;
 	if (best >= 0 && StoryTalk(best)) return;
 
 	if (best >= 0)
@@ -284,6 +295,7 @@ void Game::TryInteract()
 		return;
 	}
 
+	if (LawInteractPlace()) return;
 	if (StoryInteractPlace()) return;
 
 	for (int dy = -1; dy <= 1; ++dy)
@@ -465,6 +477,7 @@ void Game::Update(float dt)
 	if (m_Mode == MODE_LEVEL1 && m_Cleared) OnDungeonExit();
 
 	StoryUpdate(dt);
+	LawUpdate();
 
 	// 씬 갱신은 어떤 조기 반환보다도 앞에 있어야 한다.
 	// 여기를 건너뛰면 월드 변환과 서브트리 경계가 멈춰 컬링이 통째로 무력해진다.
@@ -494,7 +507,7 @@ void Game::Update(float dt)
 		return;
 	}
 
-	UpdateMovement(dt);
+	if (!m_Jailed) UpdateMovement(dt);
 
 	{
 		PROFILE_SCOPE(PROF_SIM_STREAM);
@@ -1331,6 +1344,8 @@ void Game::DrawEnemy(int i)
 
 void Game::DrawPlayer()
 {
+	if (m_Jailed) return;
+
 	float sx, sy;
 	ToScreen(m_PX, m_PY, &sx, &sy);
 	float lr, lg, lb;
@@ -1431,6 +1446,7 @@ void Game::DrawHud()
 			  (int)m_Elapsed % 60, m_Fps);
 	m_F.DrawShadowed(-hw + 22.f, hh - 46.f, buf, 0.56f, 0.58f, 0.55f);
 	DrawVillageInfo();
+	DrawLawHud();
 
 	// 글자는 도형보다 나중에 한꺼번에 그려진다. 대화창 뒤에 숨길 수 없으니 대화 중에는 아예 그리지 않는다.
 	if (m_State != GS_DIALOG) DrawVitals();
@@ -1708,10 +1724,11 @@ void Game::DrawDecalPass()
 
 	float px, py;
 	ToScreen(m_PX, m_PY, &px, &py);
-	m_R->SoftShadow(px + 5.f, py - 1.f, 9.f, 4.4f, 1.f);
+	if (!m_Jailed) m_R->SoftShadow(px + 5.f, py - 1.f, 9.f, 4.4f, 1.f);
 
 	DrawPuffs();
 	DrawStoryMarkers();
+	DrawLawMarkers();
 }
 
 void Game::DrawObjectAt(int tx, int ty)
@@ -1941,6 +1958,7 @@ void Game::UpdateCombat(float dt)
 
 	// 맞서는 주민이 준 피해
 	float npcDmg = (m_Mode == MODE_TUTORIAL) ? m_Sim.TakePlayerDamage() : 0.f;
+	if (m_Jailed) npcDmg = 0.f;
 
 	if (npcDmg > 0.f)
 	{
@@ -2588,6 +2606,8 @@ void Game::UpdateMovement(float dt)
 
 void Game::Dash()
 {
+	if (m_Jailed) return;
+
 	if (m_DashCd > 0.f || m_DashT > 0.f) return;
 
 	// 방향은 누르고 있는 키가 우선이다. 자동 조준이 적을 보고 있어도 따라가지 않는다.
@@ -2669,6 +2689,8 @@ void Game::SpawnBullet(float dx, float dy, bool atNpc)
 // 적이 사거리에 들어오면 알아서 쏜다. 조준도 자동이라 이동에만 집중하면 된다.
 void Game::AutoFire(float dt)
 {
+	if (m_Jailed) return;
+
 	if (m_FireCd > 0.f) m_FireCd -= dt;
 	if (m_Muzzle > 0.f) m_Muzzle -= dt;
 
@@ -2921,7 +2943,7 @@ bool Game::PreyCb(void* ctx, float x, float y, float range, float* tx, float* ty
 	float best = range;
 	bool found = false;
 
-	if (g->m_State != GS_END)
+	if (g->m_State != GS_END && !g->m_Jailed)
 	{
 		float dx = g->m_PX - x, dy = g->m_PY - y;
 		float d = sqrtf(dx * dx + dy * dy);
@@ -3125,6 +3147,8 @@ int Game::FindHostileNpc(float range, float* dist) const
 // F — 가장 가까운 주민을 일부러 쏜다. 자동 사격은 적대하지 않는 주민을 겨누지 않는다.
 void Game::AttackNpc()
 {
+	if (m_Jailed) return;
+
 	if (m_FireCd > 0.f) return;
 
 	int best = -1;
@@ -3180,9 +3204,18 @@ void Game::PlayerDown()
 	}
 	else
 	{
+		m_Sim.OnPlayerDown();
+
+		// 수배 중에 쓰러지면 감옥에서 깨어난다
+		if (m_Sim.PlayerCrime() >= 0)
+		{
+			m_Stats.hp = m_Stats.maxHp / 2;
+			GoToJail();
+			return;
+		}
+
 		m_PX = (float)World::START_X;
 		m_PY = (float)World::START_Y;
-		m_Sim.OnPlayerDown();
 	}
 
 	m_VX = 0.f;
