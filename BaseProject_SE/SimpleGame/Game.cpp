@@ -579,93 +579,314 @@ float Game::ToneAt(int i, int j)
 	return m_ToneCache[k];
 }
 
-void Game::DrawGround(int tx, int ty, float sx, float sy, float lr, float lg, float lb)
+// 지면 종류의 기본 색
+static void GroundBaseColor(unsigned char g, float* r, float* gg, float* b)
 {
-	unsigned char g = MapG(tx, ty);
-
-	float r, gg, b;
-
 	switch (g)
 	{
 	case G_PATH:
-		r = 0.238f;
-		gg = 0.206f;
-		b = 0.164f;
+		*r = 0.238f;
+		*gg = 0.206f;
+		*b = 0.164f;
 		break;
 	case G_DIRT:
-		r = 0.198f;
-		gg = 0.172f;
-		b = 0.140f;
+		*r = 0.198f;
+		*gg = 0.172f;
+		*b = 0.140f;
 		break;
 	case G_PLAZA:
-		r = 0.252f;
-		gg = 0.240f;
-		b = 0.216f;
+		*r = 0.252f;
+		*gg = 0.240f;
+		*b = 0.216f;
 		break;
 	case G_SHORE:
-		r = 0.214f;
-		gg = 0.202f;
-		b = 0.168f;
+		*r = 0.214f;
+		*gg = 0.202f;
+		*b = 0.168f;
 		break;
 	case G_MARSH:
-		r = 0.106f;
-		gg = 0.138f;
-		b = 0.116f;
+		*r = 0.106f;
+		*gg = 0.138f;
+		*b = 0.116f;
 		break;
 	case G_WATER:
-		r = 0.048f;
-		gg = 0.098f;
-		b = 0.156f;
+		*r = 0.048f;
+		*gg = 0.098f;
+		*b = 0.156f;
 		break;
 	default:
-		r = 0.116f;
-		gg = 0.162f;
-		b = 0.124f;
+		*r = 0.116f;
+		*gg = 0.162f;
+		*b = 0.124f;
 		break;
 	}
+}
 
-	// 안개는 타일 중심 한 번, 조명은 호출자가 이미 계산해 넘겨준다
+// 타일 안의 점 (u, v) 의 색. 꼭짓점 색 네 개를 쌍선형 보간한다. u, v 는 타일 중심 기준 -0.5 .. 0.5.
+// 꼭짓점 순서는 DrawGround 의 CI/CJ 와 같다 — c0 (+,+)  c1 (-,+)  c2 (-,-)  c3 (+,-)
+static void Bilerp(const float* c, float u, float v, float* out)
+{
+	float a = u + 0.5f, b = v + 0.5f;
+
+	for (int k = 0; k < 4; ++k)
+	{
+		float hi = c[4 + k] * (1.f - a) + c[0 + k] * a;
+		float lo = c[8 + k] * (1.f - a) + c[12 + k] * a;
+		out[k] = lo * (1.f - b) + hi * b;
+	}
+}
+
+// 사각형 하나를 문턱값으로 잘라 안쪽 다각형을 얻는다 (마칭 스퀘어).
+// 입력 4점, 출력은 볼록 다각형 최대 8점. 안장점(대각선 두 점만 안)은 한 덩어리로 이어 붙인다.
+static int ClipCell(const float* px, const float* py, const float* v, float* ox, float* oy)
+{
+	const float T = 0.5f;
+	int n = 0;
+
+	for (int i = 0; i < 4; ++i)
+	{
+		int j = (i + 1) & 3;
+		bool in = v[i] >= T, jn = v[j] >= T;
+
+		if (in)
+		{
+			ox[n] = px[i];
+			oy[n] = py[i];
+			++n;
+		}
+
+		if (in != jn)
+		{
+			float t = (T - v[i]) / (v[j] - v[i]);
+			ox[n] = px[i] + (px[j] - px[i]) * t;
+			oy[n] = py[i] + (py[j] - py[i]) * t;
+			++n;
+		}
+	}
+
+	return n;
+}
+
+// 화면 범위 지면 종류를 한 번에 읽어 둔다. 경계 부드럽게 하기가 한 타일에 9~16번씩 조회한다.
+void Game::CacheGround()
+{
+	m_GX0 = m_MinX - 2;
+	m_GY0 = m_MinY - 2;
+	m_GW = m_MaxX - m_MinX + 5;
+	m_GH = m_MaxY - m_MinY + 5;
+
+	m_GridG.resize((size_t)m_GW * m_GH);
+
+	for (int y = 0; y < m_GH; ++y)
+	{
+		for (int x = 0; x < m_GW; ++x) m_GridG[(size_t)y * m_GW + x] = MapG(m_GX0 + x, m_GY0 + y);
+	}
+}
+
+unsigned char Game::GridG(int x, int y)
+{
+	int gx = x - m_GX0, gy = y - m_GY0;
+	if (gx < 0 || gy < 0 || gx >= m_GW || gy >= m_GH) return MapG(x, y);
+
+	return m_GridG[(size_t)gy * m_GW + gx];
+}
+
+static bool InLayer(int layer, unsigned char g)
+{
+	if (layer == GLY_PATH) return g == G_PATH;
+	if (layer == GLY_SHORE) return g == G_SHORE || g == G_WATER;
+
+	return g == G_WATER;
+}
+
+// 반 타일 격자점 (hx/2, hy/2) 에서 이 층이 차지하는 정도 0..1.
+// 반경 1.5 타일의 텐트 커널로 주변 타일을 섞는다 — 계단 모양이 둥근 등고선이 된다.
+// 경계에 걸린 값만 해시로 조금 흔들어, 곧은 물가도 자연스럽게 일렁이게 한다.
+float Game::LayerField(int layer, int hx, int hy)
+{
+	float wx = hx * 0.5f, wy = hy * 0.5f;
+	int x0 = (int)floorf(wx) - 1, y0 = (int)floorf(wy) - 1;
+	float sum = 0.f, wsum = 0.f;
+
+	for (int y = y0; y <= y0 + 3; ++y)
+	{
+		float ky = 1.f - fabsf(wy - y) / 1.5f;
+		if (ky <= 0.f) continue;
+
+		for (int x = x0; x <= x0 + 3; ++x)
+		{
+			float kx = 1.f - fabsf(wx - x) / 1.5f;
+			if (kx <= 0.f) continue;
+
+			float k = kx * ky;
+			wsum += k;
+			if (InLayer(layer, GridG(x, y))) sum += k;
+		}
+	}
+
+	float v = (wsum > 0.f) ? sum / wsum : 0.f;
+
+	if (v > 0.2f && v < 0.8f)
+	{
+		float j = ((Hsh(hx, hy, 31 + layer) & 1023) / 1023.f - 0.5f) * 0.14f;
+		v += j;
+	}
+
+	return v;
+}
+
+// 이 타일 꼭짓점 네 개의 색 — 톤, 안개, 조명 포함
+void Game::GroundCorners(unsigned char g, int tx, int ty, float lr, float lg, float lb, float* c)
+{
+	float r, gg, b;
+	GroundBaseColor(g, &r, &gg, &b);
+
 	float t = FogT((float)tx, (float)ty);
 
-	// 꼭짓점 색만 따로 — 인접 타일과 값을 공유하므로 경계가 사라진다
 	static const int CI[4] = { 0, -1, -1, 0 };
 	static const int CJ[4] = { 0, 0, -1, -1 };
-	float c[16];
 
 	for (int i = 0; i < 4; ++i)
 	{
 		float k = 0.80f + ToneAt(tx + CI[i], ty + CJ[i]) * 0.42f;
-		float rr = r * k, rg = gg * k, rb = b * k;
 
-		if (g == G_WATER)
-		{
-			float wx = tx + CI[i] + 0.5f, wy = ty + CJ[i] + 0.5f;
-			float w = sinf(m_Time * 0.85f + (wx + wy) * 0.52f) * 0.020f +
-					  sinf(m_Time * 1.75f - (wx - wy) * 0.33f) * 0.013f;
-			rr += w;
-			rg += w * 1.15f;
-			rb += w * 1.9f;
-		}
-
-		c[i * 4 + 0] = Lerp(rr, FOG_R, t) + lr;
-		c[i * 4 + 1] = Lerp(rg, FOG_G, t) + lg;
-		c[i * 4 + 2] = Lerp(rb, FOG_B, t) + lb;
+		c[i * 4 + 0] = Lerp(r * k, FOG_R, t) + lr;
+		c[i * 4 + 1] = Lerp(gg * k, FOG_G, t) + lg;
+		c[i * 4 + 2] = Lerp(b * k, FOG_B, t) + lb;
 		c[i * 4 + 3] = 1.f;
 	}
+}
 
-	if (g == G_WATER)
+// 길·물가·물 타일 아래에 깔 땅 — 둘레에서 가장 흔한 땅 종류
+unsigned char Game::Underlay(int tx, int ty)
+{
+	int cnt[8] = { 0 };
+
+	for (int dy = -1; dy <= 1; ++dy)
 	{
-		// 물결과 커스틱은 프래그먼트 셰이더가 그린다. UV 로 월드 좌표를 넘겨 타일 경계를 없앤다.
-		float inten = (1.f - t) + lr * 0.5f;
-		m_R->FxDiamond(1, sx, sy, Iso::TILE_W, Iso::TILE_H, (float)tx - 0.5f, (float)ty - 0.5f,
-					   (float)tx + 0.5f, (float)ty + 0.5f, 0.f, inten, 1.f, 1.f, 1.f, 1.f);
+		for (int dx = -1; dx <= 1; ++dx)
+		{
+			unsigned char g = GridG(tx + dx, ty + dy);
+			if (g == G_GRASS || g == G_DIRT || g == G_MARSH || g == G_PLAZA) ++cnt[g];
+		}
+	}
 
-		if (t > 0.f) m_R->Diamond(sx, sy, Iso::TILE_W, Iso::TILE_H, FOG_R, FOG_G, FOG_B, t * 0.9f);
+	unsigned char best = G_GRASS;
+	for (int g = 0; g < 8; ++g)
+		if (cnt[g] > cnt[best]) best = (unsigned char)g;
 
+	return best;
+}
+
+// 층 하나 — 길, 물가 모래, 물. 타일 경계가 아니라 부드러운 등고선을 따라 그린다.
+void Game::DrawGroundLayer(int layer, int tx, int ty, float sx, float sy, float lr, float lg, float lb)
+{
+	// 3x3 이웃만 보면 된다 — 커널 반경이 1.5 라 타일 안 격자점은 이웃 밖을 보지 않는다
+	int in = 0;
+	for (int dy = -1; dy <= 1; ++dy)
+		for (int dx = -1; dx <= 1; ++dx)
+			if (InLayer(layer, GridG(tx + dx, ty + dy))) ++in;
+
+	if (in == 0) return;
+
+	bool water = (layer == GLY_WATER);
+	float t = FogT((float)tx, (float)ty);
+	float inten = (1.f - t) + lr * 0.5f;
+
+	float c[16];
+	if (!water) GroundCorners(layer == GLY_PATH ? G_PATH : G_SHORE, tx, ty, lr, lg, lb, c);
+
+	// 이웃까지 전부 이 층이면 타일 하나를 통째로
+	if (in == 9)
+	{
+		if (water)
+			m_R->FxDiamond(1, sx, sy, Iso::TILE_W, Iso::TILE_H, (float)tx - 0.5f, (float)ty - 0.5f,
+						   (float)tx + 0.5f, (float)ty + 0.5f, 0.f, inten, 1.f, 1.f, 1.f, 1.f);
+		else
+			m_R->Diamond4(sx, sy, Iso::TILE_W, Iso::TILE_H, c);
 		return;
 	}
 
-	m_R->Diamond4(sx, sy, Iso::TILE_W, Iso::TILE_H, c);
+	// 반 타일 격자 3x3. L[a][b] 는 월드 (tx - 0.5 + a*0.5, ty - 0.5 + b*0.5)
+	float L[3][3];
+	for (int a = 0; a < 3; ++a)
+		for (int b = 0; b < 3; ++b) L[a][b] = LayerField(layer, 2 * tx - 1 + a, 2 * ty - 1 + b);
+
+	// 작은 칸 네 개를 각각 잘라 그린다
+	for (int a = 0; a < 2; ++a)
+	{
+		for (int b = 0; b < 2; ++b)
+		{
+			float u0 = -0.5f + a * 0.5f, v0 = -0.5f + b * 0.5f;
+			float pu[4] = { u0, u0 + 0.5f, u0 + 0.5f, u0 };
+			float pv[4] = { v0, v0, v0 + 0.5f, v0 + 0.5f };
+			float val[4] = { L[a][b], L[a + 1][b], L[a + 1][b + 1], L[a][b + 1] };
+
+			float ou[8], ov[8];
+			int n = ClipCell(pu, pv, val, ou, ov);
+			if (n < 3) continue;
+
+			float px[8], py[8];
+			for (int i = 0; i < n; ++i)
+			{
+				ToScreen(tx + ou[i], ty + ov[i], &px[i], &py[i]);
+			}
+
+			for (int i = 1; i + 1 < n; ++i)
+			{
+				int k[3] = { 0, i, i + 1 };
+
+				if (water)
+				{
+					float xy[6], uv[6];
+					for (int m = 0; m < 3; ++m)
+					{
+						xy[m * 2] = px[k[m]];
+						xy[m * 2 + 1] = py[k[m]];
+						uv[m * 2] = tx + ou[k[m]];
+						uv[m * 2 + 1] = ty + ov[k[m]];
+					}
+
+					m_R->FxTri(1, xy, uv, 0.f, inten, 1.f, 1.f, 1.f, 1.f);
+				}
+				else
+				{
+					float col[12];
+					for (int m = 0; m < 3; ++m) Bilerp(c, ou[k[m]], ov[k[m]], col + m * 4);
+
+					m_R->TriC(px[k[0]], py[k[0]], px[k[1]], py[k[1]], px[k[2]], py[k[2]], col);
+				}
+			}
+		}
+	}
+}
+
+void Game::DrawGround(int tx, int ty, float sx, float sy, float lr, float lg, float lb)
+{
+	unsigned char g = GridG(tx, ty);
+
+	// 깊은 물 한가운데 — 아래 땅도 모래도 보이지 않는다
+	bool deep = true;
+	for (int dy = -1; dy <= 1 && deep; ++dy)
+		for (int dx = -1; dx <= 1 && deep; ++dx)
+			if (GridG(tx + dx, ty + dy) != G_WATER) deep = false;
+
+	if (!deep)
+	{
+		// 길·물가·물은 둥근 층으로 덮으므로, 그 아래에는 둘레의 땅을 깐다
+		unsigned char base = g;
+		if (g == G_PATH || g == G_SHORE || g == G_WATER) base = Underlay(tx, ty);
+
+		float c[16];
+		GroundCorners(base, tx, ty, lr, lg, lb, c);
+		m_R->Diamond4(sx, sy, Iso::TILE_W, Iso::TILE_H, c);
+
+		DrawGroundLayer(GLY_PATH, tx, ty, sx, sy, lr, lg, lb);
+		DrawGroundLayer(GLY_SHORE, tx, ty, sx, sy, lr, lg, lb);
+	}
+
+	// 물은 셰이더가 그린다 (FX 큐 — 같은 큐의 도형 위에 얹힌다)
+	DrawGroundLayer(GLY_WATER, tx, ty, sx, sy, lr, lg, lb);
 }
 
 void Game::DrawGroundDetail(int tx, int ty, float sx, float sy)
@@ -1409,6 +1630,8 @@ void Game::ComputeVisibleRange()
 void Game::DrawTerrainPass()
 {
 	m_R->SetQueue(RQ_GROUND);
+
+	CacheGround();
 
 	int drawn = 0;
 

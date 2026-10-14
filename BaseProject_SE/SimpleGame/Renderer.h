@@ -45,6 +45,9 @@ public:
 			  float r, float g, float b, float a = 1.f);
 	void QuadC(float x0, float y0, float x1, float y1, float x2, float y2, float x3, float y3,
 			   const float* rgba4);
+
+	// 꼭짓점마다 색이 다른 삼각형. rgba3 = 12 floats
+	void TriC(float x0, float y0, float x1, float y1, float x2, float y2, const float* rgba3);
 	void IsoBox(float sx, float sy, float hw, float hh, float height, float r, float g, float b,
 				float a = 1.f);
 	void Ellipse(float cx, float cy, float rw, float rh, int segs, float r, float g, float b,
@@ -58,6 +61,10 @@ public:
 				float v1, float seed, float inten, float r, float g, float b, float a);
 	void FxDiamond(int mode, float cx, float cy, float w, float h, float u0, float v0, float u1,
 				   float v1, float seed, float inten, float r, float g, float b, float a);
+
+	// 셰이더 효과 삼각형. xy·uv 는 각각 6 floats (꼭짓점 셋)
+	void FxTri(int mode, const float* xy, const float* uv, float seed, float inten, float r, float g,
+			   float b, float a);
 
 	GLuint CreateAlphaTexture(int w, int h);
 	void UpdateAlphaTexture(GLuint tex, int x, int y, int w, int h, const unsigned char* px);

@@ -501,6 +501,22 @@ void Renderer::QuadC(float x0, float y0, float x1, float y1, float x2, float y2,
 	PushV(q, x3, y3, c[12], c[13], c[14], c[15]);
 }
 
+void Renderer::TriC(float x0, float y0, float x1, float y1, float x2, float y2, const float* c)
+{
+	int q = m_Q;
+	if (m_SN[q] + 18 > m_SCap) FlushThrough(q);
+
+	PushV(q, x0, y0, c[0], c[1], c[2], c[3]);
+	PushV(q, x1, y1, c[4], c[5], c[6], c[7]);
+	PushV(q, x2, y2, c[8], c[9], c[10], c[11]);
+}
+
+void Renderer::FxTri(int mode, const float* xy, const float* uv, float seed, float inten, float r,
+					 float g, float b, float a)
+{
+	for (int i = 0; i < 3; ++i) PushFx(xy[i * 2], xy[i * 2 + 1], uv[i * 2], uv[i * 2 + 1], mode, seed, inten, r, g, b, a);
+}
+
 void Renderer::Rect(float cx, float cy, float w, float h, float r, float g, float b, float a)
 {
 	float hw = w * 0.5f;

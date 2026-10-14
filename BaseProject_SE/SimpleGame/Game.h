@@ -57,6 +57,14 @@ struct Puff
 	int type;	// 0 먼지 1 물결
 };
 
+// 둥글게 그리는 지면 층 — 아래부터 길, 물가 모래, 물
+enum GroundLayer
+{
+	GLY_PATH = 0,
+	GLY_SHORE,
+	GLY_WATER
+};
+
 class Game
 {
 public:
@@ -139,6 +147,14 @@ private:
 
 	float ToneAt(int i, int j);
 	void DrawGround(int tx, int ty, float sx, float sy, float lr, float lg, float lb);
+
+	/* 지면 경계를 둥글게 — 길, 물가 모래, 물을 등고선으로 그린다 */
+	void CacheGround();
+	unsigned char GridG(int x, int y);
+	float LayerField(int layer, int hx, int hy);
+	void GroundCorners(unsigned char g, int tx, int ty, float lr, float lg, float lb, float* c);
+	unsigned char Underlay(int tx, int ty);
+	void DrawGroundLayer(int layer, int tx, int ty, float sx, float sy, float lr, float lg, float lb);
 	void DrawGroundDetail(int tx, int ty, float sx, float sy);
 	void DrawShadow(int tx, int ty, float sx, float sy);
 	void DrawObject(int tx, int ty, float sx, float sy);
@@ -287,6 +303,9 @@ private:
 	int m_ToneStamp[TC * TC];
 	int m_Frame = 0;
 	int m_TCX0 = 0, m_TCY0 = 0;
+
+	std::vector<unsigned char> m_GridG;	  // 화면 범위 지면 종류 (프레임마다)
+	int m_GX0 = 0, m_GY0 = 0, m_GW = 0, m_GH = 0;
 	float m_CullX = 0.f, m_CullY = 0.f;
 	bool m_LogDraw = true;   // P 키로 콘솔 출력을 끈다
 	bool m_DumpNext = false;   // I 키. 렌더가 끝난 뒤에 찍어야 렌더 카운터가 채워져 있다
