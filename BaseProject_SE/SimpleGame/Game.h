@@ -108,6 +108,34 @@ enum ModelSlot
 	MD_COUNT
 };
 
+// 3D 사람 — 파츠 조합과 틴트 (Models/humanoid.gsk)
+struct HumanLook
+{
+	int parts[16];
+	int n;
+	float tint[10][4];
+	float scale, width;
+};
+
+// 애니메이션 상태 — 지금 클립과, 막 바뀌었으면 이전 클립을 잠깐 섞는다
+struct AnimState
+{
+	int clip = -1, prev = -1;
+	float t = 0.f, prevT = 0.f, blend = 0.f;
+	float lastX = 0.f, lastY = 0.f, speed = 0.f;
+	float attack = 0.f;	   // 남은 공격 동작 시간
+	bool init = false;
+};
+
+enum HumanClip
+{
+	HC_IDLE = 0,
+	HC_WALK,
+	HC_RUN,
+	HC_ATTACK,
+	HC_COUNT
+};
+
 // 감옥에서 나온 방법
 enum JailExit
 {
@@ -210,6 +238,8 @@ private:
 	void DrawShadow(int tx, int ty, float sx, float sy);
 	void DrawObject(int tx, int ty, float sx, float sy);
 	bool DrawObject3D(int tx, int ty, unsigned char o, float sx, float sy);
+	void BuildHumanLook(const Agent* a, const CharStyle& st, unsigned int seed, HumanLook* out);
+	bool DrawHuman3D(const HumanLook& look, AnimState& an, float x, float y, float dirX, float dirY);
 	void DrawBuilding3D(int tx, int ty, float sx, float sy, float mul, float addR, float addG, float addB);
 	bool HouseAnchor(int tx, int ty);
 	void DrawItem(const Item& it);
@@ -313,6 +343,14 @@ private:
 
 	CharStyle m_PlayerStyle;
 	CharStyle m_NpcStyle[SimWorld::MAX_AGENTS];
+
+	int m_HumanSet = -1;
+	int m_HClip[HC_COUNT];
+	HumanLook m_PlayerLook;
+	HumanLook m_NpcLook[SimWorld::MAX_AGENTS];
+	AnimState m_PlayerAnim;
+	AnimState m_NpcAnim[SimWorld::MAX_AGENTS];
+	float m_FrameDt = 0.016f;
 
 	bool m_Keys[256] = { false };
 

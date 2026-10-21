@@ -94,6 +94,12 @@ void Game::Init(Renderer* renderer, int windowW, int windowH)
 		}
 
 		for (int d = 0; d < 32; ++d) m_DecoModel[d] = (d < World_DecoCount()) ? m_R->FindModel(World_DecoName(d)) : -1;
+
+		// 사람 — 파츠를 골라 입히는 스킨 모델. 없으면 예전 그림
+		static const char* const CLIPS[HC_COUNT] = { "idle", "walk", "run", "attack" };
+		m_HumanSet = m_R->LoadSkin("Models/humanoid.gsk");
+
+		for (int c = 0; c < HC_COUNT; ++c) m_HClip[c] = m_R->FindClip(m_HumanSet, CLIPS[c]);
 	}
 
 	m_F.Init(m_R, 17);
@@ -442,6 +448,7 @@ void Game::Update(float dt)
 	P.Begin(PROF_SIM);
 
 	m_Time += dt;
+	m_FrameDt = dt;
 	if (m_R) m_R->SetTime(m_Time);
 	m_FpsAcc += dt;
 	++m_FpsFrames;
@@ -1556,8 +1563,12 @@ void Game::DrawNpc(int i)
 	}
 	else
 	{
-		DrawHuman(*m_R, sx, sy, a.dirX, a.dirY, a.walk, a.moving, m_NpcStyle[i], lr, lg, lb,
-				  m_Time + a.id * 0.7f);
+		// 맞섰거나 짐승을 쳤다 — 방금 때린 순간이면 공격 동작
+		if (a.fxT > 0.15f && m_NpcAnim[i].attack <= 0.f) m_NpcAnim[i].attack = 0.9f;
+
+		if (!DrawHuman3D(m_NpcLook[i], m_NpcAnim[i], a.x, a.y, a.dirX, a.dirY))
+			DrawHuman(*m_R, sx, sy, a.dirX, a.dirY, a.walk, a.moving, m_NpcStyle[i], lr, lg, lb,
+					  m_Time + a.id * 0.7f);
 	}
 
 	CharSetFog(0.f, 0.f, 0.f, 0.f);
@@ -1681,7 +1692,276 @@ void Game::DrawPlayer()
 	float lr, lg, lb;
 	LightAt(sx, sy + 20.f, &lr, &lg, &lb);
 	CharSetFog(0.f, 0.f, 0.f, 0.f);
-	DrawHuman(*m_R, sx, sy, m_FaceX, m_FaceY, m_Walk, m_Moving, m_PlayerStyle, lr, lg, lb, m_Time);
+
+	if (!DrawHuman3D(m_PlayerLook, m_PlayerAnim, m_PX, m_PY, m_FaceX, m_FaceY))
+		DrawHuman(*m_R, sx, sy, m_FaceX, m_FaceY, m_Walk, m_Moving, m_PlayerStyle, lr, lg, lb, m_Time);
+}
+
+/* ---------- 3D 사람 ---------- */
+
+// 슬롯마다 하나씩 — 직책이 정하는 것(순찰병 투구·창 …)을 먼저, 나머지는 씨앗으로 고른다.
+// 파츠 이름은 Resource/Characters/Humanoid/humanoid_parts.json
+void Game::BuildHumanLook(const Agent* a, const CharStyle& st, unsigned int seed, HumanLook* out)
+{
+	HumanLook& L = *out;
+	L.n = 0;
+
+	for (int k = 0; k < 10; ++k)
+		for (int c = 0; c < 4; ++c) L.tint[k][c] = 0.f;
+
+	if (m_HumanSet < 0) return;
+
+	unsigned int h = seed * 2654435761u + 17u;
+	auto pick = [&](int n) {
+		h = h * 1664525u + 1013904223u;
+		return (int)((h >> 16) % (unsigned int)n);
+	};
+
+	const char* HEAD[3] = { "head_01", "head_02", "head_03" };
+	const char* FACE[3] = { "face_01", "face_02", "face_03" };
+	const char* HAIR[3] = { "hair_01", "hair_02", "hair_03" };
+	const char* TORSO[3] = { "torso_01", "torso_02", "torso_03" };
+	const char* ARMS[3] = { "arms_01", "arms_02", "arms_03" };
+	const char* HANDS[2] = { "hands_01", "hands_02" };
+	const char* LEGS[2] = { "legs_01", "legs_02" };
+	const char* FEET[3] = { "feet_01", "feet_02", "feet_04" };
+
+	const char* head = HEAD[pick(3)];
+	const char* face = FACE[pick(3)];
+	const char* hair = HAIR[pick(3)];
+	const char* hat = 0;
+	const char* torso = TORSO[pick(3)];
+	const char* arms = ARMS[pick(3)];
+	const char* hands = HANDS[pick(2)];
+	const char* legs = LEGS[pick(2)];
+	const char* feet = FEET[pick(3)];
+	const char* back = 0;
+	const char* weapon = 0;
+	const char* offhand = 0;
+
+	// 옛 그림의 모자 표시를 그대로 따른다 — 1 두건 2 챙모자 3 후드
+	if (st.hat == 1 || st.hat == 3) hat = "hat_01";
+	if (st.hat == 2) hat = "hat_02";
+
+	int role = a ? a->role : -1;
+
+	switch (role)
+	{
+	case ROLE_GUARD:
+		hat = "hat_03";
+		torso = "torso_04";
+		arms = "arms_04";
+		hands = "hands_03";
+		legs = "legs_03";
+		feet = "feet_03";
+		weapon = "weapon_spear";
+		offhand = "shield_02";
+		break;
+	case ROLE_JAILER:
+		hat = "hat_03";
+		torso = "torso_04";
+		arms = "arms_04";
+		legs = "legs_03";
+		feet = "feet_03";
+		weapon = "weapon_hammer";
+		offhand = "lantern_L";
+		break;
+	case ROLE_HUNTER:
+		back = "back_03";
+		weapon = "weapon_spear";
+		break;
+	case ROLE_SMITH:
+	case ROLE_MINER:
+		weapon = "weapon_hammer";
+		break;
+	case ROLE_WOODSMAN:
+		weapon = "weapon_axe";
+		break;
+	case ROLE_PRIEST:
+		hat = "hat_01";
+		torso = "torso_02";
+		weapon = "weapon_staff";
+		break;
+	case ROLE_ELDER:
+		face = "face_03";
+		back = "back_02";
+		weapon = "weapon_staff";
+		break;
+	case ROLE_CRONE:
+		hat = "hat_01";
+		weapon = "weapon_staff";
+		break;
+	case ROLE_WANDERER:
+		hat = "hat_01";
+		face = "face_04";	 // 빛나는 눈과 흉터 — 값을 치르지 않은 사람
+		back = "back_02";
+		weapon = "weapon_torch";
+		break;
+	case ROLE_PEDDLER:
+		back = "back_02";
+		break;
+	case ROLE_FISHER:
+	case ROLE_FARMER:
+	case ROLE_SHEPHERD:
+		if (!hat) hat = "hat_02";
+		break;
+	default:
+		break;
+	}
+
+	if (a && a->age == AGE_ELDER && role != ROLE_GUARD) face = "face_03";
+	if (a && a->age == AGE_CHILD)
+	{
+		weapon = 0;
+		offhand = 0;
+		back = 0;
+		face = "face_01";
+	}
+
+	// 플레이어 — 지팡이로 쏘는 길손. 망토를 두른다
+	if (!a)
+	{
+		head = "head_01";
+		face = "face_01";
+		hair = "hair_01";
+		hat = "hat_01";
+		torso = "torso_03";
+		arms = "arms_03";
+		hands = "hands_02";
+		legs = "legs_01";
+		feet = "feet_02";
+		back = "back_01";
+		weapon = "weapon_staff";
+	}
+
+	// 후드·투구는 머리카락을 덮는다 (humanoid_parts.json 의 hides)
+	if (hat && (strcmp(hat, "hat_01") == 0 || strcmp(hat, "hat_03") == 0)) hair = 0;
+
+	const char* list[12] = { head, face, hair, hat, torso, arms, hands, legs, feet, back, weapon, offhand };
+
+	for (int i = 0; i < 12; ++i)
+	{
+		if (!list[i]) continue;
+
+		int p = m_R->FindSkinPart(m_HumanSet, list[i]);
+		if (p >= 0 && L.n < 16) L.parts[L.n++] = p;
+	}
+
+	// 틴트 — 옛 그림과 같은 색. 슬롯 1 피부 2 머리 3 옷 4 단 5 포인트 (export_engine.py TINT_SLOTS)
+	auto set = [&](int slot, const float* c) {
+		L.tint[slot][0] = c[0];
+		L.tint[slot][1] = c[1];
+		L.tint[slot][2] = c[2];
+		L.tint[slot][3] = 1.f;
+	};
+
+	set(1, st.skin);
+	set(2, st.hair);
+	set(3, st.cloth);
+	set(4, st.cloak);
+	set(5, st.accent);
+
+	// 키 — 1.75m 모델을 옛 그림 크기(약 37px)에 맞춘다. 체격은 옆으로만 퍼진다
+	static const float WIDTH[4] = { 0.88f, 1.f, 1.12f, 1.24f };
+	L.scale = 1.3f * st.height;
+	L.width = WIDTH[(st.build >= 0 && st.build < 4) ? st.build : 1];
+}
+
+bool Game::DrawHuman3D(const HumanLook& look, AnimState& an, float x, float y, float dirX, float dirY)
+{
+	if (m_HumanSet < 0 || look.n == 0 || m_HClip[HC_IDLE] < 0) return false;
+
+	float dt = m_FrameDt;
+
+	// 실제로 얼마나 빨리 움직이는지 — 위치 차이로 잰다 (배속·도주·질주가 모두 들어간다)
+	if (!an.init)
+	{
+		an.lastX = x;
+		an.lastY = y;
+		an.init = true;
+	}
+
+	float mv = sqrtf((x - an.lastX) * (x - an.lastX) + (y - an.lastY) * (y - an.lastY));
+	an.lastX = x;
+	an.lastY = y;
+
+	float sp = (dt > 0.0001f) ? mv / dt : 0.f;
+	if (mv > 3.f) sp = 0.f;	  // 순간이동 (감옥, 집에서 나옴)
+	an.speed += (sp - an.speed) * 0.25f;
+
+	// 클립 고르기 — 걷기 클립은 1.4m/s, 달리기는 4.5m/s 기준이다. 1타일 = 2m, 모델 배율만큼 보폭이 크다
+	int want = HC_IDLE;
+	float metres = an.speed * 2.f;
+	float stride = look.scale;
+	float rate = 1.f;
+
+	// 공격 동작은 서 있을 때만 — 달리면서 쏘면 다리는 계속 달린다
+	if (an.attack > 0.f) an.attack -= dt;
+
+	if (an.attack > 0.f && metres < 3.f)
+		want = HC_ATTACK;
+	else if (metres > 5.5f)
+	{
+		want = HC_RUN;
+		rate = metres / (4.5f * stride);
+	}
+	else if (metres > 0.3f)
+	{
+		want = HC_WALK;
+		rate = metres / (1.4f * stride) * 0.55f;	// 마을 사람 걸음이 빨라 보폭을 조금 크게
+	}
+
+	if (rate < 0.6f) rate = 0.6f;
+	if (rate > 2.2f) rate = 2.2f;
+
+	int clip = m_HClip[want] >= 0 ? m_HClip[want] : m_HClip[HC_IDLE];
+
+	if (clip != an.clip)
+	{
+		an.prev = an.clip;
+		an.prevT = an.t;
+		an.blend = (an.prev >= 0) ? 1.f : 0.f;
+		an.clip = clip;
+		an.t = 0.f;
+	}
+
+	an.t += dt * rate;
+	an.prevT += dt;
+	an.blend -= dt / 0.18f;
+	if (an.blend < 0.f) an.blend = 0.f;
+
+	Renderer::SkinDraw d;
+	d.set = m_HumanSet;
+	d.partN = look.n;
+	for (int i = 0; i < look.n; ++i) d.parts[i] = look.parts[i];
+
+	d.clipA = an.clip;
+	d.tA = an.t;
+	d.clipB = an.prev;
+	d.tB = an.prevT;
+	d.blend = an.blend;
+
+	d.x = x;
+	d.y = y;
+	d.z = 0.f;
+
+	// 모델의 앞은 엔진 +y — (dirX, dirY) 를 보도록 돌린다
+	float l = sqrtf(dirX * dirX + dirY * dirY);
+	d.yaw = (l > 0.001f) ? atan2f(-dirX / l, dirY / l) : 0.f;
+
+	d.scale = look.scale;
+	d.width = look.width;
+
+	for (int k = 0; k < 10; ++k)
+		for (int c = 0; c < 4; ++c) d.tint[k][c] = look.tint[k][c];
+
+	float sx, sy;
+	ToScreen(x, y, &sx, &sy);
+	MeshTint(x, y, sx, sy, &d.mul, &d.addR, &d.addG, &d.addB);
+	d.alpha = 1.f;
+
+	m_R->DrawSkinned(d);
+	return true;
 }
 
 /* ---------- 이펙트 ---------- */
@@ -3045,6 +3325,9 @@ void Game::SpawnBullet(float dx, float dy, bool atNpc)
 		b.alive = true;
 		b.atNpc = atNpc;
 
+		// 쏘는 순간 지팡이를 휘두른다
+		if (m_PlayerAnim.attack <= 0.f) m_PlayerAnim.attack = 0.5f;
+
 		m_Scene.Add(new BulletActor(i));
 		return;
 	}
@@ -3293,7 +3576,13 @@ void Game::BuildNpcStyles()
 			s.hair[1] = g;
 			s.hair[2] = g * 1.02f;
 		}
+
+		BuildHumanLook(&a, s, a.seed, &m_NpcLook[i]);
+		m_NpcAnim[i] = AnimState();
 	}
+
+	BuildHumanLook(0, m_PlayerStyle, 7u, &m_PlayerLook);
+	m_PlayerAnim = AnimState();
 }
 
 // 짐승은 마을 안쪽까지는 들어오지 못한다 — 광장과 큰 건물이 피난처가 된다

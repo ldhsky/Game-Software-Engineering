@@ -66,6 +66,29 @@ public:
 	// swayX·swayY 는 꼭대기의 흔들림 (타일) — 모델의 바람 가중만큼 옮겨진다
 	void DrawModel(int id, float x, float y, float z, float yaw, float scale, float mul, float addR,
 				   float addG, float addB, float alpha = 1.f, float swayX = 0.f, float swayY = 0.f);
+
+	/* 스킨 모델 — 사람과 짐승 (Models/*.gsk). 같은 스켈레톤의 파츠를 골라 한 포즈로 그린다 */
+	int LoadSkin(const char* path);
+	int FindSkinPart(int set, const char* name) const;
+	int FindClip(int set, const char* name) const;
+	float ClipLength(int set, int clip) const;
+	bool ClipLoops(int set, int clip) const;
+
+	// 클립 A(시각 tA)와 B(tB)를 blend 비율로 섞는다 (B 쪽 가중 = blend). 틴트는 슬롯 0..9, w > 0 이면 그 색으로
+	struct SkinDraw
+	{
+		int set;
+		int parts[16];
+		int partN;
+		int clipA, clipB;
+		float tA, tB, blend;
+		float x, y, z, yaw;
+		float scale, width;	   // 키 배율, 옆으로 퍼진 정도 (체격)
+		float tint[10][4];	   // 선형 rgb + 켜짐
+		float mul, addR, addG, addB, alpha;
+	};
+
+	void DrawSkinned(const SkinDraw& d);
 	void SetFade(float f) { m_Fade = f; }
 	void SetTime(float t) { m_Time = t; }
 
@@ -131,6 +154,8 @@ private:
 	void FlushShape(int q);
 	void FlushFx(int q);
 	void FlushModels(int q);
+	void FlushSkins(int q);
+	void SamplePose(int set, int clip, float t, float* out) const;
 	void DepthFor(int q);
 	void FlushGlyph(int slot);
 
@@ -142,14 +167,17 @@ private:
 	}
 
 	// 판 위의 화면 높이 y 에서의 깊이. 발밑보다 아래로 내려간 부분(그림자 따위)은 발밑 깊이로
-	inline float DepthAt(float y) const
+	// 같은 판 위의 도형끼리는 나중에 그린 것이 아주 조금 앞이다 — 얼굴의 눈·입이 머리와 같은
+	// 깊이로 다투며 지직거리지 않도록 (정점마다 깊이 버퍼 몇 칸씩)
+	inline float DepthAt(float y)
 	{
 		if (!m_BillOn) return m_Depth;
 
 		float h = (y - m_BillY) / 32.f;
 		if (h < 0.f) h = 0.f;
 
-		return -(m_BillD + h - m_CamDepth) * DEPTH_K;
+		m_BillBias += 4e-7f;
+		return -(m_BillD + h - m_CamDepth) * DEPTH_K - m_BillBias;
 	}
 
 	static constexpr float DEPTH_K = 1.f / 96.f;	// 월드 깊이 1타일 → NDC. 화면 안 ±40타일이 들어간다
@@ -181,6 +209,43 @@ private:
 
 	std::vector<ModelInfo> m_Models;
 
+	struct SkinClip
+	{
+		std::string name;
+		int frames;
+		float fps;
+		bool loop;
+		std::vector<float> mats;   // [프레임][본][12]
+	};
+
+	struct SkinPart
+	{
+		std::string name;
+		int first, count;
+	};
+
+	struct SkinSet
+	{
+		int bones;
+		std::vector<SkinClip> clips;
+		std::vector<SkinPart> parts;
+	};
+
+	static const int MAX_BONES = 32;
+
+	struct SkinRecord
+	{
+		SkinDraw d;
+		float pose[MAX_BONES * 12];
+	};
+
+	std::vector<SkinSet> m_Skins;
+	std::vector<unsigned char> m_SkinData;	 // 모든 세트의 정점 — 세트를 더 읽을 때마다 VBO 를 다시 올린다
+	std::vector<SkinRecord> m_SR[RQ_COUNT];
+	GLuint m_SkinProg = 0, m_SkinVAO = 0, m_SkinVBO = 0;
+	GLint m_uSkVP = -1, m_uSkCam = -1, m_uSkLight = -1, m_uSkDepth = -1, m_uSkBones = -1, m_uSkTint = -1;
+	GLint m_uSkPos = -1, m_uSkScale = -1, m_uSkLit = -1;
+
 	// 큐별 모델 인스턴스 — [모델 번호, 16 floats] 를 모아 플러시 때 모델별로 묶어 그린다
 	std::vector<int> m_MIdx[RQ_COUNT];
 	std::vector<float> m_MI[RQ_COUNT];
@@ -188,6 +253,7 @@ private:
 
 	float m_Depth = 0.999f;
 	bool m_BillOn = false;
+	float m_BillBias = 0.f;
 	float m_BillY = 0.f, m_BillD = 0.f, m_CamDepth = 0.f;
 	float m_CamSX = 0.f, m_CamSY = 0.f;
 	int m_ModelVerts = 0;

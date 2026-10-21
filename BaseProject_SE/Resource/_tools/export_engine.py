@@ -401,3 +401,182 @@ if __name__ == "__main__":
         vs = m.vertices()
         zs = [v[2] for v in vs] or [0]
         print(f"  {m.name:<18} 삼각형 {len(vs) // 3:>5}  높이 {max(zs):.2f}타일")
+
+
+# ================================================================ 스킨 모델 (사람·짐승)
+#
+# Models/<이름>.gsk
+#   "GSKN" u32 버전 u32 본 수, 본 이름[32] × 본 수
+#   u32 클립 수, 클립마다: name[32] u32 프레임 수 f32 fps u32 반복, f32 [프레임][본][12] (3×4 행렬, glTF 공간 미터)
+#   u32 파츠 수, 파츠마다: name[32] u32 정점 수, 정점 32바이트 ×정점 수
+#     f32 위치 xyz (glTF 미터) | s8 법선 xyz, 0 | u8 sRGB rgb, 발광×32 | u8 본 ×4 | u8 가중 ×4 | u8 틴트 슬롯, 0, 0, 0
+# 엔진은 행렬로 스킨한 뒤 (x, z, y) / 2 로 바꿔 쿼터뷰에 올린다 — 앞(glTF +Z)이 엔진 +y.
+
+SKIN_VERSION = 1
+
+
+def quat_nlerp(a, b, t):
+    d = sum(x * y for x, y in zip(a, b))
+    if d < 0:
+        b = [-x for x in b]
+    q = [x + (y - x) * t for x, y in zip(a, b)]
+    l = math.sqrt(sum(x * x for x in q)) or 1.0
+    return [x / l for x in q]
+
+
+def sample(js, bin_, sampler, t):
+    times = [v[0] for v in accessor(js, bin_, sampler["input"])]
+    vals = accessor(js, bin_, sampler["output"])
+    if t <= times[0]:
+        return list(vals[0])
+    if t >= times[-1]:
+        return list(vals[-1])
+    for i in range(len(times) - 1):
+        if times[i] <= t <= times[i + 1]:
+            k = (t - times[i]) / ((times[i + 1] - times[i]) or 1)
+            a, b = vals[i], vals[i + 1]
+            if len(a) == 4:
+                return quat_nlerp(a, b, k)
+            return [x + (y - x) * k for x, y in zip(a, b)]
+    return list(vals[-1])
+
+
+def mat_inv_affine(m):
+    # 3×3 역행렬 + 이동
+    a = [[m[r][c] for c in range(3)] for r in range(3)]
+    det = (a[0][0] * (a[1][1] * a[2][2] - a[1][2] * a[2][1]) - a[0][1] * (a[1][0] * a[2][2] - a[1][2] * a[2][0]) +
+           a[0][2] * (a[1][0] * a[2][1] - a[1][1] * a[2][0]))
+    inv = [[(a[(c + 1) % 3][(r + 1) % 3] * a[(c + 2) % 3][(r + 2) % 3] -
+             a[(c + 1) % 3][(r + 2) % 3] * a[(c + 2) % 3][(r + 1) % 3]) / det for c in range(3)] for r in range(3)]
+    t = [-sum(inv[r][k] * m[k][3] for k in range(3)) for r in range(3)]
+    return [inv[0] + [t[0]], inv[1] + [t[1]], inv[2] + [t[2]], [0, 0, 0, 1]]
+
+
+def skin_rig(rel):
+    js, bin_ = load_glb(rel)
+    skin = js["skins"][0]
+    joints = skin["joints"]
+    names = [js["nodes"][i].get("name", f"bone{i}") for i in joints]
+    ibm = accessor(js, bin_, skin["inverseBindMatrices"])
+    ibm = [[[m[c * 4 + r] for c in range(4)] for r in range(4)] for m in ibm]
+
+    parent = {}
+    for i, n in enumerate(js["nodes"]):
+        for c in n.get("children", []):
+            parent[c] = i
+
+    clips = []
+    for an in js.get("animations", []):
+        tmax = 0.0
+        chans = {}
+        for ch in an["channels"]:
+            s = an["samplers"][ch["sampler"]]
+            tm = [v[0] for v in accessor(js, bin_, s["input"])]
+            tmax = max(tmax, tm[-1])
+            chans[(ch["target"]["node"], ch["target"]["path"])] = s
+        frames = max(1, int(round(tmax * 30)) + 1)
+        mats = []
+        for f in range(frames):
+            t = f / 30.0
+            local = {}
+            for ni, n in enumerate(js["nodes"]):
+                nn = dict(n)
+                for path in ("translation", "rotation", "scale"):
+                    s = chans.get((ni, path))
+                    if s:
+                        nn[path] = sample(js, bin_, s, t)
+                nn.pop("matrix", None)
+                local[ni] = node_matrix(nn)
+            glob_ = {}
+
+            def g(ni):
+                if ni in glob_:
+                    return glob_[ni]
+                m = local[ni] if ni not in parent else mat_mul(g(parent[ni]), local[ni])
+                glob_[ni] = m
+                return m
+
+            mats.append([mat_mul(g(j), ibm[k]) for k, j in enumerate(joints)])
+        clips.append((an["name"], frames, 30.0, mats))
+    return names, clips
+
+
+def skin_part(rel, names):
+    """파츠 glb → 정점 (본 번호는 리그의 본 순서로 맞춘다)"""
+    js, bin_ = load_glb(rel)
+    skin = js["skins"][0]
+    pnames = [js["nodes"][i].get("name") for i in skin["joints"]]
+    remap = [names.index(n) for n in pnames]
+    out = []
+    for n in js["nodes"]:
+        if "mesh" not in n:
+            continue
+        for pr in js["meshes"][n["mesh"]]["primitives"]:
+            at = pr["attributes"]
+            pos = accessor(js, bin_, at["POSITION"])
+            nor = accessor(js, bin_, at["NORMAL"])
+            jnt = accessor(js, bin_, at["JOINTS_0"])
+            wgt = accessor(js, bin_, at["WEIGHTS_0"])
+            if js["accessors"][at["WEIGHTS_0"]]["componentType"] != 5126:
+                wgt = [tuple(x / 255.0 for x in w) for w in wgt]
+            idx = [i[0] for i in accessor(js, bin_, pr["indices"])]
+            col, emis, slot = material_info(js, pr.get("material"))
+            for k in idx:
+                w = wgt[k]
+                s = sum(w) or 1.0
+                out.append((pos[k], nor[k], col, emis, [remap[j] for j in jnt[k]], [x / s for x in w], slot))
+    return out
+
+
+def pack_skin_vertex(v):
+    p, n, col, emis, jn, w, slot = v
+    sn = lambda a: max(-127, min(127, int(round(a * 127))))
+    u8 = lambda a: max(0, min(255, int(round(a))))
+    wb = [u8(x * 255) for x in w]
+    wb[0] += 255 - sum(wb)   # 합이 정확히 255 가 되도록
+    return struct.pack("<3f3bx4B4B4B4B", p[0], p[1], p[2], sn(n[0]), sn(n[1]), sn(n[2]),
+                       u8(to_srgb(col[0]) * 255), u8(to_srgb(col[1]) * 255), u8(to_srgb(col[2]) * 255),
+                       u8(emis * 32), *[u8(j) for j in jn], *[max(0, min(255, x)) for x in wb], u8(slot), 0, 0, 0)
+
+
+def write_skin(path, rig_rel, parts):
+    """parts: [(이름, glb 상대 경로)]"""
+    names, clips = skin_rig(rig_rel)
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    nv = 0
+    with open(path, "wb") as f:
+        f.write(b"GSKN")
+        f.write(struct.pack("<II", SKIN_VERSION, len(names)))
+        for n in names:
+            f.write(n.encode("ascii")[:31].ljust(32, b"\0"))
+        f.write(struct.pack("<I", len(clips)))
+        for cname, frames, fps, mats in clips:
+            f.write(cname.encode("ascii")[:31].ljust(32, b"\0"))
+            loop = 0 if cname in ("pose_base", "attack", "jump", "turn_L90", "turn_R90", "turn_180", "death") else 1
+            f.write(struct.pack("<IfI", frames, fps, loop))
+            for fm in mats:
+                for m in fm:
+                    f.write(struct.pack("<12f", *(m[r][c] for r in range(3) for c in range(4))))
+        f.write(struct.pack("<I", len(parts)))
+        for pname, rel in parts:
+            vs = skin_part(rel, names)
+            f.write(pname.encode("ascii")[:31].ljust(32, b"\0"))
+            f.write(struct.pack("<I", len(vs)))
+            for v in vs:
+                f.write(pack_skin_vertex(v))
+            nv += len(vs)
+    print(f"스킨 {os.path.basename(path)}: 본 {len(names)}, 클립 {[c[0] for c in clips]}, 파츠 {len(parts)}, 정점 {nv}")
+
+
+def human_parts():
+    d = json.load(open(os.path.join(RES, "Characters", "Humanoid", "humanoid_parts.json"), encoding="utf-8"))
+    out = []
+    for slot, items in d["slots"].items():
+        for it in items:
+            out.append((it["name"], "Characters/Humanoid/" + it["file"]))
+    return out
+
+
+if __name__ == "__main__":
+    mdir = os.path.dirname(os.path.abspath(OUT))
+    write_skin(os.path.join(mdir, "humanoid.gsk"), "Characters/Humanoid/humanoid_rig.glb", human_parts())

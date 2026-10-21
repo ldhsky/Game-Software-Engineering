@@ -52,6 +52,9 @@ Renderer::~Renderer()
 	if (m_InstVBO) glDeleteBuffers(1, &m_InstVBO);
 	if (m_ModelVAO) glDeleteVertexArrays(1, &m_ModelVAO);
 	if (m_ModelProg) glDeleteProgram(m_ModelProg);
+	if (m_SkinProg) glDeleteProgram(m_SkinProg);
+	if (m_SkinVBO) glDeleteBuffers(1, &m_SkinVBO);
+	if (m_SkinVAO) glDeleteVertexArrays(1, &m_SkinVAO);
 	if (m_DepthRB) glDeleteRenderbuffers(1, &m_DepthRB);
 	if (m_ShapeProg) glDeleteProgram(m_ShapeProg);
 	if (m_GlyphProg) glDeleteProgram(m_GlyphProg);
@@ -76,6 +79,7 @@ void Renderer::Initialize()
 	m_BloomProg = CompileShaders("./Shaders/Post.vs", "./Shaders/Bloom.fs");
 	m_FxProg = CompileShaders("./Shaders/Fx.vs", "./Shaders/Fx.fs");
 	m_ModelProg = CompileShaders("./Shaders/Model.vs", "./Shaders/Model.fs");
+	m_SkinProg = CompileShaders("./Shaders/Skin.vs", "./Shaders/Model.fs");
 
 	if (!m_ShapeProg || !m_GlyphProg || !m_PostProg || !m_BloomProg || !m_FxProg || !m_ModelProg) return;
 
@@ -83,6 +87,20 @@ void Renderer::Initialize()
 	m_uModelCam = glGetUniformLocation(m_ModelProg, "u_Cam");
 	m_uModelLight = glGetUniformLocation(m_ModelProg, "u_Light");
 	m_uModelDepth = glGetUniformLocation(m_ModelProg, "u_Depth");
+
+	// 스킨 셰이더가 없어도 게임은 돈다 — 사람·짐승은 예전 도형으로
+	if (m_SkinProg)
+	{
+		m_uSkVP = glGetUniformLocation(m_SkinProg, "u_HalfViewport");
+		m_uSkCam = glGetUniformLocation(m_SkinProg, "u_Cam");
+		m_uSkLight = glGetUniformLocation(m_SkinProg, "u_Light");
+		m_uSkDepth = glGetUniformLocation(m_SkinProg, "u_Depth");
+		m_uSkBones = glGetUniformLocation(m_SkinProg, "u_Bones");
+		m_uSkTint = glGetUniformLocation(m_SkinProg, "u_Tint");
+		m_uSkPos = glGetUniformLocation(m_SkinProg, "u_Pos");
+		m_uSkScale = glGetUniformLocation(m_SkinProg, "u_Scale");
+		m_uSkLit = glGetUniformLocation(m_SkinProg, "u_Lit");
+	}
 
 	m_uShapeVP = glGetUniformLocation(m_ShapeProg, "u_HalfViewport");
 	m_uGlyphVP = glGetUniformLocation(m_GlyphProg, "u_HalfViewport");
@@ -148,6 +166,8 @@ void Renderer::Initialize()
 	glGenVertexArrays(1, &m_ModelVAO);
 	glGenBuffers(1, &m_ModelVBO);
 	glGenBuffers(1, &m_InstVBO);
+	glGenVertexArrays(1, &m_SkinVAO);
+	glGenBuffers(1, &m_SkinVBO);
 
 	glBindVertexArray(0);
 
@@ -332,6 +352,7 @@ void Renderer::FlushThrough(int q)
 	{
 		DepthFor(i);
 		FlushModels(i);
+		FlushSkins(i);
 		FlushShape(i);
 		FlushFx(i);
 	}
@@ -339,6 +360,7 @@ void Renderer::FlushThrough(int q)
 	// 모델을 먼저 — 반투명 도형이 아직 그려지지 않은 모델을 깊이로 가리지 않도록
 	DepthFor(q);
 	FlushModels(q);
+	FlushSkins(q);
 	FlushShape(q);
 }
 
@@ -362,6 +384,7 @@ void Renderer::DepthFor(int q)
 void Renderer::SetBillboardAt(float wx, float wy)
 {
 	m_BillOn = true;
+	m_BillBias = 0.f;
 	m_BillY = -(wx + wy) * 16.f - m_CamSY;
 	m_BillD = wx + wy;
 }
@@ -441,6 +464,7 @@ void Renderer::Flush()
 			m_FV[q].clear();
 			m_MIdx[q].clear();
 			m_MI[q].clear();
+			m_SR[q].clear();
 		}
 
 		for (int i = 0; i < GLYPH_SLOTS; ++i) m_GV[i].clear();
@@ -451,6 +475,7 @@ void Renderer::Flush()
 	{
 		DepthFor(q);
 		FlushModels(q);
+		FlushSkins(q);
 		FlushShape(q);
 		FlushFx(q);
 	}
@@ -833,6 +858,238 @@ void Renderer::FlushModels(int q)
 
 	m_MIdx[q].clear();
 	m_MI[q].clear();
+}
+
+/* ---------- 스킨 모델 ---------- */
+
+// 형식은 Resource/_tools/export_engine.py 의 스킨 절. 정점 32바이트를 그대로 올린다
+int Renderer::LoadSkin(const char* path)
+{
+	std::ifstream f(path, std::ios::binary);
+	if (!f || !m_SkinProg) return -1;
+
+	char magic[4];
+	unsigned int ver = 0, bones = 0;
+	f.read(magic, 4);
+	f.read((char*)&ver, 4);
+	f.read((char*)&bones, 4);
+
+	if (!f || magic[0] != 'G' || magic[1] != 'S' || magic[2] != 'K' || magic[3] != 'N' || ver != 1 ||
+		bones > (unsigned int)MAX_BONES)
+	{
+		std::cout << path << " 형식이 다르다\n";
+		return -1;
+	}
+
+	SkinSet s;
+	s.bones = (int)bones;
+	f.seekg(32 * bones, std::ios::cur);	   // 본 이름 — 엔진은 번호만 쓴다
+
+	unsigned int nc = 0;
+	f.read((char*)&nc, 4);
+
+	for (unsigned int c = 0; c < nc; ++c)
+	{
+		char name[32];
+		unsigned int frames = 0, loop = 0;
+		float fps = 30.f;
+		f.read(name, 32);
+		f.read((char*)&frames, 4);
+		f.read((char*)&fps, 4);
+		f.read((char*)&loop, 4);
+		name[31] = 0;
+
+		SkinClip cl;
+		cl.name = name;
+		cl.frames = (int)frames;
+		cl.fps = fps;
+		cl.loop = loop != 0;
+		cl.mats.resize((size_t)frames * bones * 12);
+		f.read((char*)cl.mats.data(), (std::streamsize)(cl.mats.size() * sizeof(float)));
+		s.clips.push_back(cl);
+	}
+
+	unsigned int np = 0;
+	f.read((char*)&np, 4);
+
+	for (unsigned int p = 0; p < np; ++p)
+	{
+		char name[32];
+		unsigned int count = 0;
+		f.read(name, 32);
+		f.read((char*)&count, 4);
+		name[31] = 0;
+
+		SkinPart sp;
+		sp.name = name;
+		sp.first = (int)(m_SkinData.size() / 32);
+		sp.count = (int)count;
+		s.parts.push_back(sp);
+
+		size_t at = m_SkinData.size();
+		m_SkinData.resize(at + (size_t)count * 32);
+		f.read((char*)&m_SkinData[at], (std::streamsize)count * 32);
+	}
+
+	if (!f) return -1;
+
+	glBindVertexArray(m_SkinVAO);
+	glBindBuffer(GL_ARRAY_BUFFER, m_SkinVBO);
+	glBufferData(GL_ARRAY_BUFFER, m_SkinData.size(), m_SkinData.data(), GL_STATIC_DRAW);
+
+	// 0 위치 | 1 법선 | 2 색·발광 | 3 본 번호 | 4 가중 | 5 틴트 슬롯
+	glEnableVertexAttribArray(0);
+	glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 32, (void*)0);
+	glEnableVertexAttribArray(1);
+	glVertexAttribPointer(1, 3, GL_BYTE, GL_TRUE, 32, (void*)12);
+	glEnableVertexAttribArray(2);
+	glVertexAttribPointer(2, 4, GL_UNSIGNED_BYTE, GL_TRUE, 32, (void*)16);
+	glEnableVertexAttribArray(3);
+	glVertexAttribPointer(3, 4, GL_UNSIGNED_BYTE, GL_FALSE, 32, (void*)20);
+	glEnableVertexAttribArray(4);
+	glVertexAttribPointer(4, 4, GL_UNSIGNED_BYTE, GL_TRUE, 32, (void*)24);
+	glEnableVertexAttribArray(5);
+	glVertexAttribPointer(5, 4, GL_UNSIGNED_BYTE, GL_FALSE, 32, (void*)28);
+	glBindVertexArray(0);
+
+	m_Skins.push_back(s);
+	std::cout << "스킨 " << path << " — 클립 " << nc << ", 파츠 " << np << "\n";
+	return (int)m_Skins.size() - 1;
+}
+
+int Renderer::FindSkinPart(int set, const char* name) const
+{
+	if (set < 0 || set >= (int)m_Skins.size()) return -1;
+
+	const SkinSet& s = m_Skins[set];
+	for (size_t i = 0; i < s.parts.size(); ++i)
+		if (s.parts[i].name == name) return (int)i;
+
+	return -1;
+}
+
+int Renderer::FindClip(int set, const char* name) const
+{
+	if (set < 0 || set >= (int)m_Skins.size()) return -1;
+
+	const SkinSet& s = m_Skins[set];
+	for (size_t i = 0; i < s.clips.size(); ++i)
+		if (s.clips[i].name == name) return (int)i;
+
+	return -1;
+}
+
+float Renderer::ClipLength(int set, int clip) const
+{
+	if (set < 0 || set >= (int)m_Skins.size() || clip < 0 || clip >= (int)m_Skins[set].clips.size()) return 1.f;
+
+	const SkinClip& c = m_Skins[set].clips[clip];
+	return (c.frames > 1) ? (c.frames - 1) / c.fps : 1.f / c.fps;
+}
+
+bool Renderer::ClipLoops(int set, int clip) const
+{
+	if (set < 0 || set >= (int)m_Skins.size() || clip < 0 || clip >= (int)m_Skins[set].clips.size()) return false;
+
+	return m_Skins[set].clips[clip].loop;
+}
+
+// 클립의 t 초 자세 — 앞뒤 프레임 행렬을 선형으로 섞는다 (30fps 라 회전이 작아 충분하다)
+void Renderer::SamplePose(int set, int clip, float t, float* out) const
+{
+	const SkinSet& s = m_Skins[set];
+	int n = s.bones * 12;
+
+	if (clip < 0 || clip >= (int)s.clips.size())
+	{
+		// 클립이 없으면 바인드 포즈 (단위 행렬)
+		for (int b = 0; b < s.bones; ++b)
+		{
+			float* m = out + b * 12;
+			for (int k = 0; k < 12; ++k) m[k] = (k == 0 || k == 5 || k == 10) ? 1.f : 0.f;
+		}
+		return;
+	}
+
+	const SkinClip& c = s.clips[clip];
+	float len = (c.frames > 1) ? (c.frames - 1) / c.fps : 0.f;
+
+	if (c.loop && len > 0.f)
+		t = fmodf(t, len) + (t < 0.f ? len : 0.f);
+	else if (t > len)
+		t = len;
+
+	if (t < 0.f) t = 0.f;
+
+	float fr = t * c.fps;
+	int f0 = (int)fr;
+	if (f0 >= c.frames - 1) f0 = c.frames - 1;
+	int f1 = (f0 + 1 < c.frames) ? f0 + 1 : f0;
+	float k = fr - (float)f0;
+
+	const float* a = &c.mats[(size_t)f0 * n];
+	const float* b = &c.mats[(size_t)f1 * n];
+
+	for (int i = 0; i < n; ++i) out[i] = a[i] + (b[i] - a[i]) * k;
+}
+
+void Renderer::DrawSkinned(const SkinDraw& d)
+{
+	if (d.set < 0 || d.set >= (int)m_Skins.size()) return;
+
+	int q = m_Q;
+	m_SR[q].push_back(SkinRecord());
+	SkinRecord& r = m_SR[q].back();
+	r.d = d;
+
+	int n = m_Skins[d.set].bones * 12;
+	SamplePose(d.set, d.clipA, d.tA, r.pose);
+
+	if (d.blend > 0.f && d.clipB >= 0)
+	{
+		float other[MAX_BONES * 12];
+		SamplePose(d.set, d.clipB, d.tB, other);
+
+		for (int i = 0; i < n; ++i) r.pose[i] += (other[i] - r.pose[i]) * d.blend;
+	}
+}
+
+// 인물마다 본 행렬을 올리고 파츠 수만큼 그린다 (화면에 보이는 사람만 오므로 많지 않다)
+void Renderer::FlushSkins(int q)
+{
+	if (m_SR[q].empty()) return;
+
+	glBindVertexArray(m_SkinVAO);
+	glUseProgram(m_SkinProg);
+	glUniform2f(m_uSkVP, m_W * 0.5f, m_H * 0.5f);
+	glUniform2f(m_uSkCam, m_CamSX, m_CamSY);
+	glUniform3f(m_uSkLight, 0.50f, 0.147f, 0.853f);
+	glUniform2f(m_uSkDepth, m_CamDepth, DEPTH_K);
+
+	for (size_t i = 0; i < m_SR[q].size(); ++i)
+	{
+		const SkinRecord& r = m_SR[q][i];
+		const SkinDraw& d = r.d;
+		const SkinSet& s = m_Skins[d.set];
+
+		glUniform4fv(m_uSkBones, s.bones * 3, r.pose);
+		glUniform4fv(m_uSkTint, 10, &d.tint[0][0]);
+		glUniform4f(m_uSkPos, d.x, d.y, d.z, d.yaw);
+		glUniform4f(m_uSkScale, d.scale, d.width, d.alpha, 0.f);
+		glUniform4f(m_uSkLit, d.addR, d.addG, d.addB, d.mul);
+
+		for (int p = 0; p < d.partN; ++p)
+		{
+			int pi = d.parts[p];
+			if (pi < 0 || pi >= (int)s.parts.size()) continue;
+
+			glDrawArrays(GL_TRIANGLES, s.parts[pi].first, s.parts[pi].count);
+			++m_DrawCalls;
+			m_ModelVerts += s.parts[pi].count;
+		}
+	}
+
+	m_SR[q].clear();
 }
 
 /* ---------- 셰이더 효과 ---------- */
