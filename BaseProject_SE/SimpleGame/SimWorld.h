@@ -259,6 +259,7 @@ private:
 	void JailTick(Agent& a);
 	void Release(Agent& a);
 	void CurfewCheck();
+	void MaybeBrawl(Agent& a);
 
 	bool TravelTo(Agent& a, float x, float y);
 	bool PickNear(float cx, float cy, float r, float* ox, float* oy);

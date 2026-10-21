@@ -254,6 +254,17 @@ static const char* ObjParticle(const char* word)
 	return ((cp - 0xAC00) % 28) ? "을" : "를";
 }
 
+// "와"/"과" — 받침이 있으면 "과"
+static const char* WithParticle(const char* word)
+{
+	// 을/를 판정을 그대로 빌린다
+	const char* o = ObjParticle(word);
+	if (strcmp(o, "을") == 0) return "과";
+	if (strcmp(o, "를") == 0) return "와";
+
+	return "와(과)";
+}
+
 static float Dist(float ax, float ay, float bx, float by)
 {
 	float dx = ax - bx, dy = ay - by;
@@ -563,7 +574,9 @@ void SimWorld::FinishBody(Agent& a)
 	a.maxHp = ((a.age == AGE_CHILD) ? 26.f : 34.f) + a.vigor * 0.55f +
 			  (a.build == BUILD_STOCKY ? 10.f : (a.build == BUILD_HEAVY ? 18.f : 0.f));
 	// 순찰병과 간수는 맞는 게 일이다 — 훨씬 질기다
-	if (a.role == ROLE_GUARD || a.role == ROLE_JAILER) a.maxHp += 45.f;
+	// 순찰병과 간수는 훈련받은 사람이다 — 맞고도 오래 버틴다
+	if (a.role == ROLE_GUARD) a.maxHp += 140.f;
+	if (a.role == ROLE_JAILER) a.maxHp += 110.f;
 
 	a.hp = a.maxHp;
 
@@ -1164,7 +1177,7 @@ float SimWorld::Score(const Agent& a, int goal) const
 
 	case GOAL_STEAL:
 		// 탐욕스럽고 규율 없는 사람이 돈이 급할 때. 밤에 조금 더
-		if (a.age != AGE_CHILD && a.crime < 0 && greed > 0.55f && disc < 0.55f)
+		if (a.age != AGE_CHILD && a.crime < 0 && greed > 0.45f && disc < 0.6f)
 			s = Curve(a.need[ND_MONEY], 60.f, 10.f) * (greed - disc * 0.5f) * 0.9f * ((h >= 19 || h < 6) ? 1.2f : 1.f);
 		break;
 
@@ -1739,6 +1752,7 @@ void SimWorld::PerformTick(Agent& a)
 			// 상대가 자리를 떴으면 이야기도 끝난다
 			const Agent& b = m_A[a.target];
 			if (!Targetable(b.id) || Dist(a.x, a.y, b.x, b.y) > 3.f) a.actTimer = 0.f;
+			else MaybeBrawl(a);
 		}
 		break;
 
@@ -1903,6 +1917,9 @@ void SimWorld::MoveAgent(Agent& a, float dt)
 	if (a.build == BUILD_HEAVY) speed *= 0.9f;
 	if (a.goal == GOAL_FLEE) speed *= 1.7f;
 	if (a.goal == GOAL_DEFEND) speed *= 1.45f;
+
+	// 쫓을 때의 순찰병은 빠르다 — 도망쳐도 금방 따라붙는다
+	if ((a.role == ROLE_GUARD || a.role == ROLE_JAILER) && (a.goal == GOAL_ARREST || a.goal == GOAL_CONFRONT)) speed *= 1.5f;
 
 	float step = speed * dt;
 
@@ -2265,13 +2282,15 @@ void SimWorld::ConfrontTick(Agent& a)
 	if (a.hitCd > 0.f) return;
 
 	float bonus = 0.f;
-	if (a.role == ROLE_GUARD) bonus = 4.f;
+	if (a.role == ROLE_GUARD) bonus = 10.f;
+	if (a.role == ROLE_JAILER) bonus = 7.f;
 	if (a.role == ROLE_HUNTER) bonus = 3.f;
 	if (a.role == ROLE_SMITH || a.role == ROLE_WOODSMAN || a.role == ROLE_MINER) bonus = 2.f;
 
 	m_PendingDmg += 3.f + a.vigor * 0.06f + bonus + Rnd() * 2.f;
 
 	a.hitCd = (a.role == ROLE_HUNTER) ? 1.5f : 1.1f;
+	if (a.role == ROLE_GUARD || a.role == ROLE_JAILER) a.hitCd = 0.85f;
 	a.fxT = 0.18f;
 	a.fxX = m_Px;
 	a.fxY = m_Py;
@@ -2287,6 +2306,9 @@ bool SimWorld::PlayerHit(int i, float dmg)
 
 	// 먼저 덤빈 사람을 친 것은 정당방위에 가깝다 — 대가가 작다
 	bool selfDefense = (v.goal == GOAL_CONFRONT);
+
+	// 갑옷 — 순찰병과 간수는 피해를 절반만 받는다
+	if (v.role == ROLE_GUARD || v.role == ROLE_JAILER) dmg *= 0.5f;
 
 	v.hp -= dmg;
 	v.fxT = 0.12f;
@@ -2577,6 +2599,71 @@ int SimWorld::PickWanted(const Agent& g) const
 	}
 
 	return best;
+}
+
+// 이야기하다 시비가 붙는다. 성질 급하고 규율 없는 사람, 사이 나쁜 상대, 저녁 여관에서 잦다
+void SimWorld::MaybeBrawl(Agent& a)
+{
+	if (a.age == AGE_CHILD || a.crime >= 0) return;
+	if (a.role == ROLE_GUARD || a.role == ROLE_JAILER) return;
+
+	Agent& b = m_A[a.target];
+	if (b.age == AGE_CHILD) return;
+
+	float disc = a.trait[TR_DISCIPLINE] / 100.f;
+	float cour = a.trait[TR_COURAGE] / 100.f;
+	float comp = a.trait[TR_COMPASSION] / 100.f;
+	float temper = (1.f - disc) * 0.6f + cour * 0.3f + (1.f - comp) * 0.3f;
+
+	float bond = m_Bond[a.id][b.id];
+	float grudge = (bond < 0.f) ? -bond / 100.f : 0.f;
+
+	// 저녁 여관 — 술이 들어가면 말이 거칠어진다
+	float mul = 1.f;
+	int h = m_Clock.Hour();
+	if (h >= 18 || h < 1)
+	{
+		float ix, iy;
+		PlaceOf(a, PL_INN, &ix, &iy);
+		if (Dist(a.x, a.y, ix, iy) < 4.f) mul = 4.f;
+	}
+
+	float p = 0.0008f * temper * (1.f + grudge * 4.f) * mul;
+	if (Rnd() >= p) return;
+
+	// 주먹다짐 — 죽이지는 않는다
+	b.hp -= 8.f + a.vigor * 0.1f;
+	if (b.hp < 1.f) b.hp = 1.f;
+
+	m_Bond[a.id][b.id] = Clampf(m_Bond[a.id][b.id] - 40.f, -100.f, 100.f);
+	m_Bond[b.id][a.id] = Clampf(m_Bond[b.id][a.id] - 40.f, -100.f, 100.f);
+
+	Say(a, "뭐라고?!");
+	Say(b, "아이고!");
+
+	int seen = 0;
+	for (int j = 0; j < m_Count; ++j)
+	{
+		if (j == a.id || j == b.id || !Visible(j)) continue;
+		if (Dist(m_A[j].x, m_A[j].y, a.x, a.y) <= 8.f) ++seen;
+	}
+
+	char buf[128];
+
+	// 맞은 사람이 신고할 수도 있다
+	if (seen > 0 || Rnd() < 0.6f)
+	{
+		a.crime = CR_ASSAULT;
+		sprintf_s(buf, "%s%s 주먹다짐을 벌였다", b.name, WithParticle(b.name));
+		Log(a, buf);
+	}
+	else
+	{
+		LogText("여관 뒤에서 누군가 맞았다");
+	}
+
+	a.actTimer = 0.f;
+	b.actTimer = 0.f;
 }
 
 void SimWorld::DoTheft(Agent& a)
