@@ -33,6 +33,27 @@ public:
 	void SetQueue(int q) { m_Q = (q >= 0 && q < RQ_COUNT) ? q : RQ_MAIN; }
 
 	void SetColorFilter(float r, float g, float b) { m_FR = r; m_FG = g; m_FB = b; }
+
+	/* 깊이 — 화가 알고리즘은 그대로 두고, 3D 모델이 자기 자신과 이웃을 바르게 가리도록 깊이 버퍼를 쓴다.
+	   액터마다 깊이 한 칸(slice)을 받는다. 뒤에서 앞으로 그리는 순서가 곧 칸 순서라 2D 도형은
+	   지금처럼 보이고, 모델은 칸 안에서 자기 정점마다 앞뒤를 가린다. 큐 RQ_MAIN 만 깊이를 본다. */
+	void SetDepth(float ndc) { m_Depth = ndc; }
+	void BeginSlice(int index);
+	float Depth() const { return m_Depth; }
+
+	// 3D 모델은 월드 좌표로 받는다. 화면 변환은 셰이더가 같은 쿼터뷰 식으로 한다
+	void SetCamera(float camSX, float camSY) { m_CamSX = camSX; m_CamSY = camSY; }
+
+	/* 3D 모델 (Models/models.gpk — Resource/_tools/export_engine.py 가 만든다) */
+	bool LoadModels(const char* path);
+	int FindModel(const char* name) const;
+	int ModelCount() const { return (int)m_Models.size(); }
+	float ModelTop(int id) const;
+
+	// 위치는 월드 타일 (z 는 높이 타일), yaw 는 라디안. mul·add 는 DrawMesh 와 같은 빛·안개 값.
+	// swayX·swayY 는 꼭대기의 흔들림 (타일) — 모델의 바람 가중만큼 옮겨진다
+	void DrawModel(int id, float x, float y, float z, float yaw, float scale, float mul, float addR,
+				   float addG, float addB, float alpha = 1.f, float swayX = 0.f, float swayY = 0.f);
 	void SetFade(float f) { m_Fade = f; }
 	void SetTime(float t) { m_Time = t; }
 
@@ -97,14 +118,19 @@ private:
 
 	void FlushShape(int q);
 	void FlushFx(int q);
+	void FlushModels(int q);
+	void DepthFor(int q);
 	void FlushGlyph(int slot);
 
 	inline void PushV(int q, float x, float y, float r, float g, float b, float a)
 	{
 		float* p = m_SB[q] + m_SN[q];
-		p[0] = x; p[1] = y; p[2] = r; p[3] = g; p[4] = b; p[5] = a;
-		m_SN[q] += 6;
+		p[0] = x; p[1] = y; p[2] = m_Depth; p[3] = r; p[4] = g; p[5] = b; p[6] = a;
+		m_SN[q] += SHAPE_FLOATS;
 	}
+
+	static const int SHAPE_FLOATS = 7;	   // x y 깊이 r g b a
+	static const int INST_FLOATS = 16;	   // 모델 인스턴스 한 개
 
 	void PushFx(float x, float y, float u, float v, int mode, float seed, float inten, float r,
 				float g, float b, float a);
@@ -117,6 +143,27 @@ private:
 	int m_Q = RQ_MAIN;
 
 	GLuint m_ShapeProg = 0, m_GlyphProg = 0, m_PostProg = 0, m_FxProg = 0, m_BloomProg = 0;
+	GLuint m_ModelProg = 0, m_ModelVAO = 0, m_ModelVBO = 0, m_InstVBO = 0;
+	GLuint m_DepthRB = 0;
+	GLint m_uModelVP = -1, m_uModelCam = -1, m_uModelLight = -1, m_uModelSliceK = -1;
+
+	struct ModelInfo
+	{
+		std::string name;
+		int first, count;
+		float top;
+	};
+
+	std::vector<ModelInfo> m_Models;
+
+	// 큐별 모델 인스턴스 — [모델 번호, 16 floats] 를 모아 플러시 때 모델별로 묶어 그린다
+	std::vector<int> m_MIdx[RQ_COUNT];
+	std::vector<float> m_MI[RQ_COUNT];
+	std::vector<float> m_MSorted;
+
+	float m_Depth = 0.999f;
+	float m_CamSX = 0.f, m_CamSY = 0.f;
+	int m_ModelVerts = 0;
 	GLuint m_ShapeVAO = 0, m_ShapeVBO = 0;
 	GLuint m_GlyphVAO = 0, m_GlyphVBO = 0;
 	GLuint m_FxVAO = 0, m_FxVBO = 0;

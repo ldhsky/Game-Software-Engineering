@@ -2,6 +2,7 @@
 #include "Scene.h"
 
 #include "Iso.h"
+#include "Renderer.h"
 #include "Profiler.h"
 
 #include <algorithm>
@@ -170,8 +171,13 @@ void Scene::Draw(const DrawContext& ctx)
 
 		PROFILE_SCOPE(LAYER_PROF[L]);
 
+		// 깊이 — 지면·그림자는 가장 뒤, 화면 효과는 가장 앞. 소품·인물은 그리는 순서대로 한 칸씩 (Renderer::BeginSlice)
+		if (L != LAYER_OBJECT) ctx.r->SetDepth(L == LAYER_OVERLAY ? -0.99f : 0.998f);
+
 		for (size_t i = 0; i < v.size(); ++i)
 		{
+			if (L == LAYER_OBJECT) ctx.r->BeginSlice((int)i);
+
 			v[i]->OnDraw(ctx);
 			++m_Drawn;
 			++m_LayerDrawn[L];

@@ -693,6 +693,115 @@ int World_EmptyHouse()
 	return COUNT_OF(B_START) - 1;
 }
 
+int World_BuildingAt(int x, int y)
+{
+	BuildTables();
+
+	for (int i = 0; i < g_BldN; ++i)
+		if (g_Bld[i].x == x && g_Bld[i].y == y) return i;
+
+	return -1;
+}
+
+/* ---------- 살림살이 ---------- */
+
+enum Deco
+{
+	D_BARREL = 0,
+	D_CRATE,
+	D_BUCKET,
+	D_BASKET,
+	D_BENCH,
+	D_ANVIL,
+	D_WORKBENCH,
+	D_SACK,
+	D_HAYBALE,
+	D_TABLE,
+	D_STOOL,
+	D_CAULDRON,
+	D_LECTERN,
+	D_SCALE,
+	D_PICKAXE,
+	D_SHOVEL,
+	D_PITCHFORK,
+	D_AXE,
+	D_SAW,
+	D_BROOM,
+	D_LOG,
+	D_CHEST,
+	D_JUG,
+	D_COUNT
+};
+
+struct DecoDef
+{
+	const char* model;
+	bool solid;
+};
+
+static const DecoDef DECOS[D_COUNT] = {
+	{ "barrel", true },	   { "crate", true },	   { "bucket", false },	  { "basket", false },
+	{ "bench", true },	   { "anvil", true },	   { "workbench", true }, { "sack", false },
+	{ "haybale", true },   { "table", true },	   { "stool", false },	  { "cauldron", true },
+	{ "lectern_ledger", true }, { "balance_scale", false }, { "pickaxe", false }, { "shovel", false },
+	{ "pitchfork", false }, { "axe", false },	   { "saw", false },	  { "broom", false },
+	{ "log_01", true },	   { "chest_01", true },   { "jug", false },
+};
+
+int World_DecoCount()
+{
+	return D_COUNT;
+}
+
+const char* World_DecoName(int id)
+{
+	return (id >= 0 && id < D_COUNT) ? DECOS[id].model : "crate";
+}
+
+bool World_DecoSolid(int id)
+{
+	return (id >= 0 && id < D_COUNT) ? DECOS[id].solid : false;
+}
+
+// 건물 둘레에 놓는 자리 — 건물 최소 꼭짓점 기준. 문 앞 (1, 2) 와 SimWorld 가 문으로 고를 수 있는
+// 칸 (0,2) (2,1) (2,0) (-1,0) (0,-1) 은 피한다
+struct DecoSpot
+{
+	int dx, dy, deco;
+};
+
+static const DecoSpot SPOT_INN[] = { { -1, 2, D_BARREL }, { -1, 1, D_BARREL }, { 2, 2, D_BENCH }, { 2, -1, D_CRATE } };
+static const DecoSpot SPOT_SMITHY[] = { { 2, 2, D_ANVIL }, { -1, 1, D_WORKBENCH }, { -1, 2, D_BUCKET }, { 2, -1, D_BARREL } };
+static const DecoSpot SPOT_GUILD[] = { { 2, 2, D_LECTERN }, { -1, 1, D_CHEST }, { -1, 2, D_SCALE } };
+static const DecoSpot SPOT_CHURCH[] = { { 2, 2, D_BENCH }, { -1, 2, D_BENCH }, { -1, -1, D_CAULDRON } };
+static const DecoSpot SPOT_MILL[] = { { 2, 2, D_SACK }, { -1, 2, D_SACK }, { -1, 1, D_HAYBALE }, { 2, -1, D_CRATE } };
+static const DecoSpot SPOT_JAIL[] = { { 2, 2, D_STOOL }, { -1, 2, D_BUCKET }, { 2, -1, D_CRATE } };
+static const DecoSpot SPOT_ELDER[] = { { 2, 2, D_BENCH }, { -1, 1, D_BARREL } };
+
+// 살림집 — 집마다 둘쯤, 번호로 골라 섞는다
+static const int HOME_DECOS[] = { D_BARREL, D_BUCKET, D_BASKET, D_BROOM, D_CRATE, D_STOOL, D_JUG, D_AXE, D_SACK };
+
+static void PutDeco(Chunk* c, int wx, int wy, int deco)
+{
+	int lx = wx - c->cx * CHUNK, ly = wy - c->cy * CHUNK;
+	if (lx < 0 || ly < 0 || lx >= CHUNK || ly >= CHUNK) return;
+
+	int idx = ly * CHUNK + lx;
+	unsigned char g = c->g[idx], o = c->o[idx];
+
+	// 길·물·광장 한가운데에는 두지 않는다. 빈 땅이나 풀포기 자리만
+	if (g == G_PATH || g == G_WATER || g == G_SHORE) return;
+	if (o != O_NONE && o != O_TUFT && o != O_FLOWER) return;
+
+	c->o[idx] = O_DECO;
+	c->v[idx] = (unsigned char)deco;
+}
+
+static void PutSpots(Chunk* c, int bx, int by, const DecoSpot* s, int n)
+{
+	for (int i = 0; i < n; ++i) PutDeco(c, bx + s[i].dx, by + s[i].dy, s[i].deco);
+}
+
 static bool InVillage(int v, int wx, int wy)
 {
 	int lx = wx - VDEF[v].cx, ly = wy - VDEF[v].cy;
@@ -1018,6 +1127,88 @@ void World::ApplyVillage(Chunk* c, int v)
 			}
 		}
 	}
+
+	// 살림살이 — 건물이 무엇을 하는 곳인지 둘레에 놓인 물건으로 보이게
+	for (int h = 0; h < vd.buildingN; ++h)
+	{
+		const Building& b = vd.buildings[h];
+		int bx = vd.cx + b.x, by = vd.cy + b.y;
+
+		switch (b.place)
+		{
+		case PL_INN:
+			PutSpots(c, bx, by, SPOT_INN, COUNT_OF(SPOT_INN));
+			break;
+		case PL_SMITHY:
+			PutSpots(c, bx, by, SPOT_SMITHY, COUNT_OF(SPOT_SMITHY));
+			break;
+		case PL_GUILD:
+			PutSpots(c, bx, by, SPOT_GUILD, COUNT_OF(SPOT_GUILD));
+			break;
+		case PL_CHURCH:
+			PutSpots(c, bx, by, SPOT_CHURCH, COUNT_OF(SPOT_CHURCH));
+			break;
+		case PL_MILL:
+			PutSpots(c, bx, by, SPOT_MILL, COUNT_OF(SPOT_MILL));
+			break;
+		case PL_JAIL:
+			PutSpots(c, bx, by, SPOT_JAIL, COUNT_OF(SPOT_JAIL));
+			break;
+		case PL_ELDER_HOUSE:
+			PutSpots(c, bx, by, SPOT_ELDER, COUNT_OF(SPOT_ELDER));
+			break;
+		default:
+		{
+			// 살림집 — 뒤쪽 모서리와 앞 오른쪽 모서리에 하나씩, 집마다 다르게
+			unsigned int hsh = Hash3(bx, by, 501);
+			int n = COUNT_OF(HOME_DECOS);
+			PutDeco(c, bx - 1, by - 1, HOME_DECOS[hsh % n]);
+			PutDeco(c, bx + 2, by + 2, HOME_DECOS[(hsh >> 8) % n]);
+			break;
+		}
+		}
+	}
+
+	// 장소마다 — 밭의 건초와 쇠스랑, 목초지 건초, 갱도 연장, 야적장 통나무, 나루의 양동이
+	for (int k = 0; k < PL_COUNT; ++k)
+	{
+		const Place& p = vd.places[k];
+		if (p.radius <= 0.f || p.name == 0) continue;
+
+		int px = vd.cx + (int)floorf(p.x + 0.5f), py = vd.cy + (int)floorf(p.y + 0.5f);
+		int r = (int)p.radius;
+
+		switch (k)
+		{
+		case PL_FIELD:
+			PutDeco(c, px - r, py - r, D_HAYBALE);
+			PutDeco(c, px + r, py - r + 1, D_HAYBALE);
+			PutDeco(c, px - r + 1, py - r, D_PITCHFORK);
+			break;
+		case PL_PASTURE:
+			PutDeco(c, px + r, py - 1, D_HAYBALE);
+			PutDeco(c, px - r, py + 1, D_BUCKET);
+			break;
+		case PL_MINE:
+			PutDeco(c, px - 1, py + 1, D_PICKAXE);
+			PutDeco(c, px + 1, py + 1, D_SHOVEL);
+			break;
+		case PL_WOODYARD:
+			PutDeco(c, px - 1, py - 1, D_LOG);
+			PutDeco(c, px + 1, py - 1, D_SAW);
+			break;
+		case PL_LAKE:
+			PutDeco(c, px + 1, py + 1, D_BUCKET);
+			PutDeco(c, px - 1, py + 1, D_BASKET);
+			break;
+		case PL_PLAZA:
+			PutDeco(c, px - r - 1, py - r - 1, D_BENCH);
+			PutDeco(c, px + r + 1, py + r + 1, D_BENCH);
+			break;
+		default:
+			break;
+		}
+	}
 }
 
 void World::EnsureAround(float wx, float wy, int radiusChunks)
@@ -1085,6 +1276,8 @@ bool World::Blocked(int wx, int wy)
 	unsigned char g = G(wx, wy);
 	if (g == G_WATER) return true;
 	unsigned char o = O(wx, wy);
+	if (o == O_DECO) return World_DecoSolid(V(wx, wy));
+
 	return (o == O_TREE || o == O_PINE || o == O_HOUSE || o == O_FENCE || o == O_WELL || o == O_ROCK);
 }
 

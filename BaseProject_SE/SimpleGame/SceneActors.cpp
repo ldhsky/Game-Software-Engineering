@@ -6,6 +6,8 @@
 #include "Mesh.h"
 #include "Renderer.h"
 
+#include <cstring>
+
 /* ---------- 층 단위 액터 ---------- */
 
 TerrainActor::TerrainActor() : Actor("terrain", AT_TERRAIN)
@@ -94,9 +96,6 @@ MeshActor::MeshActor(const char* meshName, float scale) : Actor("mesh", AT_PROP)
 
 void MeshActor::OnDraw(const DrawContext& c)
 {
-	const Mesh* m = c.meshes->Find(m_Mesh);
-	if (!m) return;
-
 	float sx, sy;
 	Iso::WorldToScreen(WorldX(), WorldY(), WorldZ(), &sx, &sy);
 	sx -= c.camSX;
@@ -104,6 +103,24 @@ void MeshActor::OnDraw(const DrawContext& c)
 
 	float mul, addR, addG, addB;
 	c.game->MeshTintAt(WorldX(), WorldY(), sx, sy, &mul, &addR, &addG, &addB);
+
+	// 3D 모델이 있으면 그쪽으로 — 레벨 출구 문은 돌기둥 대문, 모닥불 받침은 돌무더기
+	if (m_Model == -2)
+	{
+		const char* name = m_Mesh;
+		if (strcmp(m_Mesh, "gate") == 0) name = "gate_level";
+		if (strcmp(m_Mesh, "rock") == 0) name = "rock_cluster";
+		m_Model = c.r->FindModel(name);
+	}
+
+	if (m_Model >= 0)
+	{
+		c.r->DrawModel(m_Model, WorldX(), WorldY(), WorldZ(), 0.f, WorldScale() * 1.6f, mul, addR, addG, addB);
+		return;
+	}
+
+	const Mesh* m = c.meshes->Find(m_Mesh);
+	if (!m) return;
 
 	c.r->DrawMesh(*m, sx, sy, mul, addR, addG, addB, 1.f, 0.f, WorldScale());
 }

@@ -375,6 +375,14 @@ overlay / hud / submit / post
 모델 모양을 바꾸면 `Mesh.cpp` 의 `CACHE_VERSION` 을 올려야 옛 캐시가 버려진다.
 캐시를 지우고 다시 실행하면 새로 만들어진다.
 
+### 3D 모델
+
+`Resource/` 의 glb 를 `Resource/_tools/export_engine.py` 가 `SimpleGame/Models/models.gpk` 하나로 굳힌다
+(표준 파이썬만, `python export_engine.py`). 리소스를 고치면 이 스크립트를 다시 돌린다.
+1타일 = 2m. `Renderer::DrawModel` 은 월드 좌표를 받아 셰이더(`Model.vs`)가 같은 쿼터뷰 식으로 투영한다.
+앞뒤는 지금처럼 액터 정렬이 정하고, 깊이 버퍼는 액터마다 한 칸(`BeginSlice`)씩 받아 모델 안의 가림만 푼다.
+파일이 없으면 예전 2D 도형으로 그린다.
+
 ### 셰이더 효과
 
 불꽃·물결·빛무리는 `Shaders/Fx.fs` 의 프래그먼트 셰이더가 그린다.

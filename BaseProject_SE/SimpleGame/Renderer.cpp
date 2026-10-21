@@ -4,10 +4,11 @@
 #include "Profiler.h"
 
 #include <cmath>
+#include <cstring>
 #include <fstream>
 #include <iostream>
 
-static const size_t SHAPE_CAP = 240000 * 6;
+static const size_t SHAPE_CAP = 240000 * 7;
 
 Renderer::Renderer(int windowSizeX, int windowSizeY)
 {
@@ -47,6 +48,11 @@ Renderer::~Renderer()
 	if (m_GlyphVAO) glDeleteVertexArrays(1, &m_GlyphVAO);
 	if (m_FxVAO) glDeleteVertexArrays(1, &m_FxVAO);
 	if (m_PostVAO) glDeleteVertexArrays(1, &m_PostVAO);
+	if (m_ModelVBO) glDeleteBuffers(1, &m_ModelVBO);
+	if (m_InstVBO) glDeleteBuffers(1, &m_InstVBO);
+	if (m_ModelVAO) glDeleteVertexArrays(1, &m_ModelVAO);
+	if (m_ModelProg) glDeleteProgram(m_ModelProg);
+	if (m_DepthRB) glDeleteRenderbuffers(1, &m_DepthRB);
 	if (m_ShapeProg) glDeleteProgram(m_ShapeProg);
 	if (m_GlyphProg) glDeleteProgram(m_GlyphProg);
 	if (m_FxProg) glDeleteProgram(m_FxProg);
@@ -69,8 +75,14 @@ void Renderer::Initialize()
 	m_PostProg = CompileShaders("./Shaders/Post.vs", "./Shaders/Post.fs");
 	m_BloomProg = CompileShaders("./Shaders/Post.vs", "./Shaders/Bloom.fs");
 	m_FxProg = CompileShaders("./Shaders/Fx.vs", "./Shaders/Fx.fs");
+	m_ModelProg = CompileShaders("./Shaders/Model.vs", "./Shaders/Model.fs");
 
-	if (!m_ShapeProg || !m_GlyphProg || !m_PostProg || !m_BloomProg || !m_FxProg) return;
+	if (!m_ShapeProg || !m_GlyphProg || !m_PostProg || !m_BloomProg || !m_FxProg || !m_ModelProg) return;
+
+	m_uModelVP = glGetUniformLocation(m_ModelProg, "u_HalfViewport");
+	m_uModelCam = glGetUniformLocation(m_ModelProg, "u_Cam");
+	m_uModelLight = glGetUniformLocation(m_ModelProg, "u_Light");
+	m_uModelSliceK = glGetUniformLocation(m_ModelProg, "u_SliceK");
 
 	m_uShapeVP = glGetUniformLocation(m_ShapeProg, "u_HalfViewport");
 	m_uGlyphVP = glGetUniformLocation(m_GlyphProg, "u_HalfViewport");
@@ -93,9 +105,9 @@ void Renderer::Initialize()
 	glBindVertexArray(m_ShapeVAO);
 	glBindBuffer(GL_ARRAY_BUFFER, m_ShapeVBO);
 	glEnableVertexAttribArray(0);
-	glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, sizeof(float) * 6, (void*)0);
+	glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(float) * SHAPE_FLOATS, (void*)0);
 	glEnableVertexAttribArray(1);
-	glVertexAttribPointer(1, 4, GL_FLOAT, GL_FALSE, sizeof(float) * 6, (void*)(sizeof(float) * 2));
+	glVertexAttribPointer(1, 4, GL_FLOAT, GL_FALSE, sizeof(float) * SHAPE_FLOATS, (void*)(sizeof(float) * 3));
 
 	glGenVertexArrays(1, &m_GlyphVAO);
 	glGenBuffers(1, &m_GlyphVBO);
@@ -132,6 +144,11 @@ void Renderer::Initialize()
 	glEnableVertexAttribArray(1);
 	glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(float) * 4, (void*)(sizeof(float) * 2));
 
+	// 모델 — 정점은 LoadModels 가 채운다. 인스턴스 속성 4~7 은 플러시 때 묶는다
+	glGenVertexArrays(1, &m_ModelVAO);
+	glGenBuffers(1, &m_ModelVBO);
+	glGenBuffers(1, &m_InstVBO);
+
 	glBindVertexArray(0);
 
 	glGenQueries(2, m_GpuQuery);
@@ -155,9 +172,16 @@ bool Renderer::CreateTargets()
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 
+	// 깊이 — 3D 모델이 서로를 가리는 데만 쓴다 (24비트)
+	glGenRenderbuffers(1, &m_DepthRB);
+	glBindRenderbuffer(GL_RENDERBUFFER, m_DepthRB);
+	glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, m_W, m_H);
+	glBindRenderbuffer(GL_RENDERBUFFER, 0);
+
 	glGenFramebuffers(1, &m_FBO);
 	glBindFramebuffer(GL_FRAMEBUFFER, m_FBO);
 	glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m_SceneTex, 0);
+	glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, m_DepthRB);
 	GLenum st = glCheckFramebufferStatus(GL_FRAMEBUFFER);
 	glBindFramebuffer(GL_FRAMEBUFFER, 0);
 
@@ -280,12 +304,16 @@ void Renderer::BeginFrame(float r, float g, float b)
 	glBindFramebuffer(GL_FRAMEBUFFER, m_FBO);
 	glViewport(0, 0, m_W, m_H);
 	glClearColor(r, g, b, 1.f);
-	glClear(GL_COLOR_BUFFER_BIT);
+	glDepthMask(GL_TRUE);
+	glClearDepth(1.0);
+	glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
 	m_DrawCallsPrev = m_DrawCalls;   // HUD 는 플러시 전에 그려지므로 직전 값을 보여 준다
 	m_VertsLastFrame = 0;
+	m_ModelVerts = 0;
 	m_DrawCalls = 0;
 	m_Q = RQ_GROUND;
+	m_Depth = 0.999f;
 
 	if (m_GpuQuery[0]) glBeginQuery(GL_TIME_ELAPSED, m_GpuQuery[m_QueryIdx]);
 }
@@ -301,25 +329,54 @@ void Renderer::FlushThrough(int q)
 {
 	for (int i = 0; i < q && i < RQ_COUNT; ++i)
 	{
+		DepthFor(i);
+		FlushModels(i);
 		FlushShape(i);
 		FlushFx(i);
 	}
 
+	// 모델을 먼저 — 반투명 도형이 아직 그려지지 않은 모델을 깊이로 가리지 않도록
+	DepthFor(q);
+	FlushModels(q);
 	FlushShape(q);
+}
+
+// 지면과 HUD 는 깊이를 보지 않는다. 본 큐만 깊이를 시험하고 쓴다
+void Renderer::DepthFor(int q)
+{
+	if (q == RQ_MAIN)
+	{
+		glEnable(GL_DEPTH_TEST);
+		glDepthFunc(GL_LEQUAL);
+		glDepthMask(GL_TRUE);
+	}
+	else
+	{
+		glDisable(GL_DEPTH_TEST);
+		glDepthMask(GL_FALSE);
+	}
+}
+
+// 액터 순서대로 깊이 칸을 준다. 뒤(0번)가 가장 멀다
+void Renderer::BeginSlice(int index)
+{
+	const float SLICE = 1.f / 4096.f;
+	float d = 0.99f - (index + 0.5f) * SLICE;
+	m_Depth = d < -0.98f ? -0.98f : d;
 }
 
 void Renderer::FlushShape(int q)
 {
 	if (m_SN[q] == 0) return;
 
-	m_VertsLastFrame += (int)(m_SN[q] / 6);
+	m_VertsLastFrame += (int)(m_SN[q] / SHAPE_FLOATS);
 
 	glBindVertexArray(m_ShapeVAO);
 	glBindBuffer(GL_ARRAY_BUFFER, m_ShapeVBO);
 	glBufferData(GL_ARRAY_BUFFER, m_SN[q] * sizeof(float), m_SB[q], GL_STREAM_DRAW);
 	glUseProgram(m_ShapeProg);
 	glUniform2f(m_uShapeVP, m_W * 0.5f, m_H * 0.5f);
-	glDrawArrays(GL_TRIANGLES, 0, (GLsizei)(m_SN[q] / 6));
+	glDrawArrays(GL_TRIANGLES, 0, (GLsizei)(m_SN[q] / SHAPE_FLOATS));
 	++m_DrawCalls;
 
 	m_SN[q] = 0;
@@ -337,7 +394,11 @@ void Renderer::FlushFx(int q)
 	glUseProgram(m_FxProg);
 	glUniform2f(m_uFxVP, m_W * 0.5f, m_H * 0.5f);
 	glUniform1f(m_uFxTime, m_Time);
+
+	// 빛무리·불꽃은 앞에 있는 모델에 가려지되, 자신은 깊이를 남기지 않는다 (겹쳐 더해지도록)
+	glDepthMask(GL_FALSE);
 	glDrawArrays(GL_TRIANGLES, 0, (GLsizei)(m_FV[q].size() / 12));
+	if (q == RQ_MAIN) glDepthMask(GL_TRUE);
 	++m_DrawCalls;
 	Profiler::Get().AddCount(CNT_FX_QUADS, (double)(m_FV[q].size() / 72));
 
@@ -347,6 +408,8 @@ void Renderer::FlushFx(int q)
 void Renderer::FlushGlyph(int slot)
 {
 	if (m_GV[slot].empty() || m_GTex[slot] == 0) return;
+
+	glDisable(GL_DEPTH_TEST);
 
 	m_VertsLastFrame += (int)(m_GV[slot].size() / 8);
 
@@ -375,6 +438,8 @@ void Renderer::Flush()
 		{
 			m_SN[q] = 0;
 			m_FV[q].clear();
+			m_MIdx[q].clear();
+			m_MI[q].clear();
 		}
 
 		for (int i = 0; i < GLYPH_SLOTS; ++i) m_GV[i].clear();
@@ -383,9 +448,14 @@ void Renderer::Flush()
 
 	for (int q = 0; q < RQ_COUNT; ++q)
 	{
+		DepthFor(q);
+		FlushModels(q);
 		FlushShape(q);
 		FlushFx(q);
 	}
+
+	glDisable(GL_DEPTH_TEST);
+	glDepthMask(GL_FALSE);
 
 	for (int i = 0; i < GLYPH_SLOTS; ++i) FlushGlyph(i);
 
@@ -463,8 +533,8 @@ void Renderer::EndFrame()
 	P.SetGpuMs(m_GpuMs);
 	P.SetCount(CNT_DRAW_CALLS, m_DrawCalls);
 	m_DrawCallsPrev = m_DrawCalls;
-	P.SetCount(CNT_VERTICES, m_VertsLastFrame);
-	P.SetCount(CNT_TRIANGLES, m_VertsLastFrame / 3);
+	P.SetCount(CNT_VERTICES, m_VertsLastFrame + m_ModelVerts);
+	P.SetCount(CNT_TRIANGLES, (m_VertsLastFrame + m_ModelVerts) / 3);
 }
 
 /* ---------- 도형 ---------- */
@@ -473,7 +543,7 @@ void Renderer::Tri(float x0, float y0, float x1, float y1, float x2, float y2, f
 				   float b, float a)
 {
 	int q = m_Q;
-	if (m_SN[q] + 18 > m_SCap) FlushThrough(q);
+	if (m_SN[q] + 3 * SHAPE_FLOATS > m_SCap) FlushThrough(q);
 
 	PushV(q, x0, y0, r, g, b, a);
 	PushV(q, x1, y1, r, g, b, a);
@@ -491,7 +561,7 @@ void Renderer::QuadC(float x0, float y0, float x1, float y1, float x2, float y2,
 					 const float* c)
 {
 	int q = m_Q;
-	if (m_SN[q] + 36 > m_SCap) FlushThrough(q);
+	if (m_SN[q] + 6 * SHAPE_FLOATS > m_SCap) FlushThrough(q);
 
 	PushV(q, x0, y0, c[0], c[1], c[2], c[3]);
 	PushV(q, x1, y1, c[4], c[5], c[6], c[7]);
@@ -504,7 +574,7 @@ void Renderer::QuadC(float x0, float y0, float x1, float y1, float x2, float y2,
 void Renderer::TriC(float x0, float y0, float x1, float y1, float x2, float y2, const float* c)
 {
 	int q = m_Q;
-	if (m_SN[q] + 18 > m_SCap) FlushThrough(q);
+	if (m_SN[q] + 3 * SHAPE_FLOATS > m_SCap) FlushThrough(q);
 
 	PushV(q, x0, y0, c[0], c[1], c[2], c[3]);
 	PushV(q, x1, y1, c[4], c[5], c[6], c[7]);
@@ -579,7 +649,7 @@ void Renderer::DrawMesh(const Mesh& m, float sx, float sy, float mul, float addR
 	if (m.verts.empty()) return;
 
 	int q = m_Q;
-	size_t need = m.verts.size() * 6;
+	size_t need = m.verts.size() * SHAPE_FLOATS;
 
 	if (m_SN[q] + need > m_SCap)
 	{
@@ -599,6 +669,171 @@ void Renderer::DrawMesh(const Mesh& m, float sx, float sy, float mul, float addR
 	}
 }
 
+/* ---------- 3D 모델 ---------- */
+
+// 형식은 Resource/_tools/export_engine.py 머리말. 정점 하나 24바이트를 그대로 GPU 에 올린다
+bool Renderer::LoadModels(const char* path)
+{
+	std::ifstream f(path, std::ios::binary);
+	if (!f)
+	{
+		std::cout << path << " 없음 — 3D 모델 대신 예전 도형으로 그린다\n";
+		return false;
+	}
+
+	char magic[4];
+	unsigned int ver = 0, n = 0;
+	f.read(magic, 4);
+	f.read((char*)&ver, 4);
+	f.read((char*)&n, 4);
+
+	if (!f || magic[0] != 'G' || magic[1] != 'S' || magic[2] != 'M' || magic[3] != 'P' || ver != 2)
+	{
+		std::cout << path << " 형식이 다르다 (버전 " << ver << ")\n";
+		return false;
+	}
+
+	std::vector<unsigned char> all;
+	m_Models.clear();
+
+	for (unsigned int i = 0; i < n; ++i)
+	{
+		char name[32];
+		unsigned int count = 0;
+		float bounds[6];
+
+		f.read(name, 32);
+		f.read((char*)&count, 4);
+		f.read((char*)bounds, sizeof(bounds));
+		if (!f) return false;
+
+		name[31] = 0;
+
+		ModelInfo mi;
+		mi.name = name;
+		mi.first = (int)(all.size() / 24);
+		mi.count = (int)count;
+		mi.top = bounds[5];
+		m_Models.push_back(mi);
+
+		size_t at = all.size();
+		all.resize(at + (size_t)count * 24);
+		f.read((char*)&all[at], (std::streamsize)count * 24);
+		if (!f) return false;
+	}
+
+	glBindVertexArray(m_ModelVAO);
+	glBindBuffer(GL_ARRAY_BUFFER, m_ModelVBO);
+	glBufferData(GL_ARRAY_BUFFER, all.size(), all.data(), GL_STATIC_DRAW);
+
+	// 0 위치 xyz f32 | 1 법선 s8 | 2 색 sRGB u8 + 발광 | 3 바람·틴트 u8
+	glEnableVertexAttribArray(0);
+	glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 24, (void*)0);
+	glEnableVertexAttribArray(1);
+	glVertexAttribPointer(1, 3, GL_BYTE, GL_TRUE, 24, (void*)12);
+	glEnableVertexAttribArray(2);
+	glVertexAttribPointer(2, 4, GL_UNSIGNED_BYTE, GL_TRUE, 24, (void*)16);
+	glEnableVertexAttribArray(3);
+	glVertexAttribPointer(3, 4, GL_UNSIGNED_BYTE, GL_TRUE, 24, (void*)20);
+
+	// 인스턴스 속성 — 버퍼 위치는 모델마다 FlushModels 가 다시 잡는다
+	glBindBuffer(GL_ARRAY_BUFFER, m_InstVBO);
+	for (int k = 0; k < 4; ++k)
+	{
+		glEnableVertexAttribArray(4 + k);
+		glVertexAttribDivisor(4 + k, 1);
+	}
+
+	glBindVertexArray(0);
+
+	std::cout << "3D 모델 " << n << "개 (" << all.size() / 24 << " 정점)\n";
+	return true;
+}
+
+int Renderer::FindModel(const char* name) const
+{
+	for (size_t i = 0; i < m_Models.size(); ++i)
+		if (m_Models[i].name == name) return (int)i;
+
+	return -1;
+}
+
+float Renderer::ModelTop(int id) const
+{
+	return (id >= 0 && id < (int)m_Models.size()) ? m_Models[id].top : 0.f;
+}
+
+void Renderer::DrawModel(int id, float x, float y, float z, float yaw, float scale, float mul, float addR,
+						 float addG, float addB, float alpha, float swayX, float swayY)
+{
+	if (id < 0 || id >= (int)m_Models.size()) return;
+
+	int q = m_Q;
+	m_MIdx[q].push_back(id);
+
+	const float v[INST_FLOATS] = { x, y, z, yaw, scale, m_Depth, swayX, swayY, addR, addG, addB, mul,
+								   alpha, 0.f, 0.f, 0.f };
+	m_MI[q].insert(m_MI[q].end(), v, v + INST_FLOATS);
+}
+
+// 모델 번호로 묶어 한 모델에 드로우콜 하나. 인스턴스 버퍼는 한 번만 올린다
+void Renderer::FlushModels(int q)
+{
+	size_t n = m_MIdx[q].size();
+	if (n == 0) return;
+
+	// 계수 정렬 — 모델 수가 적어 비교 정렬보다 빠르고 같은 모델끼리 제출 순서가 유지된다
+	size_t models = m_Models.size();
+	std::vector<int> start(models + 1, 0);
+
+	for (size_t i = 0; i < n; ++i) ++start[m_MIdx[q][i] + 1];
+	for (size_t m = 0; m < models; ++m) start[m + 1] += start[m];
+
+	std::vector<int> fill(start.begin(), start.end() - 1);
+	m_MSorted.resize(n * INST_FLOATS);
+
+	for (size_t i = 0; i < n; ++i)
+	{
+		int id = m_MIdx[q][i];
+		int at = fill[id]++;
+		memcpy(&m_MSorted[(size_t)at * INST_FLOATS], &m_MI[q][i * INST_FLOATS], sizeof(float) * INST_FLOATS);
+	}
+
+	glBindVertexArray(m_ModelVAO);
+	glBindBuffer(GL_ARRAY_BUFFER, m_InstVBO);
+	glBufferData(GL_ARRAY_BUFFER, m_MSorted.size() * sizeof(float), m_MSorted.data(), GL_STREAM_DRAW);
+
+	glUseProgram(m_ModelProg);
+	glUniform2f(m_uModelVP, m_W * 0.5f, m_H * 0.5f);
+	glUniform2f(m_uModelCam, m_CamSX, m_CamSY);
+
+	// 지금까지의 도형 명암(왼쪽 면 0.52, 오른쪽 면 0.76, 윗면 1.0)이 나오도록 맞춘 빛 방향
+	glUniform3f(m_uModelLight, 0.50f, 0.147f, 0.853f);
+
+	// 한 칸(1/4096) 안에 모델 앞뒤 ±6 타일이 들어가도록
+	glUniform1f(m_uModelSliceK, 1.f / 4096.f / 24.f);
+
+	const GLsizei stride = sizeof(float) * INST_FLOATS;
+
+	for (size_t m = 0; m < models; ++m)
+	{
+		int cnt = start[m + 1] - start[m];
+		if (cnt <= 0) continue;
+
+		size_t base = (size_t)start[m] * stride;
+
+		for (int k = 0; k < 4; ++k)
+			glVertexAttribPointer(4 + k, 4, GL_FLOAT, GL_FALSE, stride, (void*)(base + sizeof(float) * 4 * k));
+
+		glDrawArraysInstanced(GL_TRIANGLES, m_Models[m].first, m_Models[m].count, cnt);
+		++m_DrawCalls;
+		m_ModelVerts += m_Models[m].count * cnt;
+	}
+
+	m_MIdx[q].clear();
+	m_MI[q].clear();
+}
+
 /* ---------- 셰이더 효과 ---------- */
 
 void Renderer::PushFx(float x, float y, float u, float v, int mode, float seed, float inten,
@@ -612,7 +847,7 @@ void Renderer::PushFx(float x, float y, float u, float v, int mode, float seed, 
 	f.push_back((float)mode);
 	f.push_back(seed);
 	f.push_back(inten);
-	f.push_back(0.f);
+	f.push_back(m_Depth);	// 여분 칸을 깊이로 쓴다
 	f.push_back(r);
 	f.push_back(g);
 	f.push_back(b);

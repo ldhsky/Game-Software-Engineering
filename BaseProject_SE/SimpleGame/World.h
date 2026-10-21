@@ -43,8 +43,14 @@ enum Obj : unsigned char
 	O_STUMP,
 	O_LAMP,
 	O_RUIN,
-	O_CRATE
+	O_CRATE,
+	O_DECO		// 건물 둘레의 살림살이. 어떤 물건인지는 변주값(V)에 든 번호 — World_DecoName
 };
+
+// 살림살이 번호 → 모델 이름. 막히는 것(통·모루 …)과 지나갈 수 있는 것(양동이·연장 …)이 있다
+int World_DecoCount();
+const char* World_DecoName(int id);
+bool World_DecoSolid(int id);
 
 struct Chunk
 {
@@ -155,6 +161,9 @@ bool World_VillagePlace(int v, int kind, Place* out);
 int World_BuildingCount();
 const Building& World_Building(int i);
 int World_BuildingVillage(int i);
+
+// (x, y) 가 건물의 최소 꼭짓점이면 그 건물 번호, 아니면 -1 — 2×2 건물을 한 번만 그리기 위해
+int World_BuildingAt(int x, int y);
 
 // 아무도 살지 않는 집 (2장 단서). 주민 배정에서 빠진다.
 int World_EmptyHouse();

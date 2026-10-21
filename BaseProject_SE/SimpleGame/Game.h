@@ -65,6 +65,49 @@ enum GroundLayer
 	GLY_WATER
 };
 
+// 3D 모델 자리 — Models/models.gpk 의 이름과 Game.cpp 의 MODEL_NAMES 순서가 같다
+enum ModelSlot
+{
+	MD_OAK = 0,
+	MD_BIRCH,
+	MD_PINE,
+	MD_DEAD,
+	MD_ROCK1,
+	MD_ROCK2,
+	MD_ROCK3,
+	MD_ROCKS,
+	MD_STUMP,
+	MD_LOG,
+	MD_CRATE,
+	MD_BARREL,
+	MD_FENCE,
+	MD_WELL,
+	MD_LAMP,
+	MD_RUIN,
+	MD_GRASS1,
+	MD_GRASS2,
+	MD_FERN,
+	MD_BUSH,
+	MD_BERRY,
+	MD_FLOWERS,
+	MD_MUSH,
+	MD_MUSH_GLOW,
+	MD_REEDS,
+	MD_HOME_A,
+	MD_HOME_B,
+	MD_HOME_C,
+	MD_INN,
+	MD_CHURCH,
+	MD_SMITHY,
+	MD_JAIL,
+	MD_GUILD,
+	MD_MILL,
+	MD_ELDER,
+	MD_BOTTLE,
+	MD_CHEST,
+	MD_COUNT
+};
+
 // 감옥에서 나온 방법
 enum JailExit
 {
@@ -166,6 +209,9 @@ private:
 	void DrawGroundDetail(int tx, int ty, float sx, float sy);
 	void DrawShadow(int tx, int ty, float sx, float sy);
 	void DrawObject(int tx, int ty, float sx, float sy);
+	bool DrawObject3D(int tx, int ty, unsigned char o, float sx, float sy);
+	void DrawBuilding3D(int tx, int ty, float sx, float sy, float mul, float addR, float addG, float addB);
+	bool HouseAnchor(int tx, int ty);
 	void DrawItem(const Item& it);
 	void DrawTexts();
 	void DrawPuffs();
@@ -245,6 +291,11 @@ private:
 	Level m_Level;
 	Beasts m_Beasts;
 	MeshLibrary m_Meshes;
+
+	// 3D 모델 — 파일이 없으면 m_Use3D 가 false 이고 예전 도형으로 그린다
+	bool m_Use3D = false;
+	int m_Model[MD_COUNT];
+	int m_DecoModel[32];
 	TextRenderer m_F;
 	TextRenderer m_FB;
 

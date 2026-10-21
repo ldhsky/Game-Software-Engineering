@@ -74,6 +74,28 @@ void Game::Init(Renderer* renderer, int windowW, int windowH)
 
 	m_Meshes.LoadOrBuild("Cache/models.bin");
 
+	// 3D 모델 — Resource 의 glb 를 export_engine.py 로 굳힌 묶음. 없으면 예전 도형으로 그린다
+	{
+		static const char* const MODEL_NAMES[MD_COUNT] = {
+			"tree_oak",		"tree_birch",  "tree_pine",	   "tree_dead",	  "rock_01",	"rock_02",	   "rock_03",
+			"rock_cluster", "stump_01",	   "log_01",	   "crate",		  "barrel",		"fence_wood",  "well",
+			"lamp_post",	"ruin",		   "grass_01",	   "grass_02",	  "fern",		"bush_01",	   "bush_berry",
+			"flowers_01",	"mushrooms_01", "mushrooms_02", "reeds",	  "house_home_a", "house_home_b", "house_home_c",
+			"house_inn",	"house_church", "house_smithy", "house_jail", "house_guild", "house_mill",	"house_elder",
+			"bottle",		"chest_01",
+		};
+
+		m_Use3D = m_R->LoadModels("Models/models.gpk");
+
+		for (int i = 0; i < MD_COUNT; ++i)
+		{
+			m_Model[i] = m_R->FindModel(MODEL_NAMES[i]);
+			if (m_Model[i] < 0 && m_Use3D) printf("모델 없음: %s\n", MODEL_NAMES[i]);
+		}
+
+		for (int d = 0; d < 32; ++d) m_DecoModel[d] = (d < World_DecoCount()) ? m_R->FindModel(World_DecoName(d)) : -1;
+	}
+
 	m_F.Init(m_R, 17);
 	m_FB.Init(m_R, 27);
 
@@ -1039,6 +1061,23 @@ void Game::DrawShadow(int tx, int ty, float sx, float sy)
 	if (t > 0.58f) return;
 	float a = (1.f - t) * 0.9f;
 
+	// 2×2 건물은 한가운데 그림자 하나
+	if (o == O_HOUSE && m_Use3D)
+	{
+		if (!HouseAnchor(tx, ty)) return;
+
+		float hx, hy;
+		ToScreen(tx + 0.5f, ty + 0.5f, &hx, &hy);
+		m_R->SoftShadow(hx + 30.f, hy - 10.f, 62.f, 26.f, a * 0.80f);
+		return;
+	}
+
+	if (o == O_DECO)
+	{
+		m_R->SoftShadow(sx + 4.f, sy - 2.f, 8.f, 4.f, a * 0.45f);
+		return;
+	}
+
 	// 광원은 좌상단에 있다고 가정 — 그림자는 우하단으로 눕는다
 	switch (o)
 	{
@@ -1081,6 +1120,8 @@ void Game::DrawObject(int tx, int ty, float sx, float sy)
 {
 	unsigned char o = MapO(tx, ty);
 	if (o == O_NONE) return;
+
+	if (m_Use3D && DrawObject3D(tx, ty, o, sx, sy)) return;
 
 	float v = MapV(tx, ty) / 255.f;
 	float sway = sinf(m_Time * 0.95f + tx * 0.7f + ty * 0.4f) * 1.9f;
@@ -1226,6 +1267,264 @@ void Game::DrawObject(int tx, int ty, float sx, float sy)
 	default:
 		break;
 	}
+}
+
+/* ---------- 3D 소품 ---------- */
+
+// 2×2 건물은 최소 꼭짓점 칸에서 한 번만 그린다
+bool Game::HouseAnchor(int tx, int ty)
+{
+	return MapO(tx - 1, ty) != O_HOUSE && MapO(tx, ty - 1) != O_HOUSE;
+}
+
+bool Game::DrawObject3D(int tx, int ty, unsigned char o, float sx, float sy)
+{
+	unsigned int h = Hsh(tx, ty, 707);
+	float r01 = (h % 1000) / 1000.f;
+	float yaw = ((h >> 10) % 360) * 0.0174533f;
+
+	float mul, addR, addG, addB;
+	MeshTint((float)tx, (float)ty, sx, sy, &mul, &addR, &addG, &addB);
+
+	// 바람 — 꼭대기가 화면 오른쪽 위로 쏠렸다 돌아온다 (타일 단위)
+	float wind = sinf(m_Time * 0.95f + tx * 0.7f + ty * 0.4f);
+	float swX = wind * 0.07f, swY = -wind * 0.05f;
+
+	// 풀과 나무는 칸 안에서 조금씩 비껴 선다 — 격자가 드러나지 않도록
+	float jx = (((h >> 20) % 100) / 100.f - 0.5f) * 0.35f;
+	float jy = (((h >> 4) % 100) / 100.f - 0.5f) * 0.35f;
+	float x = (float)tx, y = (float)ty;
+	int id = -1;
+
+	switch (o)
+	{
+	case O_TREE:
+		id = (r01 < 0.3f) ? m_Model[MD_BIRCH] : m_Model[MD_OAK];
+		if (r01 > 0.985f && World_VillageAt(x, y) < 0) id = m_Model[MD_DEAD];	// 드물게 — 발광 균류가 핀 고목
+		m_R->DrawModel(id, x + jx, y + jy, 0.f, yaw, 0.85f + (MapV(tx, ty) / 255.f) * 0.4f, mul, addR, addG, addB, 1.f,
+					   swX, swY);
+		return id >= 0;
+
+	case O_PINE:
+		id = m_Model[MD_PINE];
+		m_R->DrawModel(id, x + jx, y + jy, 0.f, yaw, 0.8f + (MapV(tx, ty) / 255.f) * 0.4f, mul, addR, addG, addB, 1.f,
+					   swX * 0.7f, swY * 0.7f);
+		return id >= 0;
+
+	case O_ROCK:
+		id = m_Model[(h % 4 == 0) ? MD_ROCK3 : (h % 4 == 1 ? MD_ROCKS : (h % 4 == 2 ? MD_ROCK2 : MD_ROCK1))];
+		m_R->DrawModel(id, x, y, 0.f, yaw, 1.1f + r01 * 0.5f, mul, addR, addG, addB);
+		return id >= 0;
+
+	case O_STUMP:
+		id = m_Model[(h % 3 == 0) ? MD_LOG : MD_STUMP];
+		m_R->DrawModel(id, x, y, 0.f, yaw, 1.f, mul, addR, addG, addB);
+		return id >= 0;
+
+	case O_CRATE:
+		id = m_Model[(h % 2) ? MD_CRATE : MD_BARREL];
+		m_R->DrawModel(id, x, y, 0.f, yaw, 1.f, mul, addR, addG, addB);
+		return id >= 0;
+
+	case O_FENCE:
+	{
+		// 울타리는 마을을 둘러싼 원의 접선 방향으로 선다
+		const Village& v = World_Village(World_NearestVillage(x, y));
+		float a = atan2f(y - v.y, x - v.x) + 1.5707963f;
+		id = m_Model[MD_FENCE];
+		m_R->DrawModel(id, x, y, 0.f, a, 1.f, mul, addR, addG, addB);
+		return id >= 0;
+	}
+
+	case O_WELL:
+		id = m_Model[MD_WELL];
+		m_R->DrawModel(id, x, y, 0.f, 0.f, 1.f, mul, addR, addG, addB);
+		return id >= 0;
+
+	case O_LAMP:
+		// 불꽃과 빛무리는 자식 EffectActor 가 랜턴 자리에 그린다
+		id = m_Model[MD_LAMP];
+		m_R->DrawModel(id, x, y, 0.f, 0.f, 1.f, mul, addR, addG, addB);
+		return id >= 0;
+
+	case O_RUIN:
+	{
+		id = m_Model[MD_RUIN];
+		if (id < 0) return false;
+
+		float t = FogT(x, y);
+		m_R->DrawModel(id, x, y, 0.f, yaw, 1.1f, mul, addR, addG, addB);
+
+		// 장부 조각의 붉은 빛 — 무너진 돌 사이에서 새어 나온다
+		float p = 0.45f + sinf(m_Time * 2.3f + tx) * 0.35f;
+		m_R->FxQuad(2, sx, sy + 14.f, 68.f, 68.f, 0.f, 0.f, 1.f, 1.f, (float)(tx * 7 + ty), 0.42f, 1.00f, 0.28f,
+					0.20f, 0.85f * (1.f - t));
+		m_R->FxQuad(2, sx, sy + 8.f, 16.f, 16.f, 0.f, 0.f, 1.f, 1.f, (float)tx, 0.6f + p * 0.3f, 1.3f, 0.42f, 0.30f,
+					0.9f * (1.f - t));
+		return true;
+	}
+
+	case O_HOUSE:
+		if (HouseAnchor(tx, ty)) DrawBuilding3D(tx, ty, sx, sy, mul, addR, addG, addB);
+		return true;
+
+	case O_TUFT:
+	{
+		int k = (h % 10 < 4) ? MD_GRASS1 : (h % 10 < 7 ? MD_GRASS2 : (h % 10 < 9 ? MD_FERN : MD_BUSH));
+		if (MapG(tx, ty) == G_MARSH && h % 3 == 0) k = MD_REEDS;
+		id = m_Model[k];
+		m_R->DrawModel(id, x + jx, y + jy, 0.f, yaw, 0.9f + r01 * 0.5f, mul, addR, addG, addB, 1.f, swX * 0.5f,
+					   swY * 0.5f);
+		return id >= 0;
+	}
+
+	case O_FLOWER:
+	{
+		// 숲 그늘에서는 버섯, 아주 드물게 빛나는 버섯
+		bool forest = World_VillageAt(x, y) < 0 && (MapO(tx + 1, ty) == O_TREE || MapO(tx, ty + 1) == O_PINE);
+		int k = forest ? ((h % 23 == 0) ? MD_MUSH_GLOW : MD_MUSH) : ((h % 5 == 0) ? MD_BERRY : MD_FLOWERS);
+		id = m_Model[k];
+		m_R->DrawModel(id, x + jx, y + jy, 0.f, yaw, 0.9f + r01 * 0.4f, mul, addR, addG, addB, 1.f, swX * 0.5f,
+					   swY * 0.5f);
+		return id >= 0;
+	}
+
+	case O_REED:
+		id = m_Model[MD_REEDS];
+		m_R->DrawModel(id, x + jx, y + jy, 0.f, yaw, 0.9f + r01 * 0.4f, mul, addR, addG, addB, 1.f, swX * 1.4f,
+					   swY * 1.4f);
+		return id >= 0;
+
+	case O_DECO:
+	{
+		int d = MapV(tx, ty);
+		id = (d >= 0 && d < 32) ? m_DecoModel[d] : -1;
+
+		// 연장은 바닥에 눕힌 채로 둔다 — 모델이 손잡이 기준으로 서 있지 않다
+		m_R->DrawModel(id, x, y, 0.f, yaw, 1.f, mul, addR, addG, addB);
+		return id >= 0;
+	}
+
+	default:
+		return false;
+	}
+}
+
+// 건물 — 2×2 칸 한가운데에 하나. 무엇을 하는 집인지에 따라 모델을 고른다
+void Game::DrawBuilding3D(int tx, int ty, float sx, float sy, float mul, float addR, float addG, float addB)
+{
+	int bi = (m_Mode == MODE_TUTORIAL) ? World_BuildingAt(tx, ty) : -1;
+	int place = (bi >= 0) ? World_Building(bi).place : PL_HOME;
+	int slot = MD_HOME_A;
+
+	switch (place)
+	{
+	case PL_INN:
+		slot = MD_INN;
+		break;
+	case PL_CHURCH:
+		slot = MD_CHURCH;
+		break;
+	case PL_SMITHY:
+		slot = MD_SMITHY;
+		break;
+	case PL_JAIL:
+		slot = MD_JAIL;
+		break;
+	case PL_GUILD:
+		slot = MD_GUILD;
+		break;
+	case PL_MILL:
+		slot = MD_MILL;
+		break;
+	case PL_ELDER_HOUSE:
+		slot = MD_ELDER;
+		break;
+	default:
+		slot = MD_HOME_A + (int)(Hsh(tx, ty, 313) % 3);
+		break;
+	}
+
+	int id = m_Model[slot];
+	if (id < 0) id = m_Model[MD_HOME_A];
+
+	float cx = tx + 0.5f, cy = ty + 0.5f;
+	m_R->DrawModel(id, cx, cy, 0.f, 0.f, 1.f, mul, addR, addG, addB);
+
+	float t = FogT(cx, cy);
+
+	// 모델 좌표 (타일) → 화면. 굴뚝 꼭대기와 창·랜턴 자리
+	auto at = [&](float lx, float ly, float lz, float* px, float* py) {
+		ToScreen(cx + lx, cy + ly, px, py);
+		*py += lz * Iso::TILE_H;
+	};
+
+	// 앞 창의 불빛 — 앞(S) 벽 왼쪽 칸이 창인 집만
+	bool window = (slot == MD_HOME_A || slot == MD_HOME_C || slot == MD_INN || slot == MD_GUILD || slot == MD_ELDER);
+
+	if (window)
+	{
+		float px, py;
+		at(-0.5f, 1.02f, 0.68f, &px, &py);
+		float fl = 0.90f + sinf(m_Time * 2.7f + tx * 1.9f + ty) * 0.10f;
+		m_R->FxQuad(2, px, py, 46.f, 46.f, 0.f, 0.f, 1.f, 1.f, (float)tx, 0.30f * fl, 1.00f, 0.74f, 0.36f,
+					0.55f * (1.f - t));
+	}
+
+	// 문 위 랜턴 — 여관과 감옥
+	if (slot == MD_INN || slot == MD_JAIL)
+	{
+		float px, py;
+		at(slot == MD_INN ? 0.f : 1.f, 1.18f, 0.95f, &px, &py);
+		m_R->FxQuad(2, px, py, 60.f, 60.f, 0.f, 0.f, 1.f, 1.f, (float)ty, 0.45f, 1.00f, 0.70f, 0.30f, 0.8f * (1.f - t));
+	}
+
+	// 굴뚝 연기 — 굴뚝이 있는 집만. 위치는 export_engine.py 의 굴뚝 자리
+	float chX = 0.f, chY = 0.f;
+	bool chimney = true;
+
+	switch (slot)
+	{
+	case MD_HOME_B:
+		chX = 1.1f;
+		chY = -1.0f;
+		break;
+	case MD_HOME_C:
+		chX = -0.2f;
+		chY = -1.0f;
+		break;
+	case MD_INN:
+		chX = -0.3f;
+		chY = -1.05f;
+		break;
+	case MD_SMITHY:
+		chX = -0.25f;
+		chY = -1.0f;
+		break;
+	case MD_ELDER:
+		chX = 1.2f;
+		chY = -1.0f;
+		break;
+	default:
+		chimney = false;
+		break;
+	}
+
+	if (!chimney) return;
+
+	float px, py;
+	at(chX, chY, 2.5f, &px, &py);
+
+	for (int i = 0; i < 3; ++i)
+	{
+		float ph = m_Time * 0.42f + i * 0.33f;
+		float k = ph - floorf(ph);
+		m_R->Ellipse(px + sinf(ph * 3.f + i) * 7.f, py + k * 46.f, 4.f + k * 11.f, 2.6f + k * 7.f, 8, 0.30f, 0.31f,
+					 0.33f, (1.f - k) * 0.13f * (1.f - t));
+	}
+
+	(void)sx;
+	(void)sy;
 }
 
 /* ---------- 캐릭터 ---------- */
@@ -1544,6 +1843,7 @@ void Game::Render()
 	P.Begin(PROF_RENDER);
 
 	m_R->BeginFrame(0.028f, 0.042f, 0.056f);
+	m_R->SetCamera(m_CamSX, m_CamSY);
 	++m_Frame;
 
 	{
@@ -2196,8 +2496,22 @@ void Game::DrawItem(const Item& it)
 
 	m_R->SoftShadow(sx + 3.f, sy - 1.f, 7.f, 3.4f, (1.f - FogT(it.x, it.y)) * 0.8f);
 
-	const Mesh* m = m_Meshes.Find(MeshNameForItem(it.kind));
-	if (m) m_R->DrawMesh(*m, sx, sy + bob, mul, addR, addG, addB);
+	// 물약은 병, 상자는 3D 상자. 동전·장부 조각·구슬은 빛으로 보이는 작은 것이라 예전 도형 그대로
+	int mid = -1;
+	if (m_Use3D && it.kind == IT_POTION) mid = m_Model[MD_BOTTLE];
+	if (m_Use3D && it.kind == IT_CHEST) mid = m_Model[MD_CHEST];
+
+	if (mid >= 0)
+	{
+		float sc = (it.kind == IT_POTION) ? 2.4f : 1.4f;
+		m_R->DrawModel(mid, it.x, it.y, (it.kind == IT_POTION) ? bob / Iso::TILE_H : 0.f, 0.6f, sc, mul, addR, addG,
+					   addB);
+	}
+	else
+	{
+		const Mesh* m = m_Meshes.Find(MeshNameForItem(it.kind));
+		if (m) m_R->DrawMesh(*m, sx, sy + bob, mul, addR, addG, addB);
+	}
 
 	if (it.kind == IT_ORB)
 		m_R->FxQuad(2, sx, sy + 8.f + bob, 40.f, 40.f, 0.f, 0.f, 1.f, 1.f, it.x + it.y, 0.95f, 0.40f, 0.90f,
@@ -2288,23 +2602,42 @@ Actor* Game::NewPropGroup(float cx, float cy)
 
 void Game::AddPropActor(Actor* parent, int tx, int ty, unsigned char obj, float ox, float oy)
 {
+	// 3D 건물은 2×2 칸에 하나 — 최소 꼭짓점 칸에만 세우고, 앞뒤 정렬은 건물 한가운데 기준으로
+	if (obj == O_HOUSE && m_Use3D)
+	{
+		if (!HouseAnchor(tx, ty)) return;
+
+		PropActor* p = new PropActor(tx, ty, obj);
+		p->SetLocalPos(tx - ox, ty - oy);
+		p->depthBias = 0.9f;
+		p->cullRadius = 170.f;
+		m_Scene.Add(p, parent);
+		return;
+	}
+
 	PropActor* p = new PropActor(tx, ty, obj);
 	p->SetLocalPos(tx - ox, ty - oy);
 	m_Scene.Add(p, parent);
 
 	if (obj != O_LAMP) return;
 
-	// 불꽃과 빛무리는 등불의 자식이다 — 등불이 움직이면 함께 따라온다
+	// 불꽃과 빛무리는 등불의 자식이다 — 등불이 움직이면 함께 따라온다.
+	// 3D 등불은 팔 끝(+x 0.26타일)에 매단 랜턴 높이(1타일)에 맞춘다
+	float lx = m_Use3D ? 0.26f : 0.f;
+
 	EffectActor* glow = new EffectActor(2, 104.f, 104.f, 0.62f, 1.00f, 0.70f, 0.30f, 0.90f);
-	glow->pixelOffsetY = 50.f;
+	glow->pixelOffsetY = m_Use3D ? 31.f : 50.f;
 	glow->seed = (float)(tx * 3 + ty);
 	glow->depthBias = -0.01f;
+	glow->SetLocalPos(lx, 0.f);
 	m_Scene.Add(glow, p);
 
-	EffectActor* flame = new EffectActor(0, 16.f, 26.f, 1.25f, 1.f, 1.f, 1.f, 1.f);
-	flame->pixelOffsetY = 54.f;
+	EffectActor* flame = m_Use3D ? new EffectActor(0, 9.f, 13.f, 1.25f, 1.f, 1.f, 1.f, 1.f)
+								 : new EffectActor(0, 16.f, 26.f, 1.25f, 1.f, 1.f, 1.f, 1.f);
+	flame->pixelOffsetY = m_Use3D ? 30.f : 54.f;
 	flame->seed = (float)(tx + ty * 5);
 	flame->depthBias = 0.01f;
+	flame->SetLocalPos(lx, 0.f);
 	m_Scene.Add(flame, p);
 }
 
