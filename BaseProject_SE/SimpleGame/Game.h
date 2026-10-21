@@ -356,6 +356,7 @@ private:
 	AnimState m_PlayerAnim;
 	AnimState m_NpcAnim[SimWorld::MAX_AGENTS];
 	float m_FrameDt = 0.016f;
+	float m_Zoom = 1.5f;	// 화면 확대. [ ] 로 1.0~2.5
 
 	// 짐승 — 종류마다 (스킨 세트, 종). 레벨의 사슴은 속 빈 사슴으로 그린다
 	int m_BeastSet[BK_COUNT];

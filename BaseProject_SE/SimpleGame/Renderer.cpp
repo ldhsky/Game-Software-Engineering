@@ -399,7 +399,7 @@ void Renderer::FlushShape(int q)
 	glBindBuffer(GL_ARRAY_BUFFER, m_ShapeVBO);
 	glBufferData(GL_ARRAY_BUFFER, m_SN[q] * sizeof(float), m_SB[q], GL_STREAM_DRAW);
 	glUseProgram(m_ShapeProg);
-	glUniform2f(m_uShapeVP, m_W * 0.5f, m_H * 0.5f);
+	glUniform2f(m_uShapeVP, m_W * 0.5f / ZoomFor(q), m_H * 0.5f / ZoomFor(q));
 	glDrawArrays(GL_TRIANGLES, 0, (GLsizei)(m_SN[q] / SHAPE_FLOATS));
 	++m_DrawCalls;
 
@@ -416,7 +416,7 @@ void Renderer::FlushFx(int q)
 	glBindBuffer(GL_ARRAY_BUFFER, m_FxVBO);
 	glBufferData(GL_ARRAY_BUFFER, m_FV[q].size() * sizeof(float), m_FV[q].data(), GL_STREAM_DRAW);
 	glUseProgram(m_FxProg);
-	glUniform2f(m_uFxVP, m_W * 0.5f, m_H * 0.5f);
+	glUniform2f(m_uFxVP, m_W * 0.5f / ZoomFor(q), m_H * 0.5f / ZoomFor(q));
 	glUniform1f(m_uFxTime, m_Time);
 
 	// 빛무리·불꽃은 앞에 있는 모델에 가려지되, 자신은 깊이를 남기지 않는다 (겹쳐 더해지도록)
@@ -830,7 +830,7 @@ void Renderer::FlushModels(int q)
 	glBufferData(GL_ARRAY_BUFFER, m_MSorted.size() * sizeof(float), m_MSorted.data(), GL_STREAM_DRAW);
 
 	glUseProgram(m_ModelProg);
-	glUniform2f(m_uModelVP, m_W * 0.5f, m_H * 0.5f);
+	glUniform2f(m_uModelVP, m_W * 0.5f / ZoomFor(q), m_H * 0.5f / ZoomFor(q));
 	glUniform2f(m_uModelCam, m_CamSX, m_CamSY);
 
 	// 지금까지의 도형 명암(왼쪽 면 0.52, 오른쪽 면 0.76, 윗면 1.0)이 나오도록 맞춘 빛 방향
@@ -1117,7 +1117,7 @@ void Renderer::FlushSkins(int q)
 
 	glBindVertexArray(m_SkinVAO);
 	glUseProgram(m_SkinProg);
-	glUniform2f(m_uSkVP, m_W * 0.5f, m_H * 0.5f);
+	glUniform2f(m_uSkVP, m_W * 0.5f / ZoomFor(q), m_H * 0.5f / ZoomFor(q));
 	glUniform2f(m_uSkCam, m_CamSX, m_CamSY);
 	glUniform3f(m_uSkLight, 0.50f, 0.147f, 0.853f);
 	glUniform2f(m_uSkDepth, m_CamDepth, DEPTH_K);
@@ -1252,6 +1252,15 @@ void Renderer::GlyphQuad(float x, float y, float w, float h, float u0, float v0,
 						 float r, float g, float b, float a)
 {
 	std::vector<float>& G = m_GV[m_GSlot];
+
+	// 글자는 큐와 상관없이 마지막에 한 번에 그린다 — 월드에 붙은 글자는 여기서 확대해 둔다
+	if (m_Q != RQ_UI)
+	{
+		x *= m_Zoom;
+		y *= m_Zoom;
+		w *= m_Zoom;
+		h *= m_Zoom;
+	}
 
 	const float vx[6] = { x, x, x + w, x, x + w, x + w };
 	const float vy[6] = { y, y + h, y + h, y, y + h, y };

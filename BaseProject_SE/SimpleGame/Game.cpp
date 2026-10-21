@@ -226,6 +226,18 @@ void Game::OnKeyDown(unsigned char key)
 	}
 
 	if (key == 'n') m_Inspect = !m_Inspect;
+
+	// 화면 확대·축소
+	if (key == '[' || key == ']')
+	{
+		m_Zoom += (key == ']') ? 0.25f : -0.25f;
+		if (m_Zoom < 1.f) m_Zoom = 1.f;
+		if (m_Zoom > 2.5f) m_Zoom = 2.5f;
+
+		char buf[48];
+		sprintf_s(buf, "확대 ×%.2f", m_Zoom);
+		Toast(buf);
+	}
 	if (key == 'f' && m_State == GS_PLAY && m_Mode == MODE_TUTORIAL) AttackNpc();
 	if (key == 'm') m_Monitor.OpenInBrowser();
 
@@ -2064,9 +2076,12 @@ void Game::DrawPuffs()
 
 void Game::DrawMotes()
 {
+	// 먼지는 화면 좌표로 떠다닌다 — 확대해도 화면 전체에 퍼지도록 되돌린다
+	float iz = 1.f / m_Zoom;
+
 	for (int i = 0; i < 190; ++i)
-		m_R->Rect(m_Motes[i].x, m_Motes[i].y, m_Motes[i].s * 1.6f, m_Motes[i].s * 1.6f, 0.66f, 0.72f, 0.70f,
-				  m_Motes[i].a);
+		m_R->Rect(m_Motes[i].x * iz, m_Motes[i].y * iz, m_Motes[i].s * 1.6f * iz, m_Motes[i].s * 1.6f * iz, 0.66f,
+				  0.72f, 0.70f, m_Motes[i].a);
 }
 
 /* ---------- HUD ---------- */
@@ -2087,7 +2102,7 @@ void Game::DrawHud()
 		m_F.DrawShadowed(-hw + 22.f, hh - 22.f, buf, 0.78f, 0.74f, 0.66f);
 
 		m_F.DrawShadowed(-hw + 22.f, -hh + 30.f,
-						 "WASD 이동   Shift 달리기   Space 회피   자동 사격   E 상호작용   C 능력", 0.44f,
+						 "WASD 이동   Shift 달리기   Space 회피   자동 사격   E 상호작용   C 능력   [ ] 확대", 0.44f,
 						 0.48f, 0.46f);
 
 		DrawStoryPanel();
@@ -2202,6 +2217,7 @@ void Game::Render()
 
 	m_R->BeginFrame(0.028f, 0.042f, 0.056f);
 	m_R->SetCamera(m_CamSX, m_CamSY, m_CamWX + m_CamWY);
+	m_R->SetZoom(m_Zoom);
 	++m_Frame;
 
 	{
@@ -2252,11 +2268,14 @@ void Game::Render()
 
 void Game::ComputeVisibleRange()
 {
-	m_CullX = m_W * 0.5f + Iso::TILE_W;
-	m_CullY = m_H * 0.5f + Iso::TILE_H * 4.f;
+	// 확대한 만큼 월드가 덜 보인다
+	float vw = m_W * 0.5f / m_Zoom, vh = m_H * 0.5f / m_Zoom;
 
-	float hw = m_W * 0.5f + Iso::TILE_W * 2.f;
-	float hh = m_H * 0.5f + Iso::TILE_H * 6.f;
+	m_CullX = vw + Iso::TILE_W;
+	m_CullY = vh + Iso::TILE_H * 4.f;
+
+	float hw = vw + Iso::TILE_W * 2.f;
+	float hh = vh + Iso::TILE_H * 6.f;
 	float ccx[4] = { -hw, hw, -hw, hw };
 	float ccy[4] = { -hh, -hh, hh, hh };
 
@@ -2892,11 +2911,15 @@ void Game::DrawTexts()
 		float sx, sy;
 		ToScreen(m_Texts[i].x, m_Texts[i].y, &sx, &sy);
 
+		// HUD 큐는 확대하지 않는다 — 월드 위치만 확대한 화면으로 옮긴다
+		sx *= m_Zoom;
+		sy *= m_Zoom;
+
 		float k = m_Texts[i].t / 1.25f;
 		float a = 1.f - k;
 		float w = m_F.Measure(m_Texts[i].s);
 
-		m_F.DrawShadowed(sx - w * 0.5f, sy + 44.f + k * 34.f, m_Texts[i].s, m_Texts[i].r, m_Texts[i].g,
+		m_F.DrawShadowed(sx - w * 0.5f, sy + 44.f * m_Zoom + k * 34.f, m_Texts[i].s, m_Texts[i].r, m_Texts[i].g,
 						 m_Texts[i].b, a);
 	}
 }

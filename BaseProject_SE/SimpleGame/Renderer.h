@@ -45,6 +45,11 @@ public:
 	}
 
 	void SetBillboardAt(float wx, float wy);
+
+	// 화면 확대 — 지면·본 큐만 커진다. HUD(RQ_UI) 는 그대로
+	void SetZoom(float z) { m_Zoom = z; }
+	float Zoom() const { return m_Zoom; }
+	float ZoomFor(int q) const { return q == RQ_UI ? 1.f : m_Zoom; }
 	float Depth() const { return m_Depth; }
 
 	// 3D 모델은 월드 좌표로 받는다. 화면 변환은 셰이더가 같은 쿼터뷰 식으로 한다.
@@ -266,6 +271,7 @@ private:
 	std::vector<float> m_MSorted;
 
 	float m_Depth = 0.999f;
+	float m_Zoom = 1.f;
 	bool m_BillOn = false;
 	float m_BillBias = 0.f;
 	float m_BillY = 0.f, m_BillD = 0.f, m_CamDepth = 0.f;
