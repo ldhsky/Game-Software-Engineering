@@ -34,15 +34,27 @@ public:
 
 	void SetColorFilter(float r, float g, float b) { m_FR = r; m_FG = g; m_FB = b; }
 
-	/* 깊이 — 화가 알고리즘은 그대로 두고, 3D 모델이 자기 자신과 이웃을 바르게 가리도록 깊이 버퍼를 쓴다.
-	   액터마다 깊이 한 칸(slice)을 받는다. 뒤에서 앞으로 그리는 순서가 곧 칸 순서라 2D 도형은
-	   지금처럼 보이고, 모델은 칸 안에서 자기 정점마다 앞뒤를 가린다. 큐 RQ_MAIN 만 깊이를 본다. */
-	void SetDepth(float ndc) { m_Depth = ndc; }
-	void BeginSlice(int index);
+	/* 깊이 — 큐 RQ_MAIN 만 깊이 버퍼를 본다. 모두 같은 월드 깊이(x + y + z, 클수록 앞)를 쓴다.
+	   3D 모델은 정점마다, 2D 도형(인물·빛무리)은 세워 둔 판(billboard)으로 본다 —
+	   발밑 (wx, wy) 에서 화면 위로 올라간 만큼 높이 z 가 붙는다. 그래서 그리는 순서와 상관없이
+	   앞뒤가 정해지고, 겹친 나무가 프레임마다 뒤바뀌지 않는다. */
+	void SetDepth(float ndc)
+	{
+		m_Depth = ndc;
+		m_BillOn = false;
+	}
+
+	void SetBillboardAt(float wx, float wy);
 	float Depth() const { return m_Depth; }
 
-	// 3D 모델은 월드 좌표로 받는다. 화면 변환은 셰이더가 같은 쿼터뷰 식으로 한다
-	void SetCamera(float camSX, float camSY) { m_CamSX = camSX; m_CamSY = camSY; }
+	// 3D 모델은 월드 좌표로 받는다. 화면 변환은 셰이더가 같은 쿼터뷰 식으로 한다.
+	// camDepth = 카메라 중심의 월드 x + y — 깊이를 그 둘레로 모은다
+	void SetCamera(float camSX, float camSY, float camDepth)
+	{
+		m_CamSX = camSX;
+		m_CamSY = camSY;
+		m_CamDepth = camDepth;
+	}
 
 	/* 3D 모델 (Models/models.gpk — Resource/_tools/export_engine.py 가 만든다) */
 	bool LoadModels(const char* path);
@@ -125,9 +137,22 @@ private:
 	inline void PushV(int q, float x, float y, float r, float g, float b, float a)
 	{
 		float* p = m_SB[q] + m_SN[q];
-		p[0] = x; p[1] = y; p[2] = m_Depth; p[3] = r; p[4] = g; p[5] = b; p[6] = a;
+		p[0] = x; p[1] = y; p[2] = DepthAt(y); p[3] = r; p[4] = g; p[5] = b; p[6] = a;
 		m_SN[q] += SHAPE_FLOATS;
 	}
+
+	// 판 위의 화면 높이 y 에서의 깊이. 발밑보다 아래로 내려간 부분(그림자 따위)은 발밑 깊이로
+	inline float DepthAt(float y) const
+	{
+		if (!m_BillOn) return m_Depth;
+
+		float h = (y - m_BillY) / 32.f;
+		if (h < 0.f) h = 0.f;
+
+		return -(m_BillD + h - m_CamDepth) * DEPTH_K;
+	}
+
+	static constexpr float DEPTH_K = 1.f / 96.f;	// 월드 깊이 1타일 → NDC. 화면 안 ±40타일이 들어간다
 
 	static const int SHAPE_FLOATS = 7;	   // x y 깊이 r g b a
 	static const int INST_FLOATS = 16;	   // 모델 인스턴스 한 개
@@ -145,7 +170,7 @@ private:
 	GLuint m_ShapeProg = 0, m_GlyphProg = 0, m_PostProg = 0, m_FxProg = 0, m_BloomProg = 0;
 	GLuint m_ModelProg = 0, m_ModelVAO = 0, m_ModelVBO = 0, m_InstVBO = 0;
 	GLuint m_DepthRB = 0;
-	GLint m_uModelVP = -1, m_uModelCam = -1, m_uModelLight = -1, m_uModelSliceK = -1;
+	GLint m_uModelVP = -1, m_uModelCam = -1, m_uModelLight = -1, m_uModelDepth = -1;
 
 	struct ModelInfo
 	{
@@ -162,6 +187,8 @@ private:
 	std::vector<float> m_MSorted;
 
 	float m_Depth = 0.999f;
+	bool m_BillOn = false;
+	float m_BillY = 0.f, m_BillD = 0.f, m_CamDepth = 0.f;
 	float m_CamSX = 0.f, m_CamSY = 0.f;
 	int m_ModelVerts = 0;
 	GLuint m_ShapeVAO = 0, m_ShapeVBO = 0;

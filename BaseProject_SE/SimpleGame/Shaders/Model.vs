@@ -7,14 +7,14 @@ layout(location=2) in vec4 a_Col;     // sRGB rgb, a = 발광 / 8
 layout(location=3) in vec4 a_Misc;    // x = 바람 가중, y = 틴트 슬롯 / 255
 
 layout(location=4) in vec4 i_PosYaw;  // 월드 x y z, yaw (라디안)
-layout(location=5) in vec4 i_Param;   // 배율, 깊이 칸 (NDC), 꼭대기 흔들림 x y (타일)
+layout(location=5) in vec4 i_Param;   // 배율, (안 씀), 꼭대기 흔들림 x y (타일)
 layout(location=6) in vec4 i_Tint;    // 더하는 빛 rgb, 곱하는 빛
 layout(location=7) in vec4 i_Extra;   // 알파
 
 uniform vec2 u_HalfViewport;
 uniform vec2 u_Cam;
 uniform vec3 u_Light;
-uniform float u_SliceK;
+uniform vec2 u_Depth;    // 카메라 중심 깊이, 1타일당 NDC
 
 out vec4 v_Col;
 
@@ -29,8 +29,8 @@ void main()
 	vec3 w = p + i_PosYaw.xyz;
 	vec2 scr = vec2((w.x - w.y) * 32.0, -(w.x + w.y) * 16.0 + w.z * 32.0) - u_Cam;
 
-	// 시선은 (1, 1, 1) 쪽에서 온다 — x + y + z 가 클수록 카메라에 가깝다. 칸 안에서만 앞뒤를 가른다
-	float z = i_Param.y - (p.x + p.y + p.z) * u_SliceK;
+	// 시선은 (1, 1, 1) 쪽에서 온다 — x + y + z 가 클수록 카메라에 가깝다. 2D 판도 같은 식 (Renderer::DepthAt)
+	float z = -(w.x + w.y + w.z - u_Depth.x) * u_Depth.y;
 	gl_Position = vec4(scr / u_HalfViewport, z, 1.0);
 
 	vec3 n = a_Nor;

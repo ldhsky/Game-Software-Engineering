@@ -82,7 +82,7 @@ void Renderer::Initialize()
 	m_uModelVP = glGetUniformLocation(m_ModelProg, "u_HalfViewport");
 	m_uModelCam = glGetUniformLocation(m_ModelProg, "u_Cam");
 	m_uModelLight = glGetUniformLocation(m_ModelProg, "u_Light");
-	m_uModelSliceK = glGetUniformLocation(m_ModelProg, "u_SliceK");
+	m_uModelDepth = glGetUniformLocation(m_ModelProg, "u_Depth");
 
 	m_uShapeVP = glGetUniformLocation(m_ShapeProg, "u_HalfViewport");
 	m_uGlyphVP = glGetUniformLocation(m_GlyphProg, "u_HalfViewport");
@@ -314,6 +314,7 @@ void Renderer::BeginFrame(float r, float g, float b)
 	m_DrawCalls = 0;
 	m_Q = RQ_GROUND;
 	m_Depth = 0.999f;
+	m_BillOn = false;
 
 	if (m_GpuQuery[0]) glBeginQuery(GL_TIME_ELAPSED, m_GpuQuery[m_QueryIdx]);
 }
@@ -357,12 +358,12 @@ void Renderer::DepthFor(int q)
 	}
 }
 
-// 액터 순서대로 깊이 칸을 준다. 뒤(0번)가 가장 멀다
-void Renderer::BeginSlice(int index)
+// 이후의 2D 도형은 월드 (wx, wy) 에 세운 판 위에 있다
+void Renderer::SetBillboardAt(float wx, float wy)
 {
-	const float SLICE = 1.f / 4096.f;
-	float d = 0.99f - (index + 0.5f) * SLICE;
-	m_Depth = d < -0.98f ? -0.98f : d;
+	m_BillOn = true;
+	m_BillY = -(wx + wy) * 16.f - m_CamSY;
+	m_BillD = wx + wy;
 }
 
 void Renderer::FlushShape(int q)
@@ -771,7 +772,7 @@ void Renderer::DrawModel(int id, float x, float y, float z, float yaw, float sca
 	int q = m_Q;
 	m_MIdx[q].push_back(id);
 
-	const float v[INST_FLOATS] = { x, y, z, yaw, scale, m_Depth, swayX, swayY, addR, addG, addB, mul,
+	const float v[INST_FLOATS] = { x, y, z, yaw, scale, 0.f, swayX, swayY, addR, addG, addB, mul,
 								   alpha, 0.f, 0.f, 0.f };
 	m_MI[q].insert(m_MI[q].end(), v, v + INST_FLOATS);
 }
@@ -810,8 +811,8 @@ void Renderer::FlushModels(int q)
 	// 지금까지의 도형 명암(왼쪽 면 0.52, 오른쪽 면 0.76, 윗면 1.0)이 나오도록 맞춘 빛 방향
 	glUniform3f(m_uModelLight, 0.50f, 0.147f, 0.853f);
 
-	// 한 칸(1/4096) 안에 모델 앞뒤 ±6 타일이 들어가도록
-	glUniform1f(m_uModelSliceK, 1.f / 4096.f / 24.f);
+	// 2D 판과 같은 깊이 식 — -(x + y + z - 카메라) * K
+	glUniform2f(m_uModelDepth, m_CamDepth, DEPTH_K);
 
 	const GLsizei stride = sizeof(float) * INST_FLOATS;
 
@@ -847,7 +848,7 @@ void Renderer::PushFx(float x, float y, float u, float v, int mode, float seed, 
 	f.push_back((float)mode);
 	f.push_back(seed);
 	f.push_back(inten);
-	f.push_back(m_Depth);	// 여분 칸을 깊이로 쓴다
+	f.push_back(DepthAt(y));	// 여분 칸을 깊이로 쓴다
 	f.push_back(r);
 	f.push_back(g);
 	f.push_back(b);

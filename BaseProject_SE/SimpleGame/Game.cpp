@@ -1453,10 +1453,12 @@ void Game::DrawBuilding3D(int tx, int ty, float sx, float sy, float mul, float a
 
 	float t = FogT(cx, cy);
 
-	// 모델 좌표 (타일) → 화면. 굴뚝 꼭대기와 창·랜턴 자리
+	// 모델 좌표 (타일) → 화면. 굴뚝 꼭대기와 창·랜턴 자리.
+	// 빛과 연기는 그 자리에 세운 판으로 그린다 — 건물 발밑 깊이로 그리면 벽 뒤로 숨는다
 	auto at = [&](float lx, float ly, float lz, float* px, float* py) {
 		ToScreen(cx + lx, cy + ly, px, py);
 		*py += lz * Iso::TILE_H;
+		m_R->SetBillboardAt(cx + lx, cy + ly);
 	};
 
 	// 앞 창의 불빛 — 앞(S) 벽 왼쪽 칸이 창인 집만
@@ -1465,7 +1467,7 @@ void Game::DrawBuilding3D(int tx, int ty, float sx, float sy, float mul, float a
 	if (window)
 	{
 		float px, py;
-		at(-0.5f, 1.02f, 0.68f, &px, &py);
+		at(-0.5f, 1.12f, 0.68f, &px, &py);
 		float fl = 0.90f + sinf(m_Time * 2.7f + tx * 1.9f + ty) * 0.10f;
 		m_R->FxQuad(2, px, py, 46.f, 46.f, 0.f, 0.f, 1.f, 1.f, (float)tx, 0.30f * fl, 1.00f, 0.74f, 0.36f,
 					0.55f * (1.f - t));
@@ -1475,7 +1477,7 @@ void Game::DrawBuilding3D(int tx, int ty, float sx, float sy, float mul, float a
 	if (slot == MD_INN || slot == MD_JAIL)
 	{
 		float px, py;
-		at(slot == MD_INN ? 0.f : 1.f, 1.18f, 0.95f, &px, &py);
+		at(slot == MD_INN ? 0.f : 1.f, 1.25f, 0.95f, &px, &py);
 		m_R->FxQuad(2, px, py, 60.f, 60.f, 0.f, 0.f, 1.f, 1.f, (float)ty, 0.45f, 1.00f, 0.70f, 0.30f, 0.8f * (1.f - t));
 	}
 
@@ -1843,7 +1845,7 @@ void Game::Render()
 	P.Begin(PROF_RENDER);
 
 	m_R->BeginFrame(0.028f, 0.042f, 0.056f);
-	m_R->SetCamera(m_CamSX, m_CamSY);
+	m_R->SetCamera(m_CamSX, m_CamSY, m_CamWX + m_CamWY);
 	++m_Frame;
 
 	{

@@ -154,7 +154,8 @@ void Scene::Draw(const DrawContext& ctx)
 	{
 		// 뒤에서 앞으로 — 깊이가 큰 쪽이 화면 아래, 즉 더 앞이다
 		PROFILE_SCOPE(PROF_R_SORT);
-		std::sort(m_Bucket[LAYER_OBJECT].begin(), m_Bucket[LAYER_OBJECT].end(), ByDepth);
+		// 같은 깊이끼리 순서가 프레임마다 바뀌지 않도록 안정 정렬 (반투명 빛무리가 겹칠 때)
+		std::stable_sort(m_Bucket[LAYER_OBJECT].begin(), m_Bucket[LAYER_OBJECT].end(), ByDepth);
 	}
 
 	m_Drawn = 0;
@@ -171,12 +172,12 @@ void Scene::Draw(const DrawContext& ctx)
 
 		PROFILE_SCOPE(LAYER_PROF[L]);
 
-		// 깊이 — 지면·그림자는 가장 뒤, 화면 효과는 가장 앞. 소품·인물은 그리는 순서대로 한 칸씩 (Renderer::BeginSlice)
+		// 깊이 — 지면·그림자는 가장 뒤, 화면 효과는 가장 앞. 소품·인물은 자기 발밑에 세운 판 (Renderer::SetBillboardAt)
 		if (L != LAYER_OBJECT) ctx.r->SetDepth(L == LAYER_OVERLAY ? -0.99f : 0.998f);
 
 		for (size_t i = 0; i < v.size(); ++i)
 		{
-			if (L == LAYER_OBJECT) ctx.r->BeginSlice((int)i);
+			if (L == LAYER_OBJECT) ctx.r->SetBillboardAt(v[i]->WorldX(), v[i]->WorldY());
 
 			v[i]->OnDraw(ctx);
 			++m_Drawn;
