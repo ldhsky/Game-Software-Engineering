@@ -237,6 +237,7 @@ private:
 	void GroundCorners(unsigned char g, int tx, int ty, float lr, float lg, float lb, float* c);
 	unsigned char Underlay(int tx, int ty);
 	void DrawGroundLayer(int layer, int tx, int ty, float sx, float sy, float lr, float lg, float lb);
+	void DrawTerrainShader();
 	void DrawGroundDetail(int tx, int ty, float sx, float sy);
 	void DrawShadow(int tx, int ty, float sx, float sy);
 	void DrawObject(int tx, int ty, float sx, float sy);
@@ -364,7 +365,7 @@ private:
 	int m_HollowSpecies = -1;
 	int m_BClip[3][HC_COUNT];	 // 세트별 (개과·사슴과·고양이과)
 	int m_FamilySet[3];
-	AnimState m_BeastAnim[128];
+	AnimState m_BeastAnim[Beasts::MAX_BEASTS];
 
 	bool m_Keys[256] = { false };
 
@@ -436,6 +437,7 @@ private:
 	int m_TCX0 = 0, m_TCY0 = 0;
 
 	std::vector<unsigned char> m_GridG;	  // 화면 범위 지면 종류 (프레임마다)
+	std::vector<float> m_CornerL;		  // 타일 꼭짓점의 빛 rgb·안개 (지면 셰이더용)
 	int m_GX0 = 0, m_GY0 = 0, m_GW = 0, m_GH = 0;
 	float m_CullX = 0.f, m_CullY = 0.f;
 	bool m_LogDraw = true;   // P 키로 콘솔 출력을 끈다

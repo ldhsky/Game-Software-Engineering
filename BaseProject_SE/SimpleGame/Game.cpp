@@ -992,8 +992,60 @@ void Game::DrawGround(int tx, int ty, float sx, float sy, float lr, float lg, fl
 	DrawGroundLayer(GLY_WATER, tx, ty, sx, sy, lr, lg, lb);
 }
 
+// 화면 안 타일을 지면 셰이더로 — 꼭짓점마다 빛과 안개를 한 번씩 구해 이웃 타일과 나눠 쓴다
+void Game::DrawTerrainShader()
+{
+	m_R->TerrainTypes(m_GridG.data(), m_GX0, m_GY0, m_GW, m_GH, FOG_R, FOG_G, FOG_B);
+
+	// 꼭짓점 (i, j) 는 월드 (m_MinX + i - 0.5, m_MinY + j - 0.5)
+	int cw = m_MaxX - m_MinX + 2, ch = m_MaxY - m_MinY + 2;
+	m_CornerL.resize((size_t)cw * ch * 4);
+
+	for (int j = 0; j < ch; ++j)
+	{
+		for (int i = 0; i < cw; ++i)
+		{
+			float wx = m_MinX + i - 0.5f, wy = m_MinY + j - 0.5f;
+			float sx, sy;
+			ToScreen(wx, wy, &sx, &sy);
+
+			float* c = &m_CornerL[((size_t)j * cw + i) * 4];
+			LightAt(sx, sy, &c[0], &c[1], &c[2]);
+			c[3] = FogT(wx, wy);
+		}
+	}
+
+	for (int ty = m_MinY; ty <= m_MaxY; ++ty)
+	{
+		for (int tx = m_MinX; tx <= m_MaxX; ++tx)
+		{
+			float sx, sy;
+			ToScreen((float)tx, (float)ty, &sx, &sy);
+			if (sx < -m_CullX || sx > m_CullX || sy < -m_CullY || sy > m_CullY) continue;
+
+			int i = tx - m_MinX, j = ty - m_MinY;
+			const float* a = &m_CornerL[((size_t)j * cw + i) * 4];
+			const float* b = &m_CornerL[((size_t)j * cw + i + 1) * 4];
+			const float* c = &m_CornerL[((size_t)(j + 1) * cw + i + 1) * 4];
+			const float* d = &m_CornerL[((size_t)(j + 1) * cw + i) * 4];
+
+			float x0 = tx - 0.5f, y0 = ty - 0.5f, x1 = tx + 0.5f, y1 = ty + 0.5f;
+
+			m_R->TerrainVertex(x0, y0, a[0], a[1], a[2], a[3]);
+			m_R->TerrainVertex(x1, y0, b[0], b[1], b[2], b[3]);
+			m_R->TerrainVertex(x1, y1, c[0], c[1], c[2], c[3]);
+			m_R->TerrainVertex(x0, y0, a[0], a[1], a[2], a[3]);
+			m_R->TerrainVertex(x1, y1, c[0], c[1], c[2], c[3]);
+			m_R->TerrainVertex(x0, y1, d[0], d[1], d[2], d[3]);
+		}
+	}
+}
+
 void Game::DrawGroundDetail(int tx, int ty, float sx, float sy)
 {
+	// 자갈·바퀴 자국·포석 이음선·물가 조약돌은 지면 셰이더가 그린다 (타일 모양이 드러나지 않게)
+	bool shader = m_R->HasTerrain();
+
 	unsigned char g = MapG(tx, ty);
 	unsigned int h = Hsh(tx, ty, 17);
 	float t = FogT((float)tx, (float)ty);
@@ -1020,7 +1072,7 @@ void Game::DrawGroundDetail(int tx, int ty, float sx, float sy)
 					  br * 1.05f + lb * 0.5f, 0.95f);
 		}
 	}
-	else if (g == G_PATH || g == G_DIRT)
+	else if ((g == G_PATH || g == G_DIRT) && !shader)
 	{
 		// 바퀴 자국
 		if (g == G_PATH)
@@ -1045,7 +1097,7 @@ void Game::DrawGroundDetail(int tx, int ty, float sx, float sy)
 						 br * 0.84f + lb * 0.6f, 0.55f);
 		}
 	}
-	else if (g == G_PLAZA)
+	else if (g == G_PLAZA && !shader)
 	{
 		// 포석 이음선
 		float d = 0.016f * fade;
@@ -1054,7 +1106,7 @@ void Game::DrawGroundDetail(int tx, int ty, float sx, float sy)
 	}
 	else if (g == G_SHORE)
 	{
-		int n = 2 + (h % 3);
+		int n = shader ? 0 : 2 + (h % 3);
 
 		for (int i = 0; i < n; ++i)
 		{
@@ -1905,7 +1957,7 @@ void Game::BuildHumanLook(const Agent* a, const CharStyle& st, unsigned int seed
 // 짐승 — 종(species)의 파츠와 털빛 그대로. 달리기·걷기·대기·물기
 bool Game::DrawBeast3D(int i)
 {
-	if (i < 0 || i >= 128) return false;
+	if (i < 0 || i >= Beasts::MAX_BEASTS) return false;
 
 	const Beast& b = m_Beasts.At(i);
 	int k = (b.kind >= 0 && b.kind < BK_COUNT) ? b.kind : 0;
@@ -2355,6 +2407,10 @@ void Game::DrawTerrainPass()
 
 	CacheGround();
 
+	// 지면 셰이더가 있으면 땅은 한 번에 — 물만 예전처럼 등고선으로 덮는다
+	bool shader = m_R->HasTerrain();
+	if (shader) DrawTerrainShader();
+
 	int drawn = 0;
 
 	for (int ty = m_MinY; ty <= m_MaxY; ++ty)
@@ -2367,7 +2423,11 @@ void Game::DrawTerrainPass()
 
 			float lr, lg, lb;
 			LightAt(sx, sy, &lr, &lg, &lb);
-			DrawGround(tx, ty, sx, sy, lr, lg, lb);
+
+			if (shader)
+				DrawGroundLayer(GLY_WATER, tx, ty, sx, sy, lr, lg, lb);
+			else
+				DrawGround(tx, ty, sx, sy, lr, lg, lb);
 			++drawn;
 		}
 	}

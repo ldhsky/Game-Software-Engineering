@@ -58,6 +58,8 @@ public:
 
 	const Beast& At(int i) const { return m_B[i]; }
 
+	static const int MAX_BEASTS = 220;
+
 	int Count() const { return m_N; }
 
 	int AliveCount() const;
@@ -69,8 +71,7 @@ private:
 	float Rnd();
 
 	// 마을 사이 땅에 상주하는 수 (docs/WORLD.md 마을 절)
-	static const int MAX_BEASTS = 110;
-	static const int ROAM_BEASTS = 100;
+	static const int ROAM_BEASTS = 200;
 	Beast m_B[MAX_BEASTS];
 	int m_N = 0;
 	float m_FX = 0.f, m_FY = 0.f, m_FR = 0.f;

@@ -46,6 +46,12 @@ public:
 
 	void SetBillboardAt(float wx, float wy);
 
+	/* 지면 (Shaders/Terrain.fs) — 타일 종류 격자를 텍스처로 올리고, 셰이더가 종류 사이를 섞는다.
+	   정점은 타일 꼭짓점 월드 좌표와 그 자리의 빛·안개. 큐 RQ_GROUND 맨 먼저 그린다 */
+	bool HasTerrain() const { return m_TerrainProg != 0; }
+	void TerrainTypes(const unsigned char* g, int x0, int y0, int w, int h, float fogR, float fogG, float fogB);
+	void TerrainVertex(float wx, float wy, float lr, float lg, float lb, float fog);
+
 	// 화면 확대 — 지면·본 큐만 커진다. HUD(RQ_UI) 는 그대로
 	void SetZoom(float z) { m_Zoom = z; }
 	float Zoom() const { return m_Zoom; }
@@ -171,6 +177,7 @@ private:
 
 	void FlushShape(int q);
 	void FlushFx(int q);
+	void FlushTerrain(int q);
 	void FlushModels(int q);
 	void FlushSkins(int q);
 	void SamplePose(int set, int clip, float t, float* out) const;
@@ -286,6 +293,14 @@ private:
 	GLint m_uScene = -1, m_uTexel = -1, m_uFilter = -1, m_uTime = -1;
 	GLint m_uExposure = -1, m_uBloomAmt = -1, m_uFade = -1;
 	GLint m_uFxVP = -1, m_uFxTime = -1;
+
+	// 지면
+	GLuint m_TerrainProg = 0, m_TerrVAO = 0, m_TerrVBO = 0, m_TerrTex = 0;
+	GLint m_uTrVP = -1, m_uTrCam = -1, m_uTrTypes = -1, m_uTrOrigin = -1, m_uTrSize = -1;
+	GLint m_uTrFog = -1, m_uTrSun = -1;
+	int m_TrX0 = 0, m_TrY0 = 0, m_TrW = 0, m_TrH = 0;
+	float m_TrFog[3] = { 0.f, 0.f, 0.f };
+	std::vector<float> m_TV;
 	GLint m_uBlScene = -1, m_uBlTexel = -1, m_uPostBloom = -1;
 
 	GLuint m_FBO = 0, m_SceneTex = 0;

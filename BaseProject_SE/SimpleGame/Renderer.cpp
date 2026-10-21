@@ -44,6 +44,10 @@ Renderer::~Renderer()
 	if (m_GlyphVBO) glDeleteBuffers(1, &m_GlyphVBO);
 	if (m_FxVBO) glDeleteBuffers(1, &m_FxVBO);
 	if (m_PostVBO) glDeleteBuffers(1, &m_PostVBO);
+	if (m_TerrVBO) glDeleteBuffers(1, &m_TerrVBO);
+	if (m_TerrVAO) glDeleteVertexArrays(1, &m_TerrVAO);
+	if (m_TerrTex) glDeleteTextures(1, &m_TerrTex);
+	if (m_TerrainProg) glDeleteProgram(m_TerrainProg);
 	if (m_ShapeVAO) glDeleteVertexArrays(1, &m_ShapeVAO);
 	if (m_GlyphVAO) glDeleteVertexArrays(1, &m_GlyphVAO);
 	if (m_FxVAO) glDeleteVertexArrays(1, &m_FxVAO);
@@ -117,6 +121,39 @@ void Renderer::Initialize()
 	m_uBlTexel = glGetUniformLocation(m_BloomProg, "u_Texel");
 	m_uFxVP = glGetUniformLocation(m_FxProg, "u_HalfViewport");
 	m_uFxTime = glGetUniformLocation(m_FxProg, "u_Time");
+
+	// 지면 셰이더가 없으면 예전 마름모 지면으로 그린다
+	m_TerrainProg = CompileShaders("./Shaders/Terrain.vs", "./Shaders/Terrain.fs");
+
+	if (m_TerrainProg)
+	{
+		m_uTrVP = glGetUniformLocation(m_TerrainProg, "u_HalfViewport");
+		m_uTrCam = glGetUniformLocation(m_TerrainProg, "u_Cam");
+		m_uTrTypes = glGetUniformLocation(m_TerrainProg, "u_Types");
+		m_uTrOrigin = glGetUniformLocation(m_TerrainProg, "u_Origin");
+		m_uTrSize = glGetUniformLocation(m_TerrainProg, "u_Size");
+		m_uTrFog = glGetUniformLocation(m_TerrainProg, "u_Fog");
+		m_uTrSun = glGetUniformLocation(m_TerrainProg, "u_Sun");
+
+		glGenVertexArrays(1, &m_TerrVAO);
+		glGenBuffers(1, &m_TerrVBO);
+		glBindVertexArray(m_TerrVAO);
+		glBindBuffer(GL_ARRAY_BUFFER, m_TerrVBO);
+		glEnableVertexAttribArray(0);
+		glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, sizeof(float) * 6, (void*)0);
+		glEnableVertexAttribArray(1);
+		glVertexAttribPointer(1, 4, GL_FLOAT, GL_FALSE, sizeof(float) * 6, (void*)(sizeof(float) * 2));
+
+		glGenTextures(1, &m_TerrTex);
+		glBindTexture(GL_TEXTURE_2D, m_TerrTex);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+		glBindTexture(GL_TEXTURE_2D, 0);
+
+		m_TV.reserve(6 * 6 * 8192);
+	}
 
 	glGenVertexArrays(1, &m_ShapeVAO);
 	glGenBuffers(1, &m_ShapeVBO);
@@ -351,6 +388,7 @@ void Renderer::FlushThrough(int q)
 	for (int i = 0; i < q && i < RQ_COUNT; ++i)
 	{
 		DepthFor(i);
+		FlushTerrain(i);
 		FlushModels(i);
 		FlushSkins(i);
 		FlushShape(i);
@@ -359,6 +397,7 @@ void Renderer::FlushThrough(int q)
 
 	// 모델을 먼저 — 반투명 도형이 아직 그려지지 않은 모델을 깊이로 가리지 않도록
 	DepthFor(q);
+	FlushTerrain(q);
 	FlushModels(q);
 	FlushSkins(q);
 	FlushShape(q);
@@ -429,6 +468,66 @@ void Renderer::FlushFx(int q)
 	m_FV[q].clear();
 }
 
+/* ---------- 지면 ---------- */
+
+void Renderer::TerrainTypes(const unsigned char* g, int x0, int y0, int w, int h, float fogR, float fogG,
+							float fogB)
+{
+	if (!m_TerrainProg || !g || w <= 0 || h <= 0) return;
+
+	m_TrX0 = x0;
+	m_TrY0 = y0;
+	m_TrW = w;
+	m_TrH = h;
+	m_TrFog[0] = fogR;
+	m_TrFog[1] = fogG;
+	m_TrFog[2] = fogB;
+
+	// 한 칸이 1바이트라 줄 맞춤을 1 로
+	glBindTexture(GL_TEXTURE_2D, m_TerrTex);
+	glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+	glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, w, h, 0, GL_RED, GL_UNSIGNED_BYTE, g);
+	glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+	glBindTexture(GL_TEXTURE_2D, 0);
+}
+
+void Renderer::TerrainVertex(float wx, float wy, float lr, float lg, float lb, float fog)
+{
+	m_TV.push_back(wx);
+	m_TV.push_back(wy);
+	m_TV.push_back(lr);
+	m_TV.push_back(lg);
+	m_TV.push_back(lb);
+	m_TV.push_back(fog);
+}
+
+void Renderer::FlushTerrain(int q)
+{
+	if (q != RQ_GROUND || m_TV.empty() || !m_TerrainProg) return;
+
+	m_VertsLastFrame += (int)(m_TV.size() / 6);
+
+	glBindVertexArray(m_TerrVAO);
+	glBindBuffer(GL_ARRAY_BUFFER, m_TerrVBO);
+	glBufferData(GL_ARRAY_BUFFER, m_TV.size() * sizeof(float), m_TV.data(), GL_STREAM_DRAW);
+	glUseProgram(m_TerrainProg);
+	glUniform2f(m_uTrVP, m_W * 0.5f / ZoomFor(q), m_H * 0.5f / ZoomFor(q));
+	glUniform2f(m_uTrCam, m_CamSX, m_CamSY);
+	glUniform2i(m_uTrOrigin, m_TrX0, m_TrY0);
+	glUniform2i(m_uTrSize, m_TrW, m_TrH);
+	glUniform3f(m_uTrFog, m_TrFog[0], m_TrFog[1], m_TrFog[2]);
+	glUniform3f(m_uTrSun, 0.50f, 0.147f, 0.853f);
+
+	glActiveTexture(GL_TEXTURE0);
+	glBindTexture(GL_TEXTURE_2D, m_TerrTex);
+	glUniform1i(m_uTrTypes, 0);
+
+	glDrawArrays(GL_TRIANGLES, 0, (GLsizei)(m_TV.size() / 6));
+	++m_DrawCalls;
+
+	m_TV.clear();
+}
+
 void Renderer::FlushGlyph(int slot)
 {
 	if (m_GV[slot].empty() || m_GTex[slot] == 0) return;
@@ -468,12 +567,14 @@ void Renderer::Flush()
 		}
 
 		for (int i = 0; i < GLYPH_SLOTS; ++i) m_GV[i].clear();
+		m_TV.clear();
 		return;
 	}
 
 	for (int q = 0; q < RQ_COUNT; ++q)
 	{
 		DepthFor(q);
+		FlushTerrain(q);
 		FlushModels(q);
 		FlushSkins(q);
 		FlushShape(q);
