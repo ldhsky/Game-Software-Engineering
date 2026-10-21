@@ -70,6 +70,7 @@ enum Goal
 	GOAL_STEAL,		// 남의 돈주머니를 노린다
 	GOAL_ARREST,	// (순찰병) 죄인을 잡아 감옥으로 데려간다
 	GOAL_JAILED,	// 호송되거나 감옥 안에 있다
+	GOAL_JOURNEY,	// 다른 마을에 다녀온다. 소문은 이 사람들이 걸어서 나른다
 	GOAL_COUNT
 };
 
@@ -137,6 +138,17 @@ struct LawDef
 };
 
 const LawDef& LawOf(int crime);
+
+// 소문 — 누가 무엇을 했다. 사람이 걸어서 날라야 다른 마을에 닿는다 (docs/SIMULATION.md 8절)
+enum FactKind
+{
+	FK_THEFT = 0,	   // 주민이 주민의 돈을 털었다
+	FK_BRAWL,		   // 주민끼리 주먹다짐
+	FK_ARREST,		   // 주민이 감옥에 갇혔다
+	FK_BEAST,		   // 짐승에게 물려 쓰러졌다
+	FK_PLAYER,		   // 플레이어가 한 일 — crime 이 있으면 수배 사유가 된다
+	FK_COUNT
+};
 
 enum ArrestOutcome
 {

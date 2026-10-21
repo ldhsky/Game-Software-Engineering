@@ -468,6 +468,8 @@ void Game::Update(float dt)
 
 		if (m_Mode == MODE_TUTORIAL)
 		{
+			// 마을 사이 짐승 100마리 중 플레이어 둘레만 움직인다
+			m_Beasts.SetFocus(m_PX, m_PY, 70.f);
 			m_Beasts.Update(dt, &Game::VillageBlockedCb, this, &Game::PreyCb, this);
 			m_Beasts.Recycle(m_World, m_PX, m_PY, dt);
 		}
@@ -2963,7 +2965,7 @@ void Game::BuildNpcStyles()
 bool Game::VillageBlockedCb(void* ctx, int x, int y)
 {
 	Game* g = (Game*)ctx;
-	if ((float)(x * x + y * y) < VILLAGE_SAFE_R * VILLAGE_SAFE_R) return true;
+	if (World_InSafeZone((float)x, (float)y)) return true;
 
 	return g->m_World.Blocked(x, y);
 }
@@ -2998,7 +3000,7 @@ bool Game::PreyCb(void* ctx, float x, float y, float range, float* tx, float* ty
 		const Agent& a = g->m_Sim.At(i);
 
 		// 짐승이 닿지 못하는 곳에 있는 사람은 노리지 않는다
-		if (a.x * a.x + a.y * a.y < VILLAGE_SAFE_R * VILLAGE_SAFE_R) continue;
+		if (World_InSafeZone(a.x, a.y)) continue;
 
 		float dx = a.x - x, dy = a.y - y;
 		float d = sqrtf(dx * dx + dy * dy);
@@ -3025,30 +3027,45 @@ void Game::DrawVillageInfo()
 	const WorldClock& c = m_Sim.Clock();
 	int outside = m_Sim.Count() - m_Sim.CountState(ST_INSIDE);
 
-	sprintf_s(buf, "%d일차 %02d:%02d  ×%d     주민 %d (밖 %d)     짐승 %d (사나운 %d)", c.day, c.minute / 60,
-			  c.minute % 60, m_Sim.Speed(), m_Sim.Count(), outside, m_Beasts.AliveCount(), m_Beasts.HostileAlive());
+	sprintf_s(buf, "%d일차 %02d:%02d  ×%d     주민 %d (밖 %d · 길 위 %d)     짐승 %d (사나운 %d)", c.day, c.minute / 60,
+			  c.minute % 60, m_Sim.Speed(), m_Sim.Count(), outside, m_Sim.TravelerCount(), m_Beasts.AliveCount(),
+			  m_Beasts.HostileAlive());
 	m_F.DrawShadowed(-hw + 22.f, hh - 72.f, buf, 0.66f, 0.64f, 0.56f);
+
+	// 지금 있는 마을과 그 분위기. 울타리 밖이면 가장 가까운 마을
+	int pv = m_Sim.PlayerVillage();
+	VillageMood md;
+	m_Sim.Mood(pv, &md);
+
+	bool inside = World_VillageAt(m_PX, m_PY) >= 0;
+	sprintf_s(buf, "%s%s · 분위기 %s   행복 %.0f  불안 %.0f  치안 %.0f   악명 %.0f%s", inside ? "" : "길 위 — 가까운 마을 ",
+			  World_Village(pv).name, md.label, md.happiness, md.fear, md.order, md.infamy,
+			  md.playerCrime >= 0 ? "   · 수배 중" : "");
+	m_F.DrawShadowed(-hw + 22.f, hh - 94.f, buf, 0.62f, 0.60f, 0.50f);
 
 	if (m_Monitor.Running())
 	{
 		sprintf_s(buf, "모니터 127.0.0.1:%d   구독 %d   [M] 열기", m_Monitor.Port(), m_Monitor.StreamClients());
-		m_F.DrawShadowed(-hw + 22.f, hh - 94.f, buf, 0.46f, 0.50f, 0.48f);
+		m_F.DrawShadowed(-hw + 22.f, hh - 116.f, buf, 0.46f, 0.50f, 0.48f);
 	}
 
-	// 최근 사건 — 오른쪽 아래, 오래된 것일수록 흐리게. 대화창과 겹치므로 대화 중에는 숨긴다
+	// 최근 사건 — 오른쪽 아래, 오래된 것일수록 흐리게. 대화창과 겹치므로 대화 중에는 숨긴다.
+	// 다른 마을 일은 여기 띄우지 않는다 (모니터에는 모두 나간다)
 	if (m_State == GS_DIALOG) return;
 
-	int n = m_Sim.EventCount();
-	if (n > 6) n = 6;
+	int shown = 0;
 
-	for (int k = 0; k < n; ++k)
+	for (int k = 0; k < m_Sim.EventCount() && shown < 6; ++k)
 	{
 		const SimEvent& e = m_Sim.EventAt(k);
+		if (e.village >= 0 && e.village != pv) continue;
+
 		sprintf_s(buf, "%02d:%02d  %s", e.minute / 60, e.minute % 60, e.text);
 
-		float a = 1.f - k * 0.13f;
+		float a = 1.f - shown * 0.13f;
 		float w = m_F.Measure(buf);
-		m_F.DrawShadowed(hw - 22.f - w, -hh + 30.f + k * 22.f, buf, 0.70f * a, 0.68f * a, 0.62f * a, a);
+		m_F.DrawShadowed(hw - 22.f - w, -hh + 30.f + shown * 22.f, buf, 0.70f * a, 0.68f * a, 0.62f * a, a);
+		++shown;
 	}
 }
 

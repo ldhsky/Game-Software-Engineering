@@ -4,6 +4,7 @@
 
 #include "SimNav.h"
 #include "SimTypes.h"
+#include "World.h"
 
 class World;
 class Beasts;
@@ -67,6 +68,20 @@ struct Agent
 	float homeX, homeY;
 	bool nightShift;
 
+	// 마을 — 사는 곳과 지금 있는 곳. 길 위에 있으면 at 은 -1
+	int village;
+	int at;
+
+	// 여정 (GOAL_JOURNEY). 0 없음 1 가는 길 2 머무는 중 3 돌아오는 길
+	int jStage;
+	int jDest;
+	int jCorr;			// 지나는 큰길 — 시작 마을이 아닌 쪽 마을 번호
+	int lastTrip;		// 마지막으로 떠난 시각 (게임 분, 1일 0시 기준)
+
+	// 아는 소문 — 비트 하나가 SimWorld 소문 칸 하나. counted 는 악명에 이미 반영한 것
+	unsigned long long knows;
+	unsigned long long counted;
+
 	// 결정과 행동
 	int goal;
 	int state;
@@ -110,15 +125,55 @@ struct SimEvent
 {
 	int seq;	// 1부터 늘어나는 순번. 모니터가 중복을 거른다
 	int day, minute;
-	char text[128];
+	int village;	// 일어난 마을. -1 이면 마을과 상관없는 알림
+	char text[160];
+};
+
+// 소문 한 건. 마을 비트(known)는 그 마을에 아는 사람이 와 있었던 적이 있는가
+struct Fact
+{
+	bool used;
+	int seq;
+	int kind;			// FactKind
+	int village;		// 일어난 마을
+	int subject;		// 한 사람. 플레이어면 -1
+	int crime;			// 수배 사유. 없으면 -1
+	bool resolved;		// 죗값을 치렀다 — 더는 수배 사유가 아니다
+	float infamy;		// 마을 사람 모두가 알게 되면 오르는 악명
+	int stamp;			// 일어난 시각 (게임 분)
+	unsigned char known;
+	char text[120];		// "누가 무엇을 했다" — 대사와 모니터에 쓴다
+};
+
+// 마을 분위기 — 모니터와 HUD 에 쓴다
+struct VillageMood
+{
+	int pop;			// 사는 사람 (살아 있는)
+	int dead;
+	int present;		// 지금 마을 안에 있는 사람 (손님 포함)
+	int away;			// 길을 떠난 주민
+	int visitors;		// 다른 마을에서 온 손님
+	int inside;
+	int wanted;
+	int prisoners;
+	int rumors;			// 이 마을에 닿은 소문
+	int incidents;		// 최근 하루 이 마을에서 일어난 사건
+	float happiness;	// 0..100
+	float fear;			// 0..100
+	float order;		// 0..100 치안
+	float infamy;		// 이 마을이 보는 플레이어 악명
+	int playerCrime;	// 이 마을에서 플레이어의 수배 사유. 없으면 -1
+	const char* label;	// "평온" "활기" "침체" "뒤숭숭" "공포"
 };
 
 class SimWorld
 {
 public:
-	static const int MAX_AGENTS = 40;
-	static const int EVENT_CAP = 48;
-	static const int MAX_DOORS = 32;
+	static const int MAX_AGENTS = 104;
+	static const int EVENT_CAP = 64;
+	static const int MAX_DOORS = 128;
+	static const int FACT_CAP = 64;	  // Agent::knows 의 비트 수와 같다
+	static const int RUMOR_LIFE = 4 * 1440;	  // 나흘 지난 소문은 더 퍼지지 않는다 (게임 분)
 
 	void Init(World& w, unsigned int seed);
 
@@ -157,6 +212,7 @@ public:
 	void OnPlayerDown();
 
 	int DeadCount() const;
+	int DeadCountIn(int village) const;
 
 	/* 이야기 진행 (GameStory.cpp 가 부른다) */
 	float PlayerBond(int i) const { return (i >= 0 && i < m_Count) ? m_PlayerBond[i] : 0.f; }
@@ -177,9 +233,14 @@ public:
 	/* 마을 규칙과 감옥 */
 	static const int PLAYER_TARGET = -10;	// 체포 대상이 플레이어일 때
 
-	int PlayerCrime() const { return m_PlayerCrime; }
+	// 플레이어가 지금 있는 (가장 가까운) 마을 기준. 수배는 마을마다 따로다 — 소문이 닿아야 안다
+	int PlayerVillage() const { return m_PV; }
 
-	float PlayerSentence() const { return m_PlayerSentence; }
+	int PlayerCrime() const { return PlayerCrimeIn(m_PV); }
+
+	float PlayerSentence() const;
+
+	int PlayerCrimeIn(int village) const;
 
 	void AddPlayerCrime(int crime);
 	void ClearPlayerCrime();
@@ -189,14 +250,23 @@ public:
 	bool TakeArrestRequest(int* guard);
 	void ResolveArrest(int guard, int outcome, int coins);
 
-	int Jailer() const { return m_Jailer; }
+	int Jailer() const { return m_Jailer[m_PV]; }
 
 	bool JailerOnDuty() const;
 	void JailDoor(float* x, float* y) const;
 	int BribePrice(int crime) const;
 	void PayAgent(int i, int coins);
-	int CountPrisoners() const;
-	int CountWanted() const;
+	int CountPrisoners(int village = -1) const;
+	int CountWanted(int village = -1) const;
+
+	/* 마을과 소문 */
+	void Mood(int village, VillageMood* out) const;
+
+	float InfamyIn(int village) const { return (village >= 0 && village < VILLAGE_MAX) ? m_InfamyV[village] : 0.f; }
+
+	const Fact& FactAt(int i) const { return m_Facts[i]; }
+
+	int TravelerCount() const;
 
 	void SetSpeed(int s) { m_Speed = s; }
 
@@ -210,7 +280,9 @@ public:
 
 	const Standing& Player() const { return m_Player; }
 
-	float EffAffinity(int faction) const;
+	float EffAffinity(int faction) const { return EffAffinityIn(faction, m_PV); }
+
+	float EffAffinityIn(int faction, int village) const;
 
 	// 지금 상태를 반영한 대사를 만든다. 쓴 줄 수를 돌려준다.
 	// full 이면 소개와 성격까지, 아니면 지금 상태와 태도만.
@@ -227,7 +299,7 @@ public:
 
 private:
 	void MakeAuthored(World& w);
-	void MakeGenerated();
+	void MakeGenerated(int village);
 	void FinishBody(Agent& a);
 	void AssignHomes();
 	void MakeBonds();
@@ -261,16 +333,36 @@ private:
 	void CurfewCheck();
 	void MaybeBrawl(Agent& a);
 
+	// 여정
+	float JourneyScore(const Agent& a) const;
+	bool BuildJourney(Agent& a, int to);
+	void BeginJourney(Agent& a, int to, int stage);
+	void JourneyNext(Agent& a);
+	void ArriveVillage(Agent& a, int v);
+	void CountInfamy(Agent& a, int f);
+	int NowStamp() const { return (m_Clock.day - 1) * 1440 + m_Clock.minute; }
+
+	// 소문
+	int NewFact(int kind, int village, int subject, int crime, float infamy, const char* text);
+	void Learn(Agent& a, int f);
+	void VillageLearns(int v, int f);
+	void Share(Agent& from, Agent& to, float p);
+	void GossipTick();
+	void WitnessFact(int f, float x, float y, float r, int skip0, int skip1);
+	int LatestRumor(const Agent& a) const;
+
 	bool TravelTo(Agent& a, float x, float y);
-	bool PickNear(float cx, float cy, float r, float* ox, float* oy);
-	bool PickForest(float* ox, float* oy);
+	bool PickNear(int v, float cx, float cy, float r, float* ox, float* oy);
+	bool PickForest(int v, float* ox, float* oy);
+	int HereOf(const Agent& a) const { return a.at >= 0 ? a.at : a.village; }
+	bool JailerOnDutyIn(int v) const;
 	void PlaceOf(const Agent& a, int place, float* ox, float* oy);
 	int PickPartner(const Agent& a);
 	int NearestShelter(const Agent& a, float* ox, float* oy) const;
 
 	void Say(Agent& a, const char* s);
 	void Log(const Agent& a, const char* what);
-	void LogText(const char* text);
+	void LogText(const char* text, int village = -1);
 
 	void ApplyFactionDelta(int f, float d);
 
@@ -288,14 +380,19 @@ private:
 	float m_Px = 0.f, m_Py = 0.f;
 	float m_PendingDmg = 0.f;
 
-	int m_PlayerCrime = -1;
-	float m_PlayerSentence = 0.f;
+	int m_PV = 0;				// 플레이어가 있는 (가장 가까운) 마을
+	float m_SentenceExtra = 0.f;	// 뇌물이 들통나 늘어난 형기
 	bool m_PlayerJailed = false;
 	int m_ArrestReq = -1;	 // 플레이어 앞에 선 순찰병
-	int m_Jailer = -1;
-	float m_JailX = 14.f, m_JailY = 1.f;
+	int m_Jailer[VILLAGE_MAX];
+	float m_JailX[VILLAGE_MAX], m_JailY[VILLAGE_MAX];
+	float m_InfamyV[VILLAGE_MAX];
+	int m_Pop[VILLAGE_MAX];		// 처음 주민 수 — 악명이 퍼지는 비율의 분모
 
-	SimNav m_Nav;
+	Fact m_Facts[FACT_CAP];
+	int m_FactSeq = 0;
+
+	SimNav m_Nav[VILLAGE_MAX];
 	unsigned int m_Seed = 1u;
 
 	SimEvent m_Events[EVENT_CAP];
@@ -303,7 +400,7 @@ private:
 	int m_EventHead = 0;
 	int m_EventSeq = 0;
 
-	float m_GateX[4], m_GateY[4];
+	float m_GateX[VILLAGE_MAX][4], m_GateY[VILLAGE_MAX][4];
 
 	float m_DoorX[MAX_DOORS], m_DoorY[MAX_DOORS];
 	int m_DoorN = 0;

@@ -98,6 +98,17 @@ main { padding: 16px 18px 40px; display: grid; gap: 14px; grid-template-columns:
 .facts { display: flex; gap: 16px; flex-wrap: wrap; margin-top: 10px; font-size: 12px; color: var(--dim); }
 .facts b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
 .empty { color: var(--faint); padding: 18px 0; text-align: center; }
+.mood { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; margin-left: 8px; background: var(--track); }
+.mood.활기 { color: var(--good); } .mood.평온 { color: var(--blue); } .mood.침체 { color: var(--dim); }
+.mood.뒤숭숭 { color: var(--warn); } .mood.공포 { color: var(--bad); }
+.rumor { display: grid; grid-template-columns: 70px 1fr auto; gap: 8px; padding: 5px 0; border-bottom: 1px dashed var(--line); font-size: 12px; align-items: baseline; }
+.rumor .when { color: var(--faint); font-family: var(--mono); }
+.rumor .where { display: flex; gap: 3px; flex-wrap: wrap; justify-content: flex-end; }
+.rumor .where span { padding: 0 6px; border-radius: 4px; background: var(--track); color: var(--dim); }
+.rumor .where span.on { background: rgba(201,115,79,.22); color: var(--text); }
+.rumor .crime { color: var(--bad); margin-left: 6px; }
+.rumor.done .crime { color: var(--faint); text-decoration: line-through; }
+#mapFocus { background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 2px 6px; font: inherit; margin-left: auto; }
 
 .toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
 .toolbar input, .toolbar select {
@@ -157,7 +168,7 @@ pre#raw { font-family: var(--mono); font-size: 11px; max-height: 360px; overflow
 
 	<div class="grid2">
 		<section class="card">
-			<h2>지도 <span class="sub" id="mapSub"></span></h2>
+			<h2>지도 <span class="sub" id="mapSub"></span><select id="mapFocus"><option value="">전체</option></select></h2>
 			<canvas id="map"></canvas>
 			<div class="legend">
 				<span><i style="background:var(--blue)"></i>이동</span>
@@ -178,6 +189,10 @@ pre#raw { font-family: var(--mono); font-size: 11px; max-height: 360px; overflow
 			<section class="card">
 				<h2>몹 <span class="sub" id="mobSub"></span></h2>
 				<div id="mobs"></div>
+			</section>
+			<section class="card">
+				<h2>소문 <span class="sub">사람이 걸어서 날라야 다른 마을에 닿는다</span></h2>
+				<div id="rumors" class="log"></div>
 			</section>
 		</div>
 	</div>
@@ -413,7 +428,7 @@ function render() {
 	$("tiles").innerHTML = [
 		tile("챕터", esc(s.story ? s.story.chapterName : "—"), s.story ? `단서 ${s.story.clues}${s.story.ending ? " · 결말 " + esc(s.story.ending) : ""}` : ""),
 		tile("월드 시각", clockText(s.clock), `배속 ×${s.clock ? s.clock.speed : 1} · ${esc(s.mode)}`),
-		tile("주민", c.npc ?? 0, `밖 ${c.npcOutside ?? 0} · 실내 ${(c.npc ?? 0) - (c.npcOutside ?? 0)} · 쓰러짐 ${c.npcDowned ?? 0} · 사망 ${c.npcDead ?? 0} · 적대 ${c.npcHostile ?? 0} · 수감 ${c.prisoners ?? 0} · 수배 ${c.wanted ?? 0}`),
+		tile("주민", c.npc ?? 0, `밖 ${c.npcOutside ?? 0} · 실내 ${(c.npc ?? 0) - (c.npcOutside ?? 0)} · 길 위 ${c.travelers ?? 0} · 쓰러짐 ${c.npcDowned ?? 0} · 사망 ${c.npcDead ?? 0} · 적대 ${c.npcHostile ?? 0} · 수감 ${c.prisoners ?? 0} · 수배 ${c.wanted ?? 0}`),
 		tile("몹", `${c.mobAlive ?? 0}<span style="font-size:13px;color:var(--dim)"> / ${c.mob ?? 0}</span>`,
 			`사나운 ${c.mobHostile ?? 0} · 추격 중 ${c.mobHunting ?? 0}`),
 		tile("플레이어", `Lv ${p.level ?? "—"}`, `HP ${p.hp ?? 0}/${p.maxHp ?? 0} · 처치 ${p.kills ?? 0} · 카르마 ${p.karma ?? 0}`),
@@ -425,6 +440,7 @@ function render() {
 
 	renderVillages(w);
 	renderMobs(w);
+	renderRumors(w);
 	renderTable(w);
 	renderDetail(w);
 	renderLog(w);
@@ -452,8 +468,16 @@ function renderVillages(w) {
 		const th = v.threat || {};
 		const threatTxt = th.hostileNear > 0 ? `<b style="color:var(--bad)">${th.hostileNear}</b> 마리 울타리 근처` : `가장 가까운 ${th.nearestDist >= 0 ? th.nearestDist + "타일" : "없음"}`;
 
+		const md = v.mood || {};
+		const moodBars = [
+			bar("행복", md.happiness ?? 0, 100, "var(--good)", md.happiness ?? 0),
+			bar("불안", md.fear ?? 0, 100, (md.fear ?? 0) > 50 ? "var(--bad)" : "var(--warn)", md.fear ?? 0),
+			bar("치안", md.order ?? 0, 100, "var(--blue)", md.order ?? 0),
+		].join("");
+
 		return `<div class="village">
-			<div class="vhead"><b>${esc(v.name)}</b><span>주민 ${pop}명</span></div>
+			<div class="vhead"><b>${esc(v.name)}${md.label ? `<span class="mood ${esc(md.label)}">${esc(md.label)}</span>` : ""}</b><span>주민 ${pop}명 · 마을 안 ${md.present ?? "—"} · 떠남 ${md.away ?? 0} · 손님 ${md.visitors ?? 0}</span></div>
+			<div style="margin-bottom:8px">${moodBars}</div>
 			<div class="stack">${states.map(([k, n]) => `<div title="${esc(lab(w, "state", k))} ${n}" style="flex:${n};background:${STATE_COLOR[k] || "var(--dim)"}"></div>`).join("")}</div>
 			<div class="stack-legend">${states.map(([k, n]) => `<span><i style="background:${STATE_COLOR[k] || "var(--dim)"}"></i>${esc(lab(w, "state", k))} ${n}</span>`).join("")}</div>
 			<div class="cols">
@@ -465,9 +489,28 @@ function renderVillages(w) {
 				<span>평균 체력 <b>${v.hpAvgPct}%</b></span>
 				<span>재산 합계 <b>${v.wealth}</b></span>
 				<span>플레이어 평균 태도 <b>${v.attitudeAvg > 0 ? "+" : ""}${v.attitudeAvg}</b></span>
+				<span>소문 <b>${md.rumors ?? 0}</b>건 · 하루 사건 <b>${md.incidents ?? 0}</b></span>
+				<span>수배 <b>${md.wanted ?? 0}</b> · 수감 <b>${md.prisoners ?? 0}</b> · 사망 <b>${md.dead ?? 0}</b></span>
+				<span>플레이어 악명 <b>${md.playerInfamy ?? 0}</b>${md.playerWanted ? ` · <b style="color:var(--bad)">${esc(md.playerWanted)} 수배</b>` : ""}</span>
 			</div>
 		</div>`;
 	}).join("");
+}
+
+function renderRumors(w) {
+	const rs = w.snap.rumors || [];
+	const vs = (w.hello && w.hello.villages) || [];
+	const vn = id => { const v = vs.find(x => x.id === id); return v ? v.name : "#" + id; };
+
+	$("rumors").innerHTML = rs.length
+		? rs.map(r => {
+			const known = new Set(r.known || []);
+			const where = vs.map(v => `<span class="${known.has(v.id) ? "on" : ""}" title="${esc(v.name)}">${esc(v.name.slice(0, 2))}</span>`).join("");
+			const t = r.stamp ?? 0;
+			const when = `${Math.floor(t / 1440) + 1}일 ${pad(Math.floor((t % 1440) / 60))}:${pad(t % 60)}`;
+			return `<div class="rumor ${r.resolved ? "done" : ""}"><span class="when">${when}</span><span>[${esc(vn(r.village))}] ${esc(r.text)}${r.crime ? `<span class="crime">${esc(r.crime)}</span>` : ""}</span><span class="where">${where}</span></div>`;
+		}).join("")
+		: `<div class="empty">아직 소문이 없다</div>`;
 }
 
 function renderMobs(w) {
@@ -502,6 +545,7 @@ function fillFilters() {
 	const vs = {};
 	(w.hello.villages || []).forEach(v => vs[v.id] = v.name);
 	opt("fVillage", "모든 마을", vs);
+	opt("mapFocus", "전체", vs);
 }
 
 function renderTable(w) {
@@ -623,7 +667,12 @@ function drawMap(w) {
 	g.setTransform(dpr, 0, 0, dpr, 0, 0);
 	g.clearRect(0, 0, W, H);
 
-	const b = (w.hello && w.hello.bounds) || { minX: -44, minY: -44, maxX: 44, maxY: 44 };
+	// 마을 하나를 고르면 그 마을 둘레만 크게 본다
+	let b = (w.hello && w.hello.bounds) || { minX: -44, minY: -44, maxX: 44, maxY: 44 };
+	const fv = $("mapFocus").value;
+	const focus = fv !== "" && w.hello ? (w.hello.villages || []).find(v => String(v.id) === fv) : null;
+	if (focus) b = { minX: focus.x - 44, minY: focus.y - 44, maxX: focus.x + 44, maxY: focus.y + 44 };
+
 	const span = Math.max(b.maxX - b.minX, b.maxY - b.minY) || 1;
 	const sc = Math.min(W, H) / span;
 	const X = x => (x - b.minX) * sc;
@@ -631,13 +680,23 @@ function drawMap(w) {
 
 	$("mapSub").textContent = `${b.maxX - b.minX}×${b.maxY - b.minY} 타일 · 위가 -y`;
 
-	// 격자
+	// 격자 — 넓게 볼 때는 50타일 간격
+	const gs = span > 200 ? 50 : 10;
 	g.strokeStyle = css("--line");
 	g.lineWidth = 1;
 	g.globalAlpha = 0.5;
-	for (let t = Math.ceil(b.minX / 10) * 10; t <= b.maxX; t += 10) { g.beginPath(); g.moveTo(X(t), 0); g.lineTo(X(t), H); g.stroke(); }
-	for (let t = Math.ceil(b.minY / 10) * 10; t <= b.maxY; t += 10) { g.beginPath(); g.moveTo(0, Y(t)); g.lineTo(W, Y(t)); g.stroke(); }
+	for (let t = Math.ceil(b.minX / gs) * gs; t <= b.maxX; t += gs) { g.beginPath(); g.moveTo(X(t), 0); g.lineTo(X(t), H); g.stroke(); }
+	for (let t = Math.ceil(b.minY / gs) * gs; t <= b.maxY; t += gs) { g.beginPath(); g.moveTo(0, Y(t)); g.lineTo(W, Y(t)); g.stroke(); }
 	g.globalAlpha = 1;
+
+	// 큰길
+	g.strokeStyle = css("--faint");
+	g.lineWidth = Math.min(5, Math.max(1.5, 2 * sc));
+	for (const road of (w.hello && w.hello.roads) || []) {
+		g.beginPath();
+		road.forEach(([x, y], i) => i ? g.lineTo(X(x), Y(y)) : g.moveTo(X(x), Y(y)));
+		g.stroke();
+	}
 
 	// 마을 — 울타리와 안전 반경
 	for (const v of (w.hello && w.hello.villages) || []) {
@@ -679,7 +738,9 @@ function drawMap(w) {
 		if (a.state === "inside") continue;
 		const col = css((STATE_COLOR[a.state] || "var(--dim)").replace(/var\((.*)\)/, "$1"));
 		g.fillStyle = col;
-		g.beginPath(); g.arc(X(a.x), Y(a.y), a.id === selected ? 5.5 : 3.6, 0, Math.PI * 2); g.fill();
+		const r0 = span > 200 ? 2.4 : 3.6;
+		g.beginPath(); g.arc(X(a.x), Y(a.y), a.id === selected ? r0 + 2 : r0, 0, Math.PI * 2); g.fill();
+		if (a.journey) { g.strokeStyle = css("--warn"); g.lineWidth = 1.5; g.stroke(); }
 		if (a.id === selected) { g.strokeStyle = css("--text"); g.lineWidth = 1.5; g.stroke(); }
 		mapPick.push({ x: X(a.x), y: Y(a.y), id: a.id, text: `${a.name} · ${lab(w, "goal", a.goal)}` });
 	}
@@ -733,6 +794,11 @@ $("map").addEventListener("click", ev => {
 	const w = worlds.get(current);
 	if (w && w.snap) renderTable(w);
 }));
+
+$("mapFocus").addEventListener("input", () => {
+	const w = worlds.get(current);
+	if (w && w.snap) drawMap(w);
+});
 
 $("pause").onclick = () => {
 	paused = !paused;

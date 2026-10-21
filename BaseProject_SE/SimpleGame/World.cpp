@@ -203,11 +203,54 @@ const char* World_FieldRecord(int i)
 
 /* ---------- 마을 ---------- */
 
-// 호수 (수작업 배치 — 어부의 결손 장소)
-static const float LAKE_X = -18.f, LAKE_Y = 16.f, LAKE_R = 6.8f;
+// 마을 중심 기준 사각형. 양 끝을 포함한다. x1 < x0 이면 없음
+struct VRect
+{
+	int x0, y0, x1, y1;
+};
+
+static const VRect NO_RECT = { 0, 0, -1, -1 };
+
+static bool InRect(const VRect& r, int x, int y)
+{
+	return x >= r.x0 && x <= r.x1 && y >= r.y0 && y <= r.y1;
+}
+
+// 큰길이 마을을 지나는 모양
+enum RoadAxis
+{
+	AX_CROSS = 0,	// 시작 마을 — 동서·남북 큰길이 모두 지난다
+	AX_EW,			// 동서 큰길 + 남북 골목
+	AX_NS			// 남북 큰길 + 동서 골목
+};
+
+// 마을 하나의 수작업 배치. 좌표는 모두 마을 중심 기준이다 (VillageDef.cx, cy 를 더하면 월드).
+struct VillageDef
+{
+	const char* key;
+	const char* name;
+	int cx, cy;
+	int axis;
+	bool clearWater;	 // 울타리 안의 자연 물웅덩이를 메운다
+	float keepTrees;	 // 울타리 안 바깥쪽 고리에 남기는 나무 비율 (0 이면 모두 걷는다)
+
+	VRect plaza, field, pasture, yard, mine, trail;
+	float lakeX, lakeY, lakeR;	 // lakeR 0 이면 호수 없음
+	int wellX, wellY;
+
+	const int (*lamps)[2];
+	int lampN;
+
+	const Building* buildings;
+	int buildingN;
+
+	const Place* places;   // PL_COUNT 개. radius 0 이면 이 마을에 없는 장소 (숲·집 제외)
+};
+
+/* ----- 0. 시작 마을 ----- */
 
 // 건물 배치. 길·호수·밭·울타리와 겹치지 않는 자리를 골라 두었다.
-static const Building BUILDINGS[] = {
+static const Building B_START[] = {
 	{ -12, -10, PL_INN, "여관" },
 	{ 9, -11, PL_GUILD, "길드 지부" },
 	{ -2, -19, PL_CHURCH, "교회" },
@@ -235,10 +278,8 @@ static const Building BUILDINGS[] = {
 	{ -24, -2, PL_HOME, 0 },
 };
 
-static const int BUILDING_COUNT = (int)(sizeof(BUILDINGS) / sizeof(BUILDINGS[0]));
-
 // 장소 표 — 순서는 PlaceKind 와 같다. 건물 장소는 문 앞을 가리킨다.
-static const Place PLACES[PL_COUNT] = {
+static const Place P_START[PL_COUNT] = {
 	{ "광장", 0.f, 0.f, 4.f },
 	{ "여관", -11.f, -7.6f, 1.2f },
 	{ "교회", -1.f, -16.6f, 1.2f },
@@ -257,50 +298,413 @@ static const Place PLACES[PL_COUNT] = {
 	{ "집", 0.f, 0.f, 0.f },
 };
 
+// 등불 — 광장 네 귀퉁이와 큰 건물 앞
+static const int L_START[][2] = { { -6, -6 }, { 6, 6 },	 { 6, -6 }, { -6, 6 },	{ -10, -7 },
+								  { 11, -8 }, { 0, -15 }, { -9, 4 }, { 14, 7 }, { -7, 12 } };
+
+/* ----- 1. 잿빛 갱촌 (북) — 갱도와 대장간의 마을. 호수가 없다 ----- */
+
+static const Building B_MINE[] = {
+	{ -14, -9, PL_INN, "갱부 여관" },
+	{ -12, -19, PL_CHURCH, "예배당" },
+	{ 12, -6, PL_GUILD, "환산 사무소" },
+	{ 14, 6, PL_SMITHY, "대장간" },
+	{ -14, 6, PL_JAIL, "감옥" },
+
+	{ -22, -7, PL_HOME, 0 },
+	{ -20, -15, PL_HOME, 0 },
+	{ -5, -22, PL_HOME, 0 },
+	{ 15, -17, PL_HOME, 0 },
+	{ 21, -8, PL_HOME, 0 },
+	{ 21, 4, PL_HOME, 0 },
+	{ 17, 13, PL_HOME, 0 },
+	{ 9, 18, PL_HOME, 0 },
+	{ -9, 14, PL_HOME, 0 },
+	{ -20, 13, PL_HOME, 0 },
+	{ -23, 4, PL_HOME, 0 },
+};
+
+static const Place P_MINE[PL_COUNT] = {
+	{ "광장", 0.f, 0.f, 3.5f },
+	{ "갱부 여관", -13.f, -6.6f, 1.2f },
+	{ "예배당", -11.f, -16.6f, 1.2f },
+	{ "환산 사무소", 13.f, -3.6f, 1.2f },
+	{ "대장간", 15.f, 8.4f, 1.2f },
+	{ 0, 0.f, 0.f, 0.f },
+	{ 0, 0.f, 0.f, 0.f },
+	{ "밭", -12.f, 18.5f, 2.5f },
+	{ 0, 0.f, 0.f, 0.f },
+	{ 0, 0.f, 0.f, 0.f },
+	{ 0, 0.f, 0.f, 0.f },
+	{ "갱도", 10.f, -29.f, 1.5f },
+	{ "우물", 7.f, -4.8f, 1.0f },
+	{ "감옥", -13.f, 8.f, 1.0f },
+	{ "숲", 0.f, 0.f, 0.f },
+	{ "집", 0.f, 0.f, 0.f },
+};
+
+static const int L_MINE[][2] = { { -5, -5 }, { 5, 5 }, { 5, -5 }, { -5, 5 }, { -12, -6 }, { 9, -24 }, { 13, 9 } };
+
+/* ----- 2. 갈대 나루 (동) — 큰 호수와 물레방아 ----- */
+
+static const Building B_FERRY[] = {
+	{ -10, -11, PL_INN, "나루 여관" },
+	{ -5, -20, PL_CHURCH, "교회" },
+	{ 8, -12, PL_GUILD, "나루 교역소" },
+	{ -15, 10, PL_SMITHY, "대장간" },
+	{ 3, 12, PL_MILL, "물레방앗간" },
+	{ 16, -6, PL_JAIL, "감옥" },
+
+	{ -20, -9, PL_HOME, 0 },
+	{ -16, -17, PL_HOME, 0 },
+	{ 4, -22, PL_HOME, 0 },
+	{ 13, -18, PL_HOME, 0 },
+	{ 20, -12, PL_HOME, 0 },
+	{ -23, 9, PL_HOME, 0 },
+	{ -18, 17, PL_HOME, 0 },
+	{ -9, 19, PL_HOME, 0 },
+	{ -3, 21, PL_HOME, 0 },
+	{ 21, 8, PL_HOME, 0 },
+	{ -8, 10, PL_HOME, 0 },
+};
+
+static const Place P_FERRY[PL_COUNT] = {
+	{ "광장", 0.f, 0.f, 4.f },
+	{ "나루 여관", -9.f, -8.6f, 1.2f },
+	{ "교회", -4.f, -17.6f, 1.2f },
+	{ "나루 교역소", 9.f, -9.6f, 1.2f },
+	{ "대장간", -14.f, 12.4f, 1.2f },
+	{ "물레방앗간", 4.f, 14.4f, 1.2f },
+	{ 0, 0.f, 0.f, 0.f },
+	{ "밭", -14.f, -24.f, 0.f },
+	{ "나루터", 6.f, 18.f, 2.4f },
+	{ 0, 0.f, 0.f, 0.f },
+	{ 0, 0.f, 0.f, 0.f },
+	{ 0, 0.f, 0.f, 0.f },
+	{ "우물", -3.f, 8.2f, 1.0f },
+	{ "감옥", 17.f, -4.f, 1.0f },
+	{ "숲", 0.f, 0.f, 0.f },
+	{ "집", 0.f, 0.f, 0.f },
+};
+
+static const int L_FERRY[][2] = { { -6, -5 }, { 6, -5 }, { -6, 7 }, { 6, 7 }, { 2, 15 }, { -9, -8 }, { 15, -3 } };
+
+/* ----- 3. 보리밭 마을 (남) — 넓은 밭과 목초지 ----- */
+
+static const Building B_FARM[] = {
+	{ -13, -9, PL_INN, "보리 여관" },
+	{ 16, -20, PL_CHURCH, "교회" },
+	{ 13, -11, PL_MILL, "방앗간" },
+	{ 12, 7, PL_GUILD, "곡물 조합" },
+	{ -15, 3, PL_SMITHY, "대장간" },
+	{ 18, 2, PL_JAIL, "감옥" },
+
+	{ -22, -7, PL_HOME, 0 },
+	{ -18, -15, PL_HOME, 0 },
+	{ -10, -20, PL_HOME, 0 },
+	{ -7, -24, PL_HOME, 0 },
+	{ 22, -9, PL_HOME, 0 },
+	{ 23, 8, PL_HOME, 0 },
+	{ 9, 21, PL_HOME, 0 },
+	{ -6, 21, PL_HOME, 0 },
+	{ -24, 4, PL_HOME, 0 },
+	{ 10, -21, PL_HOME, 0 },
+	{ -7, 6, PL_HOME, 0 },
+};
+
+static const Place P_FARM[PL_COUNT] = {
+	{ "광장", 1.f, 0.f, 4.f },
+	{ "보리 여관", -12.f, -6.6f, 1.2f },
+	{ "교회", 17.f, -17.6f, 1.2f },
+	{ "곡물 조합", 13.f, 9.4f, 1.2f },
+	{ "대장간", -14.f, 5.4f, 1.2f },
+	{ "방앗간", 14.f, -8.6f, 1.2f },
+	{ 0, 0.f, 0.f, 0.f },
+	{ "보리밭", -15.f, 14.f, 5.f },
+	{ 0, 0.f, 0.f, 0.f },
+	{ 0, 0.f, 0.f, 0.f },
+	{ "목초지", 17.f, 17.f, 2.6f },
+	{ 0, 0.f, 0.f, 0.f },
+	{ "우물", -5.f, -4.8f, 1.0f },
+	{ "감옥", 19.f, 4.f, 1.0f },
+	{ "숲", 0.f, 0.f, 0.f },
+	{ "집", 0.f, 0.f, 0.f },
+};
+
+static const int L_FARM[][2] = { { -5, -5 }, { 7, -5 }, { -5, 5 }, { 7, 5 }, { -11, -6 }, { 15, -8 }, { 17, 5 } };
+
+/* ----- 4. 솔숲 마을 (서) — 나무를 다 베지 않은 숲속 마을 ----- */
+
+static const Building B_PINE[] = {
+	{ -10, -13, PL_INN, "솔숲 여관" },
+	{ 6, -20, PL_CHURCH, "교회" },
+	{ 12, -11, PL_GUILD, "사냥 조합" },
+	{ -14, 6, PL_SMITHY, "대장간" },
+	{ 14, 6, PL_JAIL, "감옥" },
+
+	{ -20, -11, PL_HOME, 0 },
+	{ -14, -20, PL_HOME, 0 },
+	{ -4, -22, PL_HOME, 0 },
+	{ 15, -18, PL_HOME, 0 },
+	{ 21, -11, PL_HOME, 0 },
+	{ 22, 7, PL_HOME, 0 },
+	{ 15, 15, PL_HOME, 0 },
+	{ 6, 18, PL_HOME, 0 },
+	{ -4, 20, PL_HOME, 0 },
+	{ -13, 16, PL_HOME, 0 },
+	{ 6, 9, PL_HOME, 0 },
+};
+
+static const Place P_PINE[PL_COUNT] = {
+	{ "광장", 0.f, -1.f, 3.5f },
+	{ "솔숲 여관", -9.f, -10.6f, 1.2f },
+	{ "교회", 7.f, -17.6f, 1.2f },
+	{ "사냥 조합", 13.f, -8.6f, 1.2f },
+	{ "대장간", -13.f, 8.4f, 1.2f },
+	{ 0, 0.f, 0.f, 0.f },
+	{ 0, 0.f, 0.f, 0.f },
+	{ 0, 0.f, 0.f, 0.f },
+	{ 0, 0.f, 0.f, 0.f },
+	{ "나무 야적장", -19.f, 10.f, 2.2f },
+	{ 0, 0.f, 0.f, 0.f },
+	{ 0, 0.f, 0.f, 0.f },
+	{ "우물", 5.f, 5.2f, 1.0f },
+	{ "감옥", 15.f, 8.f, 1.0f },
+	{ "숲", 0.f, 0.f, 0.f },
+	{ "집", 0.f, 0.f, 0.f },
+};
+
+static const int L_PINE[][2] = { { -5, -6 }, { 5, -6 }, { -5, 4 }, { 5, 4 }, { -8, -10 }, { 11, -8 }, { -16, 9 } };
+
+#define COUNT_OF(a) ((int)(sizeof(a) / sizeof((a)[0])))
+
+// 마을 간격 — 성문에서 다음 마을 성문까지 큰길로 약 170타일. 달려서 20초쯤 걸린다.
+// 바깥 마을의 중심은 큰길 위에 놓는다 (World_RoadX/Y 로 맞춘 값)
+static const VillageDef VDEF[VILLAGE_MAX] = {
+	{ "start", "시작 마을", 0, 0, AX_CROSS, false, 0.f,
+	  { -5, -5, 5, 5 }, { 8, 14, 21, 21 }, { -8, 19, -2, 23 }, { 19, 10, 22, 13 }, { 27, -14, 31, -10 }, { 28, -12, 29, 7 },
+	  -18.f, 16.f, 6.8f, 3, 3, L_START, COUNT_OF(L_START), B_START, COUNT_OF(B_START), P_START },
+
+	{ "ashmine", "잿빛 갱촌", 3, -212, AX_NS, true, 0.f,
+	  { -4, -4, 4, 4 }, { -15, 16, -9, 21 }, NO_RECT, NO_RECT, { 8, -31, 12, -28 }, { 9, -27, 10, -12 },
+	  0.f, 0.f, 0.f, 6, -6, L_MINE, COUNT_OF(L_MINE), B_MINE, COUNT_OF(B_MINE), P_MINE },
+
+	{ "reedferry", "갈대 나루", 212, -6, AX_EW, true, 0.f,
+	  { -5, -4, 5, 4 }, NO_RECT, NO_RECT, NO_RECT, NO_RECT, NO_RECT,
+	  14.f, 16.f, 7.2f, -4, 7, L_FERRY, COUNT_OF(L_FERRY), B_FERRY, COUNT_OF(B_FERRY), P_FERRY },
+
+	{ "barley", "보리밭 마을", -3, 212, AX_NS, true, 0.f,
+	  { -4, -4, 6, 4 }, { -22, 8, -9, 20 }, { 13, 13, 21, 20 }, NO_RECT, NO_RECT, NO_RECT,
+	  0.f, 0.f, 0.f, -6, -6, L_FARM, COUNT_OF(L_FARM), B_FARM, COUNT_OF(B_FARM), P_FARM },
+
+	{ "pinewood", "솔숲 마을", -212, 6, AX_EW, true, 0.35f,
+	  { -4, -5, 4, 3 }, NO_RECT, NO_RECT, { -22, 7, -16, 12 }, NO_RECT, NO_RECT,
+	  0.f, 0.f, 0.f, 4, 4, L_PINE, COUNT_OF(L_PINE), B_PINE, COUNT_OF(B_PINE), P_PINE },
+};
+
+// 마을이 시작 마을에서 어느 쪽에 있는가 — 성문 번호 (0 북 1 남 2 동 3 서). 시작 마을은 -1
+static const int VDIR[VILLAGE_MAX] = { -1, 0, 2, 1, 3 };
+
+static Village g_Villages[VILLAGE_MAX];
+
+// 월드 좌표 건물 표. 시작 마을이 먼저 온다 — 이야기가 쓰는 건물 번호(빈 집)가 바뀌지 않는다
+static Building g_Bld[128];
+static int g_BldVil[128];
+static int g_BldN = 0;
+static Place g_Place[VILLAGE_MAX][PL_COUNT];
+
+static void BuildTables()
+{
+	if (g_BldN > 0) return;
+
+	for (int v = 0; v < VILLAGE_MAX; ++v)
+	{
+		const VillageDef& d = VDEF[v];
+
+		g_Villages[v].key = d.key;
+		g_Villages[v].name = d.name;
+		g_Villages[v].x = (float)d.cx;
+		g_Villages[v].y = (float)d.cy;
+		g_Villages[v].radius = (float)VILLAGE_R;
+
+		for (int i = 0; i < d.buildingN && g_BldN < 128; ++i)
+		{
+			Building b = d.buildings[i];
+			b.x += d.cx;
+			b.y += d.cy;
+			g_Bld[g_BldN] = b;
+			g_BldVil[g_BldN] = v;
+			++g_BldN;
+		}
+
+		for (int k = 0; k < PL_COUNT; ++k)
+		{
+			Place p = d.places[k];
+			p.x += (float)d.cx;
+			p.y += (float)d.cy;
+			g_Place[v][k] = p;
+		}
+
+		// 바깥 마을의 건물 장소는 문 앞으로 맞춘다 — 표를 고칠 때 좌표가 어긋나지 않도록
+		for (int i = 0; v > 0 && i < d.buildingN; ++i)
+		{
+			const Building& b = d.buildings[i];
+			if (b.place == PL_HOME) continue;
+
+			Place& p = g_Place[v][b.place];
+			p.x = (float)(d.cx + b.x + 1);
+			p.y = (float)(d.cy + b.y) + (b.place == PL_JAIL ? 2.f : 2.4f);
+			if (p.radius <= 0.f) p.radius = 1.2f;
+			if (b.name) p.name = b.name;
+		}
+	}
+}
+
 const Place& World_Place(int kind)
 {
+	BuildTables();
 	if (kind < 0 || kind >= PL_COUNT) kind = PL_PLAZA;
 
-	return PLACES[kind];
+	return g_Place[0][kind];
+}
+
+bool World_VillagePlace(int v, int kind, Place* out)
+{
+	BuildTables();
+	if (v < 0 || v >= VILLAGE_MAX || kind < 0 || kind >= PL_COUNT) return false;
+
+	const Place& p = g_Place[v][kind];
+	if (p.radius <= 0.f || p.name == 0) return false;
+
+	*out = p;
+	return true;
 }
 
 int World_BuildingCount()
 {
-	return BUILDING_COUNT;
-}
-
-static const Village VILLAGES[] = {
-	{ "start", "시작 마을", 0.f, 0.f, (float)VILLAGE_R },
-};
-
-int World_VillageCount()
-{
-	return (int)(sizeof(VILLAGES) / sizeof(VILLAGES[0]));
-}
-
-const Village& World_Village(int i)
-{
-	if (i < 0 || i >= World_VillageCount()) i = 0;
-
-	return VILLAGES[i];
-}
-
-int World_EmptyHouse()
-{
-	// 서쪽 끝, 호숫가에 가장 가까운 살림집
-	return BUILDING_COUNT - 1;
+	BuildTables();
+	return g_BldN;
 }
 
 const Building& World_Building(int i)
 {
-	if (i < 0 || i >= BUILDING_COUNT) i = 0;
+	BuildTables();
+	if (i < 0 || i >= g_BldN) i = 0;
 
-	return BUILDINGS[i];
+	return g_Bld[i];
 }
 
-static bool InVillage(int wx, int wy)
+int World_BuildingVillage(int i)
 {
-	return (wx > -VILLAGE_R && wx < VILLAGE_R && wy > -VILLAGE_R && wy < VILLAGE_R);
+	BuildTables();
+	if (i < 0 || i >= g_BldN) return 0;
+
+	return g_BldVil[i];
+}
+
+int World_VillageCount()
+{
+	return VILLAGE_MAX;
+}
+
+const Village& World_Village(int i)
+{
+	BuildTables();
+	if (i < 0 || i >= VILLAGE_MAX) i = 0;
+
+	return g_Villages[i];
+}
+
+int World_VillageAt(float x, float y)
+{
+	for (int v = 0; v < VILLAGE_MAX; ++v)
+	{
+		float dx = x - VDEF[v].cx, dy = y - VDEF[v].cy;
+		if (dx * dx + dy * dy <= (VILLAGE_R + 2.f) * (VILLAGE_R + 2.f)) return v;
+	}
+
+	return -1;
+}
+
+int World_NearestVillage(float x, float y)
+{
+	int best = 0;
+	float bd = 1e30f;
+
+	for (int v = 0; v < VILLAGE_MAX; ++v)
+	{
+		float dx = x - VDEF[v].cx, dy = y - VDEF[v].cy;
+		float d = dx * dx + dy * dy;
+
+		if (d < bd)
+		{
+			bd = d;
+			best = v;
+		}
+	}
+
+	return best;
+}
+
+bool World_InSafeZone(float x, float y)
+{
+	for (int v = 0; v < VILLAGE_MAX; ++v)
+	{
+		float dx = x - VDEF[v].cx, dy = y - VDEF[v].cy;
+		if (dx * dx + dy * dy < VILLAGE_SAFE_R * VILLAGE_SAFE_R) return true;
+	}
+
+	return false;
+}
+
+int World_VillageDir(int v)
+{
+	return (v >= 0 && v < VILLAGE_MAX) ? VDIR[v] : -1;
+}
+
+// 성문 — 길이 울타리를 지나는 자리. k: 0 북 1 남 2 동 3 서
+void World_Gate(int v, int k, float* x, float* y)
+{
+	if (v < 0 || v >= VILLAGE_MAX) v = 0;
+
+	const VillageDef& d = VDEF[v];
+	const int G = VILLAGE_GATE_R;
+	int gx = d.cx, gy = d.cy;
+
+	// 남북 성문 — 남북 큰길이 지나면 그 길 위, 아니면 골목 (x = cx)
+	if (k == 0 || k == 1)
+	{
+		gy = d.cy + (k == 0 ? -G : G);
+		gx = (d.axis == AX_EW) ? d.cx : World_RoadX(gy);
+	}
+	else
+	{
+		gx = d.cx + (k == 2 ? G : -G);
+		gy = (d.axis == AX_NS) ? d.cy : World_RoadY(gx);
+	}
+
+	*x = (float)gx;
+	*y = (float)gy;
+}
+
+int World_EmptyHouse()
+{
+	// 시작 마을 서쪽 끝, 호숫가에 가장 가까운 살림집
+	return COUNT_OF(B_START) - 1;
+}
+
+static bool InVillage(int v, int wx, int wy)
+{
+	int lx = wx - VDEF[v].cx, ly = wy - VDEF[v].cy;
+	return (lx > -VILLAGE_R && lx < VILLAGE_R && ly > -VILLAGE_R && ly < VILLAGE_R);
+}
+
+static bool InAnyVillage(int wx, int wy)
+{
+	for (int v = 0; v < VILLAGE_MAX; ++v)
+		if (InVillage(v, wx, wy)) return true;
+
+	return false;
 }
 
 /* ---------- 생성 ---------- */
@@ -374,15 +778,25 @@ Chunk* World::Generate(int cx, int cy)
 			float e = FBM(wx * 0.030f, wy * 0.030f, 11);
 			float m = FBM(wx * 0.046f, wy * 0.046f, 71);
 
-			// 수작업 호수
-			float ld = sqrtf((wx - LAKE_X) * (wx - LAKE_X) + (wy - LAKE_Y) * (wy - LAKE_Y));
+			// 수작업 호수 — 마을마다 하나까지
 			float lw = Rand01(wx, wy, 5) * 0.9f;
+			float ld = 1e9f;
+
+			for (int v = 0; v < VILLAGE_MAX; ++v)
+			{
+				const VillageDef& d = VDEF[v];
+				if (d.lakeR <= 0.f) continue;
+
+				float dx = wx - (d.cx + d.lakeX), dy = wy - (d.cy + d.lakeY);
+				float dd = sqrtf(dx * dx + dy * dy) - d.lakeR;
+				if (dd < ld) ld = dd;
+			}
 
 			unsigned char g = G_GRASS, o = O_NONE;
 
-			if (ld < LAKE_R + lw)
+			if (ld < lw)
 				g = G_WATER;
-			else if (ld < LAKE_R + 1.4f + lw)
+			else if (ld < 1.4f + lw)
 				g = G_SHORE;
 			else if (e < 0.335f)
 				g = G_WATER;
@@ -391,15 +805,12 @@ Chunk* World::Generate(int cx, int cy)
 			else if (m > 0.68f && e < 0.47f)
 				g = G_MARSH;
 
-			// 길
+			// 길 — 물을 만나면 둑길이 된다. 마을 사이를 오가는 사람이 물에 막히지 않도록
 			bool road = false;
 			if (wy == World_RoadY(wx) || wy == World_RoadY(wx) + 1) road = true;
 			if (wx == World_RoadX(wy) || wx == World_RoadX(wy) + 1) road = true;
 
-			if (road && g != G_WATER)
-			{
-				g = G_PATH;
-			}
+			if (road) g = G_PATH;
 
 			// 오브젝트
 			if (g == G_GRASS || g == G_MARSH)
@@ -425,14 +836,21 @@ Chunk* World::Generate(int cx, int cy)
 			}
 
 			// 길가 등불 — 마을에서 뻗어 나가며 점점 드물어진다
-			if (g == G_PATH && (wx % 9 == 0) && Rand01(wx, wy, 41) > 0.35f)
+			if (g == G_PATH && (wx % 9 == 0) && Rand01(wx, wy, 41) > 0.35f && wy == World_RoadY(wx))
 			{
-				int dist = abs(wx) + abs(wy);
-				if (dist < 90 && wy == World_RoadY(wx)) o = O_LAMP;
+				int lampD = abs(wx) + abs(wy);
+
+				for (int v = 1; v < VILLAGE_MAX; ++v)
+				{
+					int dv = abs(wx - VDEF[v].cx) + abs(wy - VDEF[v].cy) + 30;
+					if (dv < lampD) lampD = dv;
+				}
+
+				if (lampD < 90) o = O_LAMP;
 			}
 
 			// 유적 — 장부 조각
-			if (!InVillage(wx, wy) && g != G_WATER && o == O_NONE)
+			if (!InAnyVillage(wx, wy) && g != G_WATER && o == O_NONE)
 			{
 				if (Hash3(wx, wy, 907) % 1300 == 0) o = O_RUIN;
 			}
@@ -445,16 +863,24 @@ Chunk* World::Generate(int cx, int cy)
 
 	// 마을 영역과 겹치면 덮어쓴다
 	int x0 = cx * CHUNK, y0 = cy * CHUNK;
-	if (x0 < VILLAGE_R + 4 && x0 + CHUNK > -VILLAGE_R - 4 && y0 < VILLAGE_R + 4 &&
-		y0 + CHUNK > -VILLAGE_R - 4)
-		ApplyVillage(c);
+
+	for (int v = 0; v < VILLAGE_MAX; ++v)
+	{
+		int vx = VDEF[v].cx, vy = VDEF[v].cy;
+
+		if (x0 < vx + VILLAGE_R + 4 && x0 + CHUNK > vx - VILLAGE_R - 4 && y0 < vy + VILLAGE_R + 4 &&
+			y0 + CHUNK > vy - VILLAGE_R - 4)
+			ApplyVillage(c, v);
+	}
 
 	m_Map[Key(cx, cy)] = c;
 	return c;
 }
 
-void World::ApplyVillage(Chunk* c)
+void World::ApplyVillage(Chunk* c, int v)
 {
+	const VillageDef& vd = VDEF[v];
+
 	for (int ly = 0; ly < CHUNK; ++ly)
 	{
 		for (int lx = 0; lx < CHUNK; ++lx)
@@ -462,38 +888,73 @@ void World::ApplyVillage(Chunk* c)
 			int wx = c->cx * CHUNK + lx, wy = c->cy * CHUNK + ly;
 			int idx = ly * CHUNK + lx;
 
-			// 갱도와 거기까지 가는 오솔길 — 울타리 밖이라 따로 걷어 낸다
-			bool mine = (wx >= 27 && wx <= 31 && wy >= -14 && wy <= -10);
-			bool trail = (wx >= 28 && wx <= 29 && wy >= -12 && wy <= 7);
+			// 마을 기준 좌표
+			int x = wx - vd.cx, y = wy - vd.cy;
+
+			// 갱도와 거기까지 가는 오솔길 — 울타리 밖까지 나가므로 따로 걷어 낸다
+			bool mine = InRect(vd.mine, x, y);
+			bool trail = InRect(vd.trail, x, y);
 
 			if (mine || trail)
 			{
-				if (c->g[idx] != G_WATER)
+				if (c->g[idx] != G_WATER || v != 0)
 				{
 					c->g[idx] = trail ? G_PATH : G_DIRT;
 					c->o[idx] = O_NONE;
 				}
 
-				if (mine && (wx == 27 || wx == 31) && Rand01(wx, wy, 61) > 0.35f) c->o[idx] = O_ROCK;
-				if (mine && wx == 30 && wy == -10) c->o[idx] = O_CRATE;
+				if (mine && (x == vd.mine.x0 || x == vd.mine.x1) && Rand01(wx, wy, 61) > 0.35f) c->o[idx] = O_ROCK;
+				if (mine && x == vd.mine.x1 - 1 && y == vd.mine.y1) c->o[idx] = O_CRATE;
 				continue;
 			}
 
-			if (!InVillage(wx, wy)) continue;
+			if (!InVillage(v, wx, wy)) continue;
 
-			float d = sqrtf((float)(wx * wx + wy * wy));
+			float d = sqrtf((float)(x * x + y * y));
 
-			// 마을 안의 나무·바위는 걷어낸다 (호수는 남긴다)
+			// 자연 물웅덩이를 메운다 — 수작업 호수는 남긴다
+			if (vd.clearWater && d < (float)VILLAGE_R + 1.f && (c->g[idx] == G_WATER || c->g[idx] == G_SHORE))
+			{
+				bool lake = false;
+
+				if (vd.lakeR > 0.f)
+				{
+					float ex = x - vd.lakeX, ey = y - vd.lakeY;
+					lake = sqrtf(ex * ex + ey * ey) < vd.lakeR + 2.5f;
+				}
+
+				if (!lake)
+				{
+					c->g[idx] = G_GRASS;
+					c->o[idx] = O_NONE;
+				}
+			}
+
+			// 골목 — 큰길과 엇갈리는 짧은 길. 울타리 바로 밖까지 낸다
+			bool street = false;
+			if (vd.axis == AX_EW && (x == 0 || x == 1) && d < (float)VILLAGE_R + 1.f) street = true;
+			if (vd.axis == AX_NS && (y == 0 || y == 1) && d < (float)VILLAGE_R + 1.f) street = true;
+
+			if (street)
+			{
+				c->g[idx] = G_PATH;
+				c->o[idx] = O_NONE;
+			}
+
+			// 마을 안의 나무·바위는 걷어낸다 (호수는 남긴다). 숲속 마을은 바깥 고리에 나무를 조금 남긴다
 			if (c->g[idx] != G_WATER && c->g[idx] != G_SHORE)
 			{
-				if (c->o[idx] == O_TREE || c->o[idx] == O_PINE || c->o[idx] == O_ROCK || c->o[idx] == O_RUIN)
+				bool tree = (c->o[idx] == O_TREE || c->o[idx] == O_PINE);
+				bool keep = tree && vd.keepTrees > 0.f && d > 14.f && Rand01(wx, wy, 79) < vd.keepTrees;
+
+				if (!keep && (tree || c->o[idx] == O_ROCK || c->o[idx] == O_RUIN))
 					c->o[idx] = (Rand01(wx, wy, 77) > 0.85f) ? O_TUFT : O_NONE;
 
 				if (c->g[idx] == G_MARSH) c->g[idx] = G_GRASS;
 			}
 
 			// 광장
-			if (wx >= -5 && wx <= 5 && wy >= -5 && wy <= 5)
+			if (InRect(vd.plaza, x, y))
 			{
 				c->g[idx] = G_PLAZA;
 				c->o[idx] = O_NONE;
@@ -503,14 +964,14 @@ void World::ApplyVillage(Chunk* c)
 				c->g[idx] = G_DIRT;
 
 			// 밭 — 이랑과 고랑이 번갈아 난다
-			if (wx >= 8 && wx <= 21 && wy >= 14 && wy <= 21 && c->g[idx] != G_WATER)
+			if (InRect(vd.field, x, y) && c->g[idx] != G_WATER && c->g[idx] != G_PATH)
 			{
 				c->g[idx] = G_DIRT;
 				c->o[idx] = (wy % 2 == 0) ? O_TUFT : O_NONE;
 			}
 
 			// 목초지
-			if (wx >= -8 && wx <= -2 && wy >= 19 && wy <= 23 && c->g[idx] == G_GRASS)
+			if (InRect(vd.pasture, x, y) && c->g[idx] == G_GRASS)
 				c->o[idx] = (Rand01(wx, wy, 93) > 0.7f) ? O_FLOWER : O_NONE;
 
 			// 울타리
@@ -519,23 +980,19 @@ void World::ApplyVillage(Chunk* c)
 				c->o[idx] = O_FENCE;
 
 			// 우물
-			if (wx == 3 && wy == 3)
+			if (x == vd.wellX && y == vd.wellY)
 			{
 				c->g[idx] = G_PLAZA;
 				c->o[idx] = O_WELL;
 			}
 
-			// 등불 — 광장 네 귀퉁이와 큰 건물 앞
-			static const int LAMPS[][2] = { { -6, -6 }, { 6, 6 },	{ 6, -6 }, { -6, 6 },  { -10, -7 },
-											{ 11, -8 }, { 0, -15 }, { -9, 4 }, { 14, 7 }, { -7, 12 } };
-
-			for (int k = 0; k < (int)(sizeof(LAMPS) / sizeof(LAMPS[0])); ++k)
+			for (int k = 0; k < vd.lampN; ++k)
 			{
-				if (wx == LAMPS[k][0] && wy == LAMPS[k][1]) c->o[idx] = O_LAMP;
+				if (x == vd.lamps[k][0] && y == vd.lamps[k][1]) c->o[idx] = O_LAMP;
 			}
 
 			// 나무 야적장
-			if (wx >= 19 && wx <= 22 && wy >= 10 && wy <= 13)
+			if (InRect(vd.yard, x, y))
 			{
 				if (Rand01(wx, wy, 55) > 0.6f)
 					c->o[idx] = O_STUMP;
@@ -546,13 +1003,13 @@ void World::ApplyVillage(Chunk* c)
 	}
 
 	// 건물 (2x2)
-	for (int h = 0; h < BUILDING_COUNT; ++h)
+	for (int h = 0; h < vd.buildingN; ++h)
 	{
 		for (int dy = 0; dy < 2; ++dy)
 		{
 			for (int dx = 0; dx < 2; ++dx)
 			{
-				int wx = BUILDINGS[h].x + dx, wy = BUILDINGS[h].y + dy;
+				int wx = vd.cx + vd.buildings[h].x + dx, wy = vd.cy + vd.buildings[h].y + dy;
 				int lx = wx - c->cx * CHUNK, ly = wy - c->cy * CHUNK;
 				if (lx < 0 || ly < 0 || lx >= CHUNK || ly >= CHUNK) continue;
 

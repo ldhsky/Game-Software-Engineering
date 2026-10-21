@@ -13,6 +13,10 @@ const int VILLAGE_R = 28;
 // 짐승이 들어오지 못하는 마을 안쪽 반지름. 광장과 큰 건물이 이 안에 있다.
 const float VILLAGE_SAFE_R = 12.5f;
 
+// 마을 수와 성문 반지름 (성문은 울타리 바로 안쪽, 길 위)
+const int VILLAGE_MAX = 5;
+const int VILLAGE_GATE_R = 26;
+
 enum Ground : unsigned char
 {
 	G_GRASS = 0,
@@ -94,7 +98,7 @@ public:
 private:
 	Chunk* Get(int cx, int cy);
 	Chunk* Generate(int cx, int cy);
-	void ApplyVillage(Chunk* c);
+	void ApplyVillage(Chunk* c, int v);
 
 	std::unordered_map<long long, Chunk*> m_Map;
 	std::unordered_set<long long> m_Taken;
@@ -141,14 +145,21 @@ struct Building
 	const char* name;
 };
 
+// 시작 마을의 장소 (이야기가 쓴다)
 const Place& World_Place(int kind);
+
+// 마을 v 의 장소 — 월드 좌표. 그 마을에 없는 장소면 false (숲·집은 늘 false)
+bool World_VillagePlace(int v, int kind, Place* out);
+
+// 건물 — 월드 좌표. 시작 마을의 건물이 앞에 온다
 int World_BuildingCount();
 const Building& World_Building(int i);
+int World_BuildingVillage(int i);
 
 // 아무도 살지 않는 집 (2장 단서). 주민 배정에서 빠진다.
 int World_EmptyHouse();
 
-// 마을. 지금은 하나지만 통합 뒤에는 여럿이 된다 — 모니터는 이 목록으로 주민을 묶는다.
+// 마을. 0 이 시작 마을, 나머지는 큰길 끝에 있다 (docs/WORLD.md 마을 절).
 struct Village
 {
 	const char* key;   // 기계용 id
@@ -159,6 +170,19 @@ struct Village
 
 int World_VillageCount();
 const Village& World_Village(int i);
+
+// (x, y) 가 마을 울타리 근처 안이면 그 마을, 아니면 -1
+int World_VillageAt(float x, float y);
+int World_NearestVillage(float x, float y);
+
+// 어느 마을이든 짐승이 들어오지 못하는 안쪽인가
+bool World_InSafeZone(float x, float y);
+
+// 성문 — k: 0 북 1 남 2 동 3 서
+void World_Gate(int v, int k, float* x, float* y);
+
+// 시작 마을에서 본 방향 — 그쪽 성문 번호. 시작 마을은 -1
+int World_VillageDir(int v);
 
 const char* const* World_ElderIntro(int* count);
 const char* const* World_ElderDone(int* count);

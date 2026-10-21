@@ -349,7 +349,7 @@ void Game::DrawLawMarkers()
 		ToScreen(jx, jy, &sx, &sy);
 
 		char buf[64];
-		sprintf_s(buf, "감옥  (수감 %d)", m_Sim.CountPrisoners() + (m_Jailed ? 1 : 0));
+		sprintf_s(buf, "감옥  (수감 %d)", m_Sim.CountPrisoners(m_Sim.PlayerVillage()) + (m_Jailed ? 1 : 0));
 		float w = m_F.Measure(buf);
 		m_F.DrawShadowed(sx - w * 0.5f, sy + 70.f, buf, 0.80f, 0.70f, 0.66f, Clamp01((8.f - e) / 2.f));
 	}
@@ -394,6 +394,6 @@ void Game::DrawLawHud()
 	{
 		int hours = (int)(m_Sim.PlayerSentence() / 60.f + 0.5f);
 		sprintf_s(buf, "수배 중 — %s · 형기 %d시간 · 순찰병에게 말을 걸면 자수", LawOf(crime).name, hours);
-		m_F.DrawShadowed(-hw + 22.f, hh - 118.f, buf, 1.3f, 0.42f, 0.36f);
+		m_F.DrawShadowed(-hw + 22.f, hh - 140.f, buf, 1.3f, 0.42f, 0.36f);
 	}
 }

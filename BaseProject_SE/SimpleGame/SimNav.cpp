@@ -8,9 +8,11 @@
 #include <functional>
 #include <queue>
 
-void SimNav::Build(World& w)
+void SimNav::Build(World& w, int cx, int cy)
 {
 	const int N = SIZE * SIZE;
+	m_CX = cx;
+	m_CY = cy;
 
 	m_Block.assign(N, 0);
 	m_G.assign(N, 0.f);
@@ -19,9 +21,9 @@ void SimNav::Build(World& w)
 	m_Closed.assign(N, 0);
 	m_Gen = 0;
 
-	for (int y = -HALF; y <= HALF; ++y)
+	for (int y = cy - HALF; y <= cy + HALF; ++y)
 	{
-		for (int x = -HALF; x <= HALF; ++x) m_Block[Pack(x, y)] = w.Blocked(x, y) ? 1 : 0;
+		for (int x = cx - HALF; x <= cx + HALF; ++x) m_Block[Idx(x, y)] = w.Blocked(x, y) ? 1 : 0;
 	}
 }
 
@@ -29,7 +31,7 @@ bool SimNav::Blocked(int x, int y) const
 {
 	if (!Inside(x, y)) return true;
 
-	return m_Block[Pack(x, y)] != 0;
+	return m_Block[Idx(x, y)] != 0;
 }
 
 bool SimNav::NearestFree(float x, float y, int* ox, int* oy) const
@@ -84,8 +86,8 @@ bool SimNav::FindPath(int sx, int sy, int tx, int ty, std::vector<int>& out)
 
 	if (!Inside(sx, sy) || Blocked(tx, ty)) return false;
 
-	int start = Pack(sx, sy);
-	int goal = Pack(tx, ty);
+	int start = Idx(sx, sy);
+	int goal = Idx(tx, ty);
 	if (start == goal) return true;
 
 	++m_Gen;
@@ -114,7 +116,7 @@ bool SimNav::FindPath(int sx, int sy, int tx, int ty, std::vector<int>& out)
 
 		if (cur == goal) break;
 
-		int x = UnpackX(cur), y = UnpackY(cur);
+		int x = IdxX(cur), y = IdxY(cur);
 
 		for (int k = 0; k < 8; ++k)
 		{
@@ -124,7 +126,7 @@ bool SimNav::FindPath(int sx, int sy, int tx, int ty, std::vector<int>& out)
 			// 대각선은 양옆이 모두 비어 있어야 한다 — 모서리를 뚫고 지나가지 않도록
 			if (k >= 4 && (Blocked(x + DX[k], y) || Blocked(x, y + DY[k]))) continue;
 
-			int n = Pack(nx, ny);
+			int n = Idx(nx, ny);
 			if (m_Closed[n] == m_Gen) continue;
 
 			float g = m_G[cur] + (k >= 4 ? DIAG : 1.f);
@@ -145,7 +147,7 @@ bool SimNav::FindPath(int sx, int sy, int tx, int ty, std::vector<int>& out)
 
 	if (m_Closed[goal] != m_Gen) return false;
 
-	for (int k = goal; k != start && k >= 0; k = m_Parent[k]) out.push_back(k);
+	for (int k = goal; k != start && k >= 0; k = m_Parent[k]) out.push_back(Pack(IdxX(k), IdxY(k)));
 
 	// 거꾸로 모았으니 뒤집는다
 	for (size_t i = 0, j = out.size(); i + 1 < j; ++i, --j)

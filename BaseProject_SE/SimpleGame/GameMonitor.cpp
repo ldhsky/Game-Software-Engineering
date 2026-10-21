@@ -15,7 +15,8 @@ static const char* const WORLD_ID = "gsw-ldh";
 
 // 기계가 읽는 id. 화면에 쓰는 한국어 이름은 hello 의 labels 로 따로 보낸다.
 static const char* const GOAL_ID[GOAL_COUNT] = { "idle",	  "eat",  "sleep",		 "work",   "socialize", "trade",
-												 "seek_help", "flee", "investigate", "report", "defend", "confront", "steal", "arrest", "jailed" };
+												 "seek_help", "flee", "investigate", "report", "defend", "confront", "steal", "arrest", "jailed", "journey" };
+static const char* const FACT_ID[FK_COUNT] = { "theft", "brawl", "arrest", "beast", "player" };
 static const char* const STATE_ID[5] = { "idle", "travel", "perform", "inside", "downed" };
 static const char* const NEED_ID[NEED_COUNT] = { "hunger", "fatigue", "safety", "money", "belonging", "meaning" };
 static const char* const TRAIT_ID[TRAIT_COUNT] = { "greed",		 "piety",	   "courage",  "compassion",
@@ -36,18 +37,10 @@ void Game::MonitorSnapshotCb(void* ctx, JsonWriter& w)
 	((Game*)ctx)->WriteMonitorSnapshot(w);
 }
 
-// 주민이 속한 마을 — 집이 마을 반경 안에 있으면 그 마을
+// 주민이 속한 마을 — 사는 마을. 지금 있는 곳은 at 으로 따로 보낸다
 static int VillageOf(const Agent& a)
 {
-	for (int v = 0; v < World_VillageCount(); ++v)
-	{
-		const Village& vi = World_Village(v);
-		float dx = a.homeX - vi.x, dy = a.homeY - vi.y;
-
-		if (dx * dx + dy * dy <= vi.radius * vi.radius) return v;
-	}
-
-	return -1;
+	return a.village;
 }
 
 static void WriteLabels(JsonWriter& w, const char* key, const char* const* ids, const char* (*name)(int), int n)
@@ -88,10 +81,22 @@ void Game::WriteMonitorHello(JsonWriter& w)
 
 	if (village)
 	{
-		w.KInt("minX", -SimNav::HALF);
-		w.KInt("minY", -SimNav::HALF);
-		w.KInt("maxX", SimNav::HALF);
-		w.KInt("maxY", SimNav::HALF);
+		// 마을 다섯 곳과 그 사이 큰길이 모두 들어가도록
+		float x0 = 0.f, y0 = 0.f, x1 = 0.f, y1 = 0.f;
+
+		for (int v = 0; v < World_VillageCount(); ++v)
+		{
+			const Village& vi = World_Village(v);
+			x0 = fminf(x0, vi.x - SimNav::HALF);
+			y0 = fminf(y0, vi.y - SimNav::HALF);
+			x1 = fmaxf(x1, vi.x + SimNav::HALF);
+			y1 = fmaxf(y1, vi.y + SimNav::HALF);
+		}
+
+		w.KInt("minX", (int)x0);
+		w.KInt("minY", (int)y0);
+		w.KInt("maxX", (int)x1);
+		w.KInt("maxY", (int)y1);
 	}
 	else
 	{
@@ -118,6 +123,41 @@ void Game::WriteMonitorHello(JsonWriter& w)
 		w.KNum("radius", vi.radius, 1);
 		w.KNum("safeRadius", VILLAGE_SAFE_R, 1);
 		w.EndObject();
+	}
+
+	w.EndArray();
+
+	// 큰길 — 시작 마을 성문에서 바깥 마을 성문까지. 지도에 선으로 긋는다 (8타일마다 한 점)
+	w.Key("roads");
+	w.BeginArray();
+
+	for (int v = 1; village && v < World_VillageCount(); ++v)
+	{
+		int dir = World_VillageDir(v);
+		float ax, ay, bx, by;
+		World_Gate(0, dir, &ax, &ay);
+		World_Gate(v, dir ^ 1, &bx, &by);
+
+		bool ew = (dir == 2 || dir == 3);
+		int a0 = (int)(ew ? ax : ay), a1 = (int)(ew ? bx : by);
+		int step = (a1 > a0) ? 8 : -8;
+
+		w.BeginArray();
+
+		for (int t = a0;; t += step)
+		{
+			bool last = (step > 0) ? (t >= a1) : (t <= a1);
+			if (last) t = a1;
+
+			w.BeginArray();
+			w.Num(ew ? (float)t : (float)World_RoadX(t), 0);
+			w.Num(ew ? (float)World_RoadY(t) : (float)t, 0);
+			w.EndArray();
+
+			if (last) break;
+		}
+
+		w.EndArray();
 	}
 
 	w.EndArray();
@@ -200,6 +240,7 @@ void Game::WriteMonitorSnapshot(JsonWriter& w)
 	w.KInt("xp", m_Stats.xp);
 	w.KInt("xpNext", m_Stats.xpNext);
 	w.KInt("kills", m_Stats.kills);
+	w.KInt("village", m_Sim.PlayerVillage());
 	w.KStr("wanted", m_Sim.PlayerCrime() >= 0 ? LawOf(m_Sim.PlayerCrime()).name : "");
 	w.KBool("jailed", m_Jailed);
 	w.KNum("karma", st.karma, 1);
@@ -245,6 +286,7 @@ void Game::WriteMonitorSnapshot(JsonWriter& w)
 	w.KInt("npcHostile", village ? hostileNpc : 0);
 	w.KInt("prisoners", village ? m_Sim.CountPrisoners() : 0);
 	w.KInt("wanted", village ? m_Sim.CountWanted() : 0);
+	w.KInt("travelers", village ? m_Sim.TravelerCount() : 0);
 	w.KInt("mob", m_Beasts.Count());
 	w.KInt("mobAlive", alive);
 	w.KInt("mobHostile", hostile);
@@ -331,6 +373,28 @@ void Game::WriteMonitorSnapshot(JsonWriter& w)
 		w.KNum("nearestDist", nearest > 9000.f ? -1.f : nearest, 1);
 		w.EndObject();
 
+		// 분위기 — 행복·불안·치안과 소문
+		VillageMood md;
+		m_Sim.Mood(v, &md);
+
+		w.Key("mood");
+		w.BeginObject();
+		w.KStr("label", md.label);
+		w.KNum("happiness", md.happiness, 0);
+		w.KNum("fear", md.fear, 0);
+		w.KNum("order", md.order, 0);
+		w.KInt("present", md.present);
+		w.KInt("away", md.away);
+		w.KInt("visitors", md.visitors);
+		w.KInt("dead", md.dead);
+		w.KInt("wanted", md.wanted);
+		w.KInt("prisoners", md.prisoners);
+		w.KInt("rumors", md.rumors);
+		w.KInt("incidents", md.incidents);
+		w.KNum("playerInfamy", md.infamy, 1);
+		w.KStr("playerWanted", md.playerCrime >= 0 ? LawOf(md.playerCrime).name : "");
+		w.EndObject();
+
 		w.EndObject();
 	}
 
@@ -352,6 +416,8 @@ void Game::WriteMonitorSnapshot(JsonWriter& w)
 		w.KStr("roleName", RoleOf(a.role).title);
 		w.KStr("faction", FACTION_ID[a.faction]);
 		w.KInt("village", VillageOf(a));
+		w.KInt("at", a.at);
+		if (a.goal == GOAL_JOURNEY) w.KInt("journey", a.jStage);
 		w.KBool("authored", a.authored >= 0);
 		w.KStr("age", AGE_ID[a.age]);
 		w.KStr("build", BUILD_ID[a.build]);
@@ -438,6 +504,51 @@ void Game::WriteMonitorSnapshot(JsonWriter& w)
 	w.EndArray();
 	w.EndObject();
 
+	/* 소문 — 최근 것부터. known 은 이 소문이 닿은 마을 번호들 */
+	w.Key("rumors");
+	w.BeginArray();
+
+	int order[SimWorld::FACT_CAP];
+	int fn = 0;
+
+	for (int f = 0; village && f < SimWorld::FACT_CAP; ++f)
+		if (m_Sim.FactAt(f).used) order[fn++] = f;
+
+	// 순번 내림차순 — 64개뿐이라 단순 삽입 정렬
+	for (int i = 1; i < fn; ++i)
+	{
+		int k = order[i], j = i - 1;
+		while (j >= 0 && m_Sim.FactAt(order[j]).seq < m_Sim.FactAt(k).seq)
+		{
+			order[j + 1] = order[j];
+			--j;
+		}
+		order[j + 1] = k;
+	}
+
+	for (int i = 0; i < fn && i < 24; ++i)
+	{
+		const Fact& ft = m_Sim.FactAt(order[i]);
+		w.BeginObject();
+		w.KInt("seq", ft.seq);
+		w.KStr("kind", FACT_ID[(ft.kind >= 0 && ft.kind < FK_COUNT) ? ft.kind : 0]);
+		w.KInt("village", ft.village);
+		w.KInt("stamp", ft.stamp);
+		w.KStr("text", ft.text);
+		if (ft.crime >= 0) w.KStr("crime", LawOf(ft.crime).name);
+		w.KBool("resolved", ft.resolved);
+
+		w.Key("known");
+		w.BeginArray();
+		for (int v = 0; v < World_VillageCount(); ++v)
+			if (ft.known & (1u << v)) w.Int(v);
+		w.EndArray();
+
+		w.EndObject();
+	}
+
+	w.EndArray();
+
 	/* 최근 사건 — seq 로 모니터가 중복을 거른다 */
 	w.Key("events");
 	w.BeginArray();
@@ -453,6 +564,7 @@ void Game::WriteMonitorSnapshot(JsonWriter& w)
 		w.KInt("day", e.day);
 		w.KInt("minute", e.minute);
 		w.KStr("text", e.text);
+		w.KInt("village", e.village);
 		w.EndObject();
 	}
 

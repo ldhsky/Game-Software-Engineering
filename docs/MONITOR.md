@@ -58,8 +58,9 @@ WebSocket 이 아니라 SSE 를 고른 이유: 방향이 게임 → 모니터 �
 {
   "schema": "gsw.monitor.v1", "type": "hello",
   "world":    { "id": "gsw-ldh", "name": "등가의 장부 · 시작 마을", "mode": "village", "port": 8787, "pid": 1234 },
-  "bounds":   { "minX": -44, "minY": -44, "maxX": 44, "maxY": 44 },
+  "bounds":   { "minX": -256, "minY": -256, "maxX": 256, "maxY": 256 },
   "villages": [ { "id": 0, "key": "start", "name": "시작 마을", "x": 0, "y": 0, "radius": 28, "safeRadius": 12.5 } ],
+  "roads":    [ [ [26, 4], [34, 2], "…" ] ],
   "buildings":[ { "x": -12, "y": -10, "name": "여관", "home": false } ],
   "labels":   { "goal": { "work": "일" }, "state": {}, "need": {}, "trait": {}, "faction": {}, "age": {}, "build": {}, "mob": {} }
 }
@@ -67,6 +68,7 @@ WebSocket 이 아니라 SSE 를 고른 이유: 방향이 게임 → 모니터 �
 
 - `labels` — id 를 화면 이름으로 바꾸는 표. **모니터는 한국어를 하드코딩하지 않는다.** 다른 월드가 다른 목표·몹을 써도 그대로 보인다
 - `labels.trait`, `labels.need` 의 **순서**가 snapshot 의 `traits[]`, `needs[]` 배열 순서다
+- `bounds` 는 마을 다섯 곳이 모두 들어가는 범위. `roads` 는 시작 마을 성문에서 바깥 마을 성문까지 8타일마다 찍은 점
 
 ### snapshot — 0.5초마다
 
@@ -74,19 +76,22 @@ WebSocket 이 아니라 SSE 를 고른 이유: 방향이 게임 → 모니터 �
 |---|---|
 | `seq`, `worldId`, `mode`, `uptime` | 순번, 월드, 모드(`village` / `level1`), 실행 시간(초) |
 | `clock` | `day`, `minute`(0..1439), `speed` |
-| `player` | 위치, 체력, 레벨, 경험치, 처치 수, `karma`, `infamy`, `affinity{세력: 유효 친화도}` |
-| `counts` | `npc`, `npcOutside`, `npcDowned`, `mob`, `mobAlive`, `mobHostile`, `mobHunting` |
-| `villages[]` | `population`, `byState{}`, `byGoal{}`, `byFaction{}`, `needsAvg{}`, `hpAvgPct`, `attitudeAvg`, `wealth`, `threat{hostileNear, nearestDist}` |
+| `player` | 위치, 체력, 레벨, 경험치, 처치 수, `village`(지금 가장 가까운 마을), `wanted`, `karma`, `infamy`(그 마을 기준), `affinity{세력: 유효 친화도}` |
+| `counts` | `npc`, `npcOutside`, `npcDowned`, `travelers`(여정 중), `mob`, `mobAlive`, `mobHostile`, `mobHunting` |
+| `villages[]` | `population`, `byState{}`, `byGoal{}`, `byFaction{}`, `needsAvg{}`, `hpAvgPct`, `attitudeAvg`, `wealth`, `threat{hostileNear, nearestDist}`, `mood{}` |
+| `villages[].mood` | `label`(평온·활기·침체·뒤숭숭·공포), `happiness`, `fear`, `order`(0..100), `present`, `away`, `visitors`, `dead`, `wanted`, `prisoners`, `rumors`(닿은 소문), `incidents`(하루 안 사건), `playerInfamy`, `playerWanted` |
+| `rumors[]` | 최근 24건 `{seq, kind, village, stamp, text, crime?, resolved, known[마을 id]}` |
 | `agents[]` | 아래 표 |
 | `mobs` | `byKind{종류: {alive, total}}`, `list[]` (살아 있는 것만: `id kind x y hp maxHp hostile prey`) |
-| `events[]` | 최근 20건 `{seq, day, minute, text}`. 모니터가 `seq` 로 이어 붙인다 |
+| `events[]` | 최근 20건 `{seq, day, minute, text, village}`. 모니터가 `seq` 로 이어 붙인다. `village` −1 은 마을과 상관없는 알림 |
 | `perf` | `fps`, `drawCalls`, `actors`, `actorsDrawn`, `monitorClients`, `snapshotBytes` |
 
 `agents[]` 한 명:
 
 | 필드 | 내용 |
 |---|---|
-| `id`, `name`, `role`, `roleName`, `faction`, `village`, `authored` | 신원. `village` 는 집이 속한 마을 id, 없으면 -1 |
+| `id`, `name`, `role`, `roleName`, `faction`, `village`, `authored` | 신원. `village` 는 사는 마을 id |
+| `at`, `journey` | 지금 있는 마을 (길 위면 −1), 여정 단계 1 가는 길 2 머묾 3 돌아오는 길 (여정 중일 때만) |
 | `age`, `build`, `height`, `vigor` | 신체 |
 | `x`, `y`, `state`, `goal` | 위치(타일), 상태(`idle travel perform inside downed`), 목표 |
 | `hp`, `maxHp`, `wealth`, `attitude`, `nightShift` | |
@@ -94,7 +99,11 @@ WebSocket 이 아니라 SSE 를 고른 이유: 방향이 게임 → 모니터 �
 | `with`, `threatDist`, `say` | 있을 때만. 이야기 상대, 가장 가까운 위협까지 거리, 혼잣말 |
 | `prey` (몹) | `"player"` 또는 주민 id. 없으면 필드가 없다 |
 
-크기: 주민 38명·몹 96마리 기준 한 번에 약 20KB, 초당 40KB.
+크기: 주민 100명·몹 100마리 기준 한 번에 약 70KB, 초당 140KB.
+
+분위기 계산 (`SimWorld::Mood`): 행복 = 100 − (허기 .25 + 피로 .15 + 불안 .25 + 돈 .15 + 소속감 .2) 평균 − 사망×4,
+불안 = 불안 평균 + 하루 사건×4 + 사망×6, 치안 = 100 − 수배×12 − 하루 사건×6 − 수감×3.
+이름표는 불안 > 50 공포, 치안 < 55 뒤숭숭, 행복 > 82 이고 불안 < 15 활기, 행복 < 60 침체, 나머지 평온.
 
 ---
 

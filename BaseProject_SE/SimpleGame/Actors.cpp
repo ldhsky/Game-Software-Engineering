@@ -52,22 +52,37 @@ static void SetupCombat(Beast& b)
 
 /* ---------- 마을 모드 ---------- */
 
-// 플레이어 둘레의 고리에 세운다. 마을 안쪽에는 세우지 않고, 되도록 울타리 밖 숲에 세운다.
-void Beasts::Spawn(Beast& b, World& w, float px, float py)
+// 마을 사이 땅 — 시작 마을에서 바깥 마을로 뻗은 큰길 양옆 띠에 세운다.
+// 마을 울타리 가까이와 플레이어 눈앞(avoidR 안)에는 세우지 않는다.
+void Beasts::Spawn(Beast& b, World& w, float px, float py, float avoidR)
 {
-	for (int tries = 0; tries < 60; ++tries)
+	const Village& home = World_Village(0);
+
+	for (int tries = 0; tries < 80; ++tries)
 	{
-		float ang = Rnd() * 6.2831853f;
-		float dist = 18.f + Rnd() * 16.f;
-		float x = px + cosf(ang) * dist;
-		float y = py + sinf(ang) * dist;
+		int v = 1 + (int)(Rnd() * (World_VillageCount() - 1)) % (World_VillageCount() - 1);
+		const Village& outer = World_Village(v);
+
+		// 큰길을 따라 t, 옆으로 side 만큼
+		float t = 0.12f + Rnd() * 0.76f;
+		float ax = home.x + (outer.x - home.x) * t;
+		float ay = home.y + (outer.y - home.y) * t;
+		float len = sqrtf((outer.x - home.x) * (outer.x - home.x) + (outer.y - home.y) * (outer.y - home.y));
+		float nx = -(outer.y - home.y) / len, ny = (outer.x - home.x) / len;
+		float side = (5.f + Rnd() * 34.f) * (Rnd() < 0.5f ? -1.f : 1.f);
+
+		float x = ax + nx * side;
+		float y = ay + ny * side;
 		int tx = (int)floorf(x + 0.5f), ty = (int)floorf(y + 0.5f);
 
-		if (w.Blocked(tx, ty)) continue;
+		float dx = x - px, dy = y - py;
+		if (dx * dx + dy * dy < avoidR * avoidR) continue;
 
-		float fromCenter = sqrtf(x * x + y * y);
-		if (fromCenter < VILLAGE_SAFE_R + 4.f) continue;
-		if (fromCenter < (float)VILLAGE_R + 1.f && Rnd() < 0.9f) continue;
+		int vi = World_NearestVillage(x, y);
+		const Village& nv = World_Village(vi);
+		if (sqrtf((x - nv.x) * (x - nv.x) + (y - nv.y) * (y - nv.y)) < (float)VILLAGE_R + 6.f) continue;
+
+		if (w.Blocked(tx, ty)) continue;
 
 		unsigned char g = w.G(tx, ty);
 		float r = Rnd();
@@ -104,9 +119,12 @@ void Beasts::Init(World& w, float px, float py)
 {
 	m_Roam = true;
 	m_KeepOut = (float)VILLAGE_R - 1.f;
-	m_N = MAX_BEASTS;
+	m_N = ROAM_BEASTS;
+	m_FX = px;
+	m_FY = py;
+	m_FR = 70.f;
 
-	for (int i = 0; i < m_N; ++i) Spawn(m_B[i], w, px, py);
+	for (int i = 0; i < m_N; ++i) Spawn(m_B[i], w, px, py, 0.f);
 }
 
 void Beasts::Recycle(World& w, float px, float py, float dt)
@@ -116,16 +134,11 @@ void Beasts::Recycle(World& w, float px, float py, float dt)
 	for (int i = 0; i < m_N; ++i)
 	{
 		Beast& b = m_B[i];
+		if (b.alive) continue;
 
-		if (!b.alive)
-		{
-			b.dead += dt;
-			if (b.dead > 7.f) Spawn(b, w, px, py);
-			continue;
-		}
-
-		float dx = px - b.x, dy = py - b.y;
-		if (dx * dx + dy * dy > 48.f * 48.f) Spawn(b, w, px, py);
+		// 사냥당하면 몇 초 안에 다른 곳에서 — 화면 밖에서 태어나도록 플레이어 둘레는 피한다
+		b.dead += dt;
+		if (b.dead > 3.f) Spawn(b, w, px, py, 40.f);
 	}
 }
 
@@ -194,6 +207,13 @@ void Beasts::Update(float dt, BlockFn blocked, void* bctx, PreyFn prey, void* pc
 	{
 		Beast& b = m_B[i];
 		if (!b.alive) continue;
+
+		// 멀리 있는 짐승은 제자리에서 기다린다
+		if (m_Roam && m_FR > 0.f)
+		{
+			float fx = b.x - m_FX, fy = b.y - m_FY;
+			if (fx * fx + fy * fy > m_FR * m_FR) continue;
+		}
 
 		if (b.hurt > 0.f) b.hurt -= dt;
 		if (b.atkCd > 0.f) b.atkCd -= dt;
@@ -272,12 +292,14 @@ void Beasts::Update(float dt, BlockFn blocked, void* bctx, PreyFn prey, void* pc
 		// 쫓는 것이 없으면 울타리 안으로 들어오지 않는다 — 마을 밖으로 돌려보낸다
 		if (!seen && m_KeepOut > 0.f)
 		{
-			float r = sqrtf(b.x * b.x + b.y * b.y);
+			const Village& nv = World_Village(World_NearestVillage(b.x, b.y));
+			float ox = b.x - nv.x, oy = b.y - nv.y;
+			float r = sqrtf(ox * ox + oy * oy);
 
 			if (r < m_KeepOut && r > 0.01f)
 			{
-				b.vx = b.x / r;
-				b.vy = b.y / r;
+				b.vx = ox / r;
+				b.vy = oy / r;
 			}
 		}
 

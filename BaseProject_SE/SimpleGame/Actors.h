@@ -43,8 +43,16 @@ public:
 
 	void Update(float dt, BlockFn blocked, void* bctx, PreyFn prey, void* pctx);
 
-	// 마을 모드 재배치. 쓰러진 지 오래됐거나 너무 멀어진 짐승을 숲에 다시 세운다.
+	// 마을 모드 재배치. 쓰러진 짐승은 플레이어 눈 밖, 마을 사이 다른 곳에서 곧 다시 태어난다.
 	void Recycle(World& w, float px, float py, float dt);
+
+	// 이 반경 밖의 짐승은 움직이지 않는다 (마을 모드). 아무도 보지 않는 곳까지 굴릴 까닭이 없다
+	void SetFocus(float x, float y, float radius)
+	{
+		m_FX = x;
+		m_FY = y;
+		m_FR = radius;
+	}
 
 	Beast* Mutable(int i) { return &m_B[i]; }
 
@@ -57,12 +65,15 @@ public:
 	int HostileAlive() const;
 
 private:
-	void Spawn(Beast& b, World& w, float px, float py);
+	void Spawn(Beast& b, World& w, float px, float py, float avoidR);
 	float Rnd();
 
-	static const int MAX_BEASTS = 96;
+	// 마을 사이 땅에 상주하는 수 (docs/WORLD.md 마을 절)
+	static const int MAX_BEASTS = 110;
+	static const int ROAM_BEASTS = 100;
 	Beast m_B[MAX_BEASTS];
 	int m_N = 0;
+	float m_FX = 0.f, m_FY = 0.f, m_FR = 0.f;
 	unsigned int m_Seed = 20260909u;
 	bool m_Roam = true;
 	float m_KeepOut = 0.f;	 // 먹잇감이 없을 때 들어가지 않는 반지름. 마을 울타리

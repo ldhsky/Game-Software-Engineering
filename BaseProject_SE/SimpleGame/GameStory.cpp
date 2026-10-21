@@ -266,7 +266,8 @@ void Game::StartChapter(int ch)
 
 	case CH_EPILOGUE:
 	{
-		if (m_Sim.DeadCount() >= 6)
+		// 붕괴는 시작 마을의 일이다 — 다른 마을의 죽음은 세지 않는다
+		if (m_Sim.DeadCountIn(0) >= 6)
 		{
 			FinishEnding(END_COLLAPSE);
 			return;
@@ -795,7 +796,7 @@ void Game::StoryUpdate(float dt)
 	if (m_Mode != MODE_TUTORIAL || m_State == GS_END || m_Story.ending != END_NONE) return;
 
 	// 붕괴 — 플레이어가 마을을 비웠다. 챕터와 상관없이 끝난다.
-	if (m_Story.chapter >= CH_FOREST && m_Sim.DeadCount() >= 6 && m_State == GS_PLAY)
+	if (m_Story.chapter >= CH_FOREST && m_Sim.DeadCountIn(0) >= 6 && m_State == GS_PLAY)
 	{
 		FinishEnding(END_COLLAPSE);
 		return;
@@ -1186,7 +1187,9 @@ void Game::DrawEnding()
 	int n = 0;
 
 	const char* payer = (m_Story.payer >= 0) ? m_Sim.At(m_Story.payer).name : "누군가";
-	int alive = m_Sim.Count() - m_Sim.DeadCount();
+	int alive = 0;
+	for (int i = 0; i < m_Sim.Count(); ++i)
+		if (m_Sim.At(i).village == 0 && m_Sim.At(i).alive) ++alive;
 
 	switch (e)
 	{
@@ -1239,7 +1242,7 @@ void Game::DrawEnding()
 	sprintf_s(rec, "제2장  %s        제3장  %s", ELDER_R[(ce >= 0 && ce < 4) ? ce : 0], DEBT_R[(cd >= 0 && cd < 5) ? cd : 0]);
 	m_F.DrawShadowed(-300.f, y, rec, 0.62f, 0.62f, 0.58f, a);
 
-	sprintf_s(rec, "카르마 %+.0f    악명 %.0f    죽은 주민 %d    %d일차", st.karma, st.infamy, m_Sim.DeadCount(),
+	sprintf_s(rec, "카르마 %+.0f    악명 %.0f    죽은 주민 %d    %d일차", st.karma, st.infamy, m_Sim.DeadCountIn(0),
 			  m_Sim.Clock().day);
 	m_F.DrawShadowed(-300.f, y - 26.f, rec, 0.62f, 0.62f, 0.58f, a);
 
