@@ -217,10 +217,10 @@ const char* BeastName(int kind)
 		return "늑대";
 	case BK_DEER:
 		return "사슴";
-	case BK_BOAR:
-		return "멧돼지";
+	case BK_PANTHER:
+		return "표범";
 	default:
-		return "까마귀";
+		return "여우";
 	}
 }
 
@@ -254,7 +254,7 @@ void DrawBeast(Renderer& R, float sx, float sy, float dirX, float dirY, float wa
 		legH = 14.f;
 		headUp = 17.f;
 		break;
-	case BK_BOAR:
+	case BK_PANTHER:
 		body[0] = 0.17f;
 		body[1] = 0.13f;
 		body[2] = 0.11f;
@@ -284,7 +284,7 @@ void DrawBeast(Renderer& R, float sx, float sy, float dirX, float dirY, float wa
 	acc[2] = 0.30f;
 	Lit(acc, lr, lg, lb);
 
-	if (kind == BK_CROW)
+	if (kind == BK_FOX)
 	{
 		float flap = moving ? sinf(t * 16.f) * 6.f : sinf(t * 2.f) * 0.8f;
 		R.Ellipse(sx, sy + legH + 2.f, bodyLen * 0.5f, bodyH * 0.6f, 10, body[0], body[1], body[2], 1.f);
@@ -352,7 +352,7 @@ void DrawBeast(Renderer& R, float sx, float sy, float dirX, float dirY, float wa
 		R.Ellipse(sx - 3.f, sy + legH + bodyH * 0.9f, 1.7f, 1.1f, 8, 0.62f, 0.56f, 0.46f, 0.75f);
 		R.Ellipse(sx + 4.f, sy + legH + bodyH * 0.75f, 1.5f, 1.f, 8, 0.62f, 0.56f, 0.46f, 0.6f);
 	}
-	else if (kind == BK_BOAR)
+	else if (kind == BK_PANTHER)
 	{
 		R.Tri(hx + 3.f * mir, sy + headUp + 6.4f, hx + 10.f * mir, sy + headUp + 5.2f, hx + 3.f * mir,
 			  sy + headUp + 2.6f, body[0] * 0.8f, body[1] * 0.8f, body[2] * 0.84f);

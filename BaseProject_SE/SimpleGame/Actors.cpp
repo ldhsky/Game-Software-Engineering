@@ -12,7 +12,7 @@ float Beasts::Rnd()
 	return ((m_Seed >> 8) & 0xFFFF) / 65535.f;
 }
 
-// 종류마다 체력·보상이 다르다. 늑대와 멧돼지는 덤비고 사슴과 까마귀는 달아난다.
+// 종류마다 체력·보상이 다르다. 늑대와 표범은 덤비고 사슴과 여우는 달아난다.
 static void SetupCombat(Beast& b)
 {
 	switch (b.kind)
@@ -23,7 +23,7 @@ static void SetupCombat(Beast& b)
 		b.hostile = true;
 		break;
 
-	case BK_BOAR:
+	case BK_PANTHER:
 		b.maxHp = 38;
 		b.xp = 20;
 		b.hostile = true;
@@ -36,8 +36,9 @@ static void SetupCombat(Beast& b)
 		break;
 
 	default:
-		b.maxHp = 9;
-		b.xp = 5;
+		// 여우 — 사람을 보면 달아난다
+		b.maxHp = 12;
+		b.xp = 6;
 		b.hostile = false;
 		break;
 	}
@@ -88,15 +89,15 @@ void Beasts::Spawn(Beast& b, World& w, float px, float py, float avoidR)
 		float r = Rnd();
 
 		if (g == G_MARSH || g == G_SHORE)
-			b.kind = (r < 0.55f) ? BK_BOAR : BK_CROW;
+			b.kind = (r < 0.55f) ? BK_PANTHER : BK_FOX;
 		else if (r < 0.36f)
 			b.kind = BK_WOLF;
 		else if (r < 0.64f)
 			b.kind = BK_DEER;
 		else if (r < 0.86f)
-			b.kind = BK_BOAR;
+			b.kind = BK_PANTHER;
 		else
-			b.kind = BK_CROW;
+			b.kind = BK_FOX;
 
 		b.x = x;
 		b.y = y;
@@ -169,11 +170,11 @@ void Beasts::InitLevel(const std::vector<SpawnPoint>& spawns, unsigned int seed)
 		if (r < 0.42f)
 			b.kind = BK_WOLF;
 		else if (r < 0.66f)
-			b.kind = BK_BOAR;
+			b.kind = BK_PANTHER;
 		else if (r < 0.88f)
 			b.kind = BK_DEER;
 		else
-			b.kind = BK_CROW;
+			b.kind = BK_FOX;
 
 		SetupCombat(b);
 	}
@@ -228,7 +229,7 @@ void Beasts::Update(float dt, BlockFn blocked, void* bctx, PreyFn prey, void* pc
 		case BK_DEER:
 			speed = 3.4f;
 			break;
-		case BK_BOAR:
+		case BK_PANTHER:
 			speed = 2.2f;
 			break;
 		default:

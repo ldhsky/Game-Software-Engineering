@@ -100,6 +100,26 @@ void Game::Init(Renderer* renderer, int windowW, int windowH)
 		m_HumanSet = m_R->LoadSkin("Models/humanoid.gsk");
 
 		for (int c = 0; c < HC_COUNT; ++c) m_HClip[c] = m_R->FindClip(m_HumanSet, CLIPS[c]);
+
+		// 짐승 — 늑대·여우는 개과, 사슴은 사슴과, 표범은 고양이과 리그
+		static const char* const FAMILY[3] = { "Models/canine.gsk", "Models/cervid.gsk", "Models/feline.gsk" };
+
+		for (int f = 0; f < 3; ++f)
+		{
+			m_FamilySet[f] = m_R->LoadSkin(FAMILY[f]);
+			for (int c = 0; c < HC_COUNT; ++c) m_BClip[f][c] = m_R->FindClip(m_FamilySet[f], CLIPS[c]);
+		}
+
+		static const int KIND_FAMILY[BK_COUNT] = { 0, 1, 2, 0 };
+		static const char* const KIND_SPECIES[BK_COUNT] = { "wolf", "deer", "panther", "fox" };
+
+		for (int k = 0; k < BK_COUNT; ++k)
+		{
+			m_BeastSet[k] = m_FamilySet[KIND_FAMILY[k]];
+			m_BeastSpecies[k] = m_R->FindSpecies(m_BeastSet[k], KIND_SPECIES[k]);
+		}
+
+		m_HollowSpecies = m_R->FindSpecies(m_FamilySet[1], "hollow_deer");
 	}
 
 	m_F.Init(m_R, 17);
@@ -1660,9 +1680,12 @@ void Game::DrawEnemy(int i)
 	float lr, lg, lb;
 	LightAt(sx, sy + 12.f, &lr, &lg, &lb);
 	float t = FogT(b.x, b.y);
-	CharSetFog(t, FOG_R, FOG_G, FOG_B);
-	::DrawBeast(*m_R, sx, sy, b.vx, b.vy, b.walk, b.moving, b.kind, lr, lg, lb, m_Time);
-	CharSetFog(0.f, 0.f, 0.f, 0.f);
+	if (!DrawBeast3D(i))
+	{
+		CharSetFog(t, FOG_R, FOG_G, FOG_B);
+		::DrawBeast(*m_R, sx, sy, b.vx, b.vy, b.walk, b.moving, b.kind, lr, lg, lb, m_Time);
+		CharSetFog(0.f, 0.f, 0.f, 0.f);
+	}
 
 	if (b.hp < b.maxHp && b.maxHp > 0)
 	{
@@ -1867,13 +1890,61 @@ void Game::BuildHumanLook(const Agent* a, const CharStyle& st, unsigned int seed
 	L.width = WIDTH[(st.build >= 0 && st.build < 4) ? st.build : 1];
 }
 
-bool Game::DrawHuman3D(const HumanLook& look, AnimState& an, float x, float y, float dirX, float dirY)
+// 짐승 — 종(species)의 파츠와 털빛 그대로. 달리기·걷기·대기·물기
+bool Game::DrawBeast3D(int i)
 {
-	if (m_HumanSet < 0 || look.n == 0 || m_HClip[HC_IDLE] < 0) return false;
+	if (i < 0 || i >= 128) return false;
 
+	const Beast& b = m_Beasts.At(i);
+	int k = (b.kind >= 0 && b.kind < BK_COUNT) ? b.kind : 0;
+	int set = m_BeastSet[k];
+	int spi = m_BeastSpecies[k];
+
+	// 깊은 유적의 사슴은 빛나는 눈의 속 빈 사슴이다
+	if (m_Mode != MODE_TUTORIAL && k == BK_DEER && m_HollowSpecies >= 0) spi = m_HollowSpecies;
+
+	const Renderer::SkinSpecies* sp = m_R->Species(set, spi);
+	if (!sp) return false;
+
+	int fam = (k == BK_DEER) ? 1 : (k == BK_PANTHER ? 2 : 0);
+	AnimState& an = m_BeastAnim[i];
+
+	// 방금 물었다 — 공격 대기 시간이 다시 늘어난 순간
+	if (b.atkCd > an.lastCd + 0.2f) an.attack = 0.8f;
+	an.lastCd = b.atkCd;
+
+	if (b.moving && (fabsf(b.vx) + fabsf(b.vy)) > 0.01f) an.yaw = atan2f(-b.vx, b.vy);
+
+	Renderer::SkinDraw d;
+	float scale = 1.3f * sp->scale;
+	PlaySkin(set, m_BClip[fam], scale, an, b.x, b.y, &d);
+
+	d.partN = sp->partN;
+	for (int p = 0; p < sp->partN; ++p) d.parts[p] = sp->parts[p];
+	for (int t = 0; t < 10; ++t)
+		for (int c = 0; c < 4; ++c) d.tint[t][c] = sp->tint[t][c];
+
+	d.yaw = an.yaw;
+	d.scale = scale;
+	d.width = 1.f;
+
+	// 맞은 순간 하얗게 번쩍인다
+	if (b.hurt > 0.f)
+	{
+		d.addR += 0.5f;
+		d.addG += 0.45f;
+		d.addB += 0.4f;
+	}
+
+	m_R->DrawSkinned(d);
+	return true;
+}
+
+// 실제 이동 속도로 클립을 고르고 재생한다. 사람과 짐승이 같이 쓴다
+void Game::PlaySkin(int set, const int* clips, float scale, AnimState& an, float x, float y, Renderer::SkinDraw* d)
+{
 	float dt = m_FrameDt;
 
-	// 실제로 얼마나 빨리 움직이는지 — 위치 차이로 잰다 (배속·도주·질주가 모두 들어간다)
 	if (!an.init)
 	{
 		an.lastX = x;
@@ -1886,35 +1957,34 @@ bool Game::DrawHuman3D(const HumanLook& look, AnimState& an, float x, float y, f
 	an.lastY = y;
 
 	float sp = (dt > 0.0001f) ? mv / dt : 0.f;
-	if (mv > 3.f) sp = 0.f;	  // 순간이동 (감옥, 집에서 나옴)
+	if (mv > 3.f) sp = 0.f;	  // 순간이동 (감옥, 집에서 나옴, 다시 태어남)
 	an.speed += (sp - an.speed) * 0.25f;
 
-	// 클립 고르기 — 걷기 클립은 1.4m/s, 달리기는 4.5m/s 기준이다. 1타일 = 2m, 모델 배율만큼 보폭이 크다
-	int want = HC_IDLE;
+	// 걷기 클립은 1.3~1.4m/s, 달리기는 4.5~9m/s 기준이다. 1타일 = 2m, 모델 배율만큼 보폭이 크다
 	float metres = an.speed * 2.f;
-	float stride = look.scale;
+	int want = HC_IDLE;
 	float rate = 1.f;
 
-	// 공격 동작은 서 있을 때만 — 달리면서 쏘면 다리는 계속 달린다
 	if (an.attack > 0.f) an.attack -= dt;
 
+	// 공격 동작은 서 있을 때만 — 달리면서 쏘거나 물면 다리는 계속 달린다
 	if (an.attack > 0.f && metres < 3.f)
 		want = HC_ATTACK;
 	else if (metres > 5.5f)
 	{
 		want = HC_RUN;
-		rate = metres / (4.5f * stride);
+		rate = metres / (4.5f * scale);
 	}
 	else if (metres > 0.3f)
 	{
 		want = HC_WALK;
-		rate = metres / (1.4f * stride) * 0.55f;	// 마을 사람 걸음이 빨라 보폭을 조금 크게
+		rate = metres / (1.4f * scale) * 0.55f;	  // 마을 사람·짐승 걸음이 빨라 보폭을 조금 크게
 	}
 
 	if (rate < 0.6f) rate = 0.6f;
 	if (rate > 2.2f) rate = 2.2f;
 
-	int clip = m_HClip[want] >= 0 ? m_HClip[want] : m_HClip[HC_IDLE];
+	int clip = clips[want] >= 0 ? clips[want] : clips[HC_IDLE];
 
 	if (clip != an.clip)
 	{
@@ -1930,20 +2000,31 @@ bool Game::DrawHuman3D(const HumanLook& look, AnimState& an, float x, float y, f
 	an.blend -= dt / 0.18f;
 	if (an.blend < 0.f) an.blend = 0.f;
 
+	d->set = set;
+	d->clipA = an.clip;
+	d->tA = an.t;
+	d->clipB = an.prev;
+	d->tB = an.prevT;
+	d->blend = an.blend;
+	d->x = x;
+	d->y = y;
+	d->z = 0.f;
+
+	float sx, sy;
+	ToScreen(x, y, &sx, &sy);
+	MeshTint(x, y, sx, sy, &d->mul, &d->addR, &d->addG, &d->addB);
+	d->alpha = 1.f;
+}
+
+bool Game::DrawHuman3D(const HumanLook& look, AnimState& an, float x, float y, float dirX, float dirY)
+{
+	if (m_HumanSet < 0 || look.n == 0 || m_HClip[HC_IDLE] < 0) return false;
+
 	Renderer::SkinDraw d;
-	d.set = m_HumanSet;
+	PlaySkin(m_HumanSet, m_HClip, look.scale, an, x, y, &d);
+
 	d.partN = look.n;
 	for (int i = 0; i < look.n; ++i) d.parts[i] = look.parts[i];
-
-	d.clipA = an.clip;
-	d.tA = an.t;
-	d.clipB = an.prev;
-	d.tB = an.prevT;
-	d.blend = an.blend;
-
-	d.x = x;
-	d.y = y;
-	d.z = 0.f;
 
 	// 모델의 앞은 엔진 +y — (dirX, dirY) 를 보도록 돌린다
 	float l = sqrtf(dirX * dirX + dirY * dirY);
@@ -1954,11 +2035,6 @@ bool Game::DrawHuman3D(const HumanLook& look, AnimState& an, float x, float y, f
 
 	for (int k = 0; k < 10; ++k)
 		for (int c = 0; c < 4; ++c) d.tint[k][c] = look.tint[k][c];
-
-	float sx, sy;
-	ToScreen(x, y, &sx, &sy);
-	MeshTint(x, y, sx, sy, &d.mul, &d.addR, &d.addG, &d.addB);
-	d.alpha = 1.f;
 
 	m_R->DrawSkinned(d);
 	return true;
@@ -2601,7 +2677,7 @@ void Game::UpdateCombat(float dt)
 			if (ax * ax + ay * ay > 1.15f * 1.15f || b->atkCd > 0.f) continue;
 
 			b->atkCd = 1.35f;
-			float bite = ((b->kind == BK_BOAR) ? 9.f : 6.f) + (float)(rand() % 3);
+			float bite = ((b->kind == BK_PANTHER) ? 9.f : 6.f) + (float)(rand() % 3);
 			m_Sim.Hurt(b->prey, bite, i, m_Beasts);
 			continue;
 		}
@@ -2615,7 +2691,7 @@ void Game::UpdateCombat(float dt)
 
 		b->atkCd = 1.35f;
 
-		int raw = (b->kind == BK_BOAR) ? 11 : 8;
+		int raw = (b->kind == BK_PANTHER) ? 11 : 8;
 		int dmg = raw + (rand() % 4) - m_Stats.def;
 		if (dmg < 1) dmg = 1;
 

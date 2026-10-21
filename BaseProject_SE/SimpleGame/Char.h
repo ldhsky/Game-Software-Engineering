@@ -32,8 +32,8 @@ enum BeastKind
 {
 	BK_WOLF = 0,
 	BK_DEER,
-	BK_BOAR,
-	BK_CROW,
+	BK_PANTHER,
+	BK_FOX,
 	BK_COUNT
 };
 

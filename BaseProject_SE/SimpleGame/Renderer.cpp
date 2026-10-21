@@ -874,7 +874,7 @@ int Renderer::LoadSkin(const char* path)
 	f.read((char*)&ver, 4);
 	f.read((char*)&bones, 4);
 
-	if (!f || magic[0] != 'G' || magic[1] != 'S' || magic[2] != 'K' || magic[3] != 'N' || ver != 1 ||
+	if (!f || magic[0] != 'G' || magic[1] != 'S' || magic[2] != 'K' || magic[3] != 'N' || (ver != 1 && ver != 2) ||
 		bones > (unsigned int)MAX_BONES)
 	{
 		std::cout << path << " 형식이 다르다\n";
@@ -933,6 +933,44 @@ int Renderer::LoadSkin(const char* path)
 
 	if (!f) return -1;
 
+	// 버전 2 — 종 표
+	if (ver >= 2)
+	{
+		unsigned int ns = 0;
+		f.read((char*)&ns, 4);
+
+		for (unsigned int k = 0; k < ns && f; ++k)
+		{
+			SkinSpecies sp;
+			char name[32];
+			unsigned int pn = 0;
+			f.read(name, 32);
+			name[31] = 0;
+			sp.name = name;
+			f.read((char*)&sp.scale, 4);
+			f.read((char*)&pn, 4);
+			sp.partN = 0;
+
+			for (unsigned int i = 0; i < pn; ++i)
+			{
+				char pname[32];
+				f.read(pname, 32);
+				pname[31] = 0;
+
+				for (size_t j = 0; j < s.parts.size(); ++j)
+				{
+					if (s.parts[j].name != pname || sp.partN >= 16) continue;
+
+					sp.parts[sp.partN++] = (int)j;
+					break;
+				}
+			}
+
+			f.read((char*)&sp.tint[0][0], sizeof(sp.tint));
+			s.species.push_back(sp);
+		}
+	}
+
 	glBindVertexArray(m_SkinVAO);
 	glBindBuffer(GL_ARRAY_BUFFER, m_SkinVBO);
 	glBufferData(GL_ARRAY_BUFFER, m_SkinData.size(), m_SkinData.data(), GL_STATIC_DRAW);
@@ -955,6 +993,24 @@ int Renderer::LoadSkin(const char* path)
 	m_Skins.push_back(s);
 	std::cout << "스킨 " << path << " — 클립 " << nc << ", 파츠 " << np << "\n";
 	return (int)m_Skins.size() - 1;
+}
+
+int Renderer::FindSpecies(int set, const char* name) const
+{
+	if (set < 0 || set >= (int)m_Skins.size()) return -1;
+
+	const SkinSet& s = m_Skins[set];
+	for (size_t i = 0; i < s.species.size(); ++i)
+		if (s.species[i].name == name) return (int)i;
+
+	return -1;
+}
+
+const Renderer::SkinSpecies* Renderer::Species(int set, int id) const
+{
+	if (set < 0 || set >= (int)m_Skins.size() || id < 0 || id >= (int)m_Skins[set].species.size()) return 0;
+
+	return &m_Skins[set].species[id];
 }
 
 int Renderer::FindSkinPart(int set, const char* name) const

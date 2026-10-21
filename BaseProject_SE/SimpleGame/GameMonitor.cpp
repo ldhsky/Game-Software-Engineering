@@ -24,7 +24,7 @@ static const char* const TRAIT_ID[TRAIT_COUNT] = { "greed",		 "piety",	   "coura
 static const char* const FACTION_ID[FACTION_COUNT] = { "guild", "church", "village", "debtor" };
 static const char* const AGE_ID[3] = { "child", "adult", "elder" };
 static const char* const BUILD_ID[4] = { "thin", "normal", "stocky", "heavy" };
-static const char* const BEAST_ID[BK_COUNT] = { "wolf", "deer", "boar", "crow" };
+static const char* const BEAST_ID[BK_COUNT] = { "wolf", "deer", "panther", "fox" };
 static const char* const STATE_KR[5] = { "대기", "이동", "수행", "실내", "쓰러짐" };
 
 void Game::MonitorHelloCb(void* ctx, JsonWriter& w)

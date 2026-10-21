@@ -8,6 +8,7 @@
 #include "Mesh.h"
 #include "Rpg.h"
 #include "Monitor.h"
+#include "Renderer.h"
 #include "Scene.h"
 #include "SimWorld.h"
 #include "Story.h"
@@ -124,6 +125,8 @@ struct AnimState
 	float t = 0.f, prevT = 0.f, blend = 0.f;
 	float lastX = 0.f, lastY = 0.f, speed = 0.f;
 	float attack = 0.f;	   // 남은 공격 동작 시간
+	float lastCd = 0.f;	   // 짐승 — 직전 공격 대기 시간 (늘어나면 방금 물었다)
+	float yaw = 0.f;
 	bool init = false;
 };
 
@@ -240,6 +243,8 @@ private:
 	bool DrawObject3D(int tx, int ty, unsigned char o, float sx, float sy);
 	void BuildHumanLook(const Agent* a, const CharStyle& st, unsigned int seed, HumanLook* out);
 	bool DrawHuman3D(const HumanLook& look, AnimState& an, float x, float y, float dirX, float dirY);
+	bool DrawBeast3D(int i);
+	void PlaySkin(int set, const int* clips, float scale, AnimState& an, float x, float y, Renderer::SkinDraw* d);
 	void DrawBuilding3D(int tx, int ty, float sx, float sy, float mul, float addR, float addG, float addB);
 	bool HouseAnchor(int tx, int ty);
 	void DrawItem(const Item& it);
@@ -351,6 +356,14 @@ private:
 	AnimState m_PlayerAnim;
 	AnimState m_NpcAnim[SimWorld::MAX_AGENTS];
 	float m_FrameDt = 0.016f;
+
+	// 짐승 — 종류마다 (스킨 세트, 종). 레벨의 사슴은 속 빈 사슴으로 그린다
+	int m_BeastSet[BK_COUNT];
+	int m_BeastSpecies[BK_COUNT];
+	int m_HollowSpecies = -1;
+	int m_BClip[3][HC_COUNT];	 // 세트별 (개과·사슴과·고양이과)
+	int m_FamilySet[3];
+	AnimState m_BeastAnim[128];
 
 	bool m_Keys[256] = { false };
 

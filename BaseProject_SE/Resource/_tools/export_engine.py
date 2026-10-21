@@ -410,9 +410,11 @@ if __name__ == "__main__":
 #   u32 클립 수, 클립마다: name[32] u32 프레임 수 f32 fps u32 반복, f32 [프레임][본][12] (3×4 행렬, glTF 공간 미터)
 #   u32 파츠 수, 파츠마다: name[32] u32 정점 수, 정점 32바이트 ×정점 수
 #     f32 위치 xyz (glTF 미터) | s8 법선 xyz, 0 | u8 sRGB rgb, 발광×32 | u8 본 ×4 | u8 가중 ×4 | u8 틴트 슬롯, 0, 0, 0
+#   u32 종 수, 종마다: name[32] f32 배율 u32 파츠 수 name[32]×파츠 수, f32 틴트[10][4] (선형 rgb + 켜짐)
+#     — *_parts.json 의 species / examples 를 그대로 옮긴 것. 엔진이 이름으로 고른다
 # 엔진은 행렬로 스킨한 뒤 (x, z, y) / 2 로 바꿔 쿼터뷰에 올린다 — 앞(glTF +Z)이 엔진 +y.
 
-SKIN_VERSION = 1
+SKIN_VERSION = 2
 
 
 def quat_nlerp(a, b, t):
@@ -539,8 +541,17 @@ def pack_skin_vertex(v):
                        u8(emis * 32), *[u8(j) for j in jn], *[max(0, min(255, x)) for x in wb], u8(slot), 0, 0, 0)
 
 
-def write_skin(path, rig_rel, parts):
-    """parts: [(이름, glb 상대 경로)]"""
+PALETTE = json.load(open(os.path.join(RES, "Palette", "palette.json"), encoding="utf-8"))
+
+
+def hex_linear(name):
+    h = PALETTE.get(name, {}).get("hex", "#808080").lstrip("#")
+    c = [int(h[i:i + 2], 16) / 255.0 for i in (0, 2, 4)]
+    return [x / 12.92 if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4 for x in c]
+
+
+def write_skin(path, rig_rel, parts, species=()):
+    """parts: [(이름, glb 상대 경로)], species: [(이름, 배율, [파츠 이름], {슬롯 이름: 팔레트 이름})]"""
     names, clips = skin_rig(rig_rel)
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     nv = 0
@@ -565,7 +576,27 @@ def write_skin(path, rig_rel, parts):
             for v in vs:
                 f.write(pack_skin_vertex(v))
             nv += len(vs)
+        f.write(struct.pack("<I", len(species)))
+        slots = {k[2:]: v for k, v in TINT_SLOTS.items()}
+        for sname, scale, plist, tints in species:
+            f.write(sname.encode("ascii")[:31].ljust(32, b"\0"))
+            f.write(struct.pack("<fI", scale, len(plist)))
+            for p in plist:
+                f.write(p.encode("ascii")[:31].ljust(32, b"\0"))
+            tt = [[0.0, 0.0, 0.0, 0.0] for _ in range(10)]
+            for slot, pal in tints.items():
+                if slot in slots and pal:
+                    tt[slots[slot]] = hex_linear(pal) + [1.0]
+            for t in tt:
+                f.write(struct.pack("<4f", *t))
     print(f"스킨 {os.path.basename(path)}: 본 {len(names)}, 클립 {[c[0] for c in clips]}, 파츠 {len(parts)}, 정점 {nv}")
+
+
+def creature(family):
+    d = json.load(open(os.path.join(RES, "Creatures", family.capitalize(), f"{family}_parts.json"), encoding="utf-8"))
+    parts = [(it["name"], f"Creatures/{family.capitalize()}/" + it["file"]) for items in d["slots"].values() for it in items]
+    species = [(k, v.get("scale", 1.0), v["parts"], v.get("tints", {})) for k, v in d["species"].items()]
+    return parts, species
 
 
 def human_parts():
@@ -580,3 +611,6 @@ def human_parts():
 if __name__ == "__main__":
     mdir = os.path.dirname(os.path.abspath(OUT))
     write_skin(os.path.join(mdir, "humanoid.gsk"), "Characters/Humanoid/humanoid_rig.glb", human_parts())
+    for fam in ("canine", "cervid", "feline"):
+        p, sp = creature(fam)
+        write_skin(os.path.join(mdir, f"{fam}.gsk"), f"Creatures/{fam.capitalize()}/{fam}_rig.glb", p, sp)

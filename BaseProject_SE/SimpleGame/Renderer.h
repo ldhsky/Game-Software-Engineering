@@ -89,6 +89,19 @@ public:
 	};
 
 	void DrawSkinned(const SkinDraw& d);
+
+	// 종 — 리소스 json 의 species (늑대·여우·사슴·표범 …). 파츠 번호와 틴트가 들어 있다
+	struct SkinSpecies
+	{
+		std::string name;
+		float scale;
+		int parts[16];
+		int partN;
+		float tint[10][4];
+	};
+
+	int FindSpecies(int set, const char* name) const;
+	const SkinSpecies* Species(int set, int id) const;
 	void SetFade(float f) { m_Fade = f; }
 	void SetTime(float t) { m_Time = t; }
 
@@ -229,6 +242,7 @@ private:
 		int bones;
 		std::vector<SkinClip> clips;
 		std::vector<SkinPart> parts;
+		std::vector<SkinSpecies> species;
 	};
 
 	static const int MAX_BONES = 32;
