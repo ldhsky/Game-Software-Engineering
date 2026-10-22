@@ -1818,7 +1818,7 @@ void Game::DrawPlayer()
 	LightAt(sx, sy + 20.f, &lr, &lg, &lb);
 	CharSetFog(0.f, 0.f, 0.f, 0.f);
 
-	const HumanLook& look = (m_FishState != FS_NONE) ? m_PlayerLookBare : m_PlayerLook;
+	const HumanLook& look = (m_FishState == FS_NONE) ? m_PlayerLook : (m_HasRod ? m_PlayerLookFish : m_PlayerLookBare);
 
 	// 낚시·밧줄·창 — 전용 클립이 있으면 그것으로
 	m_PlayerAnim.force = -1;
@@ -1831,8 +1831,8 @@ void Game::DrawPlayer()
 		m_PlayerAnim.force = m_PClip[PC_REEL];
 		m_PlayerAnim.forceRate = m_Keys['r'] ? 1.4f : 0.5f;
 	}
-	else if (m_FishState == FS_LIFT)
-		m_PlayerAnim.force = m_PClip[PC_LIFT];
+	else if (m_FishState == FS_LIFT || m_FishState == FS_CAUGHT)
+		m_PlayerAnim.force = m_PClip[PC_LIFT];	 // 치켜든 마지막 자세를 그대로 둔다
 	else if (m_FishState != FS_NONE)
 		m_PlayerAnim.force = m_PClip[PC_HOLD];
 	else if (m_RopeT > 0.f)
@@ -1843,8 +1843,24 @@ void Game::DrawPlayer()
 		m_PlayerAnim.forceRate = m_PlayerAnim.attackRate;
 	}
 
-	if (!DrawHuman3D(look, m_PlayerAnim, m_PX, m_PY, m_FaceX, m_FaceY))
+	Renderer::SkinDraw pd;
+	m_RodTipOK = false;
+
+	if (!DrawHuman3D(look, m_PlayerAnim, m_PX, m_PY, m_FaceX, m_FaceY, &pd))
 		DrawHuman(*m_R, sx, sy, m_FaceX, m_FaceY, m_Walk, m_Moving, m_PlayerStyle, lr, lg, lb, m_Time);
+	else if (m_FishState != FS_NONE && m_HasRod)
+	{
+		// 낚싯대 끝 — weapon_fishing_rod.glb 의 끝 꼭짓점 (바인드 자세, glTF 미터). 길이 1.9m
+		static const float ROD_TIP[3] = { -0.2525f, 0.82f, 1.925f };
+		float w[3];
+		if (m_R->SkinPoint(pd, m_RodBone, ROD_TIP, w))
+		{
+			m_RodTipOK = true;
+			m_RodTipX = w[0];
+			m_RodTipY = w[1];
+			m_RodTipZ = w[2];
+		}
+	}
 
 	DrawFishRod(sx, sy);
 
@@ -2166,7 +2182,8 @@ void Game::PlaySkin(int set, const int* clips, float scale, AnimState& an, float
 	d->alpha = 1.f;
 }
 
-bool Game::DrawHuman3D(const HumanLook& look, AnimState& an, float x, float y, float dirX, float dirY)
+bool Game::DrawHuman3D(const HumanLook& look, AnimState& an, float x, float y, float dirX, float dirY,
+					   Renderer::SkinDraw* outD)
 {
 	if (m_HumanSet < 0 || look.n == 0 || m_HClip[HC_IDLE] < 0) return false;
 
@@ -2187,6 +2204,7 @@ bool Game::DrawHuman3D(const HumanLook& look, AnimState& an, float x, float y, f
 		for (int c = 0; c < 4; ++c) d.tint[k][c] = look.tint[k][c];
 
 	m_R->DrawSkinned(d);
+	if (outD) *outD = d;
 	return true;
 }
 
@@ -3973,11 +3991,17 @@ void Game::BuildNpcStyles()
 
 	PetInit();
 
-	// 플레이어는 창을 든다. 낚시할 때는 창을 내려놓은 모습으로
+	// 플레이어는 창을 든다. 낚시할 때는 창 대신 낚싯대를
 	m_PlayerLookBare = m_PlayerLook;
+	m_PlayerLookFish = m_PlayerLook;
 	{
 		int spear = m_R ? m_R->FindSkinPart(m_HumanSet, "weapon_spear") : -1;
 		if (spear >= 0 && m_PlayerLook.n < 16) m_PlayerLook.parts[m_PlayerLook.n++] = spear;
+
+		int rod = m_R ? m_R->FindSkinPart(m_HumanSet, "weapon_fishing_rod") : -1;
+		m_RodBone = m_R ? m_R->FindBone(m_HumanSet, "socket_weapon_R") : -1;
+		m_HasRod = (rod >= 0 && m_RodBone >= 0);
+		if (m_HasRod && m_PlayerLookFish.n < 16) m_PlayerLookFish.parts[m_PlayerLookFish.n++] = rod;
 	}
 	m_PlayerAnim = AnimState();
 }

@@ -984,7 +984,13 @@ int Renderer::LoadSkin(const char* path)
 
 	SkinSet s;
 	s.bones = (int)bones;
-	f.seekg(32 * bones, std::ios::cur);	   // 본 이름 — 엔진은 번호만 쓴다
+	for (unsigned int b = 0; b < bones; ++b)
+	{
+		char bn[32];
+		f.read(bn, 32);
+		bn[31] = 0;
+		s.boneNames.push_back(bn);
+	}
 
 	unsigned int nc = 0;
 	f.read((char*)&nc, 4);
@@ -1094,6 +1100,51 @@ int Renderer::LoadSkin(const char* path)
 	m_Skins.push_back(s);
 	std::cout << "스킨 " << path << " — 클립 " << nc << ", 파츠 " << np << "\n";
 	return (int)m_Skins.size() - 1;
+}
+
+int Renderer::FindBone(int set, const char* name) const
+{
+	if (set < 0 || set >= (int)m_Skins.size() || !name) return -1;
+
+	const SkinSet& s = m_Skins[set];
+	for (size_t i = 0; i < s.boneNames.size(); ++i)
+		if (s.boneNames[i] == name) return (int)i;
+
+	return -1;
+}
+
+// Skin.vs 와 같은 식 — 본 행렬, (x, z, y) / 2, 배율·체격, 회전, 위치
+bool Renderer::SkinPoint(const SkinDraw& d, int bone, const float* p, float* out) const
+{
+	if (d.set < 0 || d.set >= (int)m_Skins.size()) return false;
+
+	const SkinSet& s = m_Skins[d.set];
+	if (bone < 0 || bone >= s.bones) return false;
+
+	float pose[MAX_BONES * 12];
+	SamplePose(d.set, d.clipA, d.tA, pose);
+
+	if (d.blend > 0.f && d.clipB >= 0)
+	{
+		float other[MAX_BONES * 12];
+		SamplePose(d.set, d.clipB, d.tB, other);
+
+		for (int i = 0; i < s.bones * 12; ++i) pose[i] += (other[i] - pose[i]) * d.blend;
+	}
+
+	const float* m = pose + bone * 12;
+	float g[3];
+	for (int r = 0; r < 3; ++r) g[r] = m[r * 4 + 0] * p[0] + m[r * 4 + 1] * p[1] + m[r * 4 + 2] * p[2] + m[r * 4 + 3];
+
+	float ex = g[0] * 0.5f * d.scale * d.width;
+	float ey = g[2] * 0.5f * d.scale * d.width;
+	float ez = g[1] * 0.5f * d.scale;
+
+	float c = cosf(d.yaw), sn = sinf(d.yaw);
+	out[0] = ex * c - ey * sn + d.x;
+	out[1] = ex * sn + ey * c + d.y;
+	out[2] = ez + d.z;
+	return true;
 }
 
 int Renderer::FindSpecies(int set, const char* name) const

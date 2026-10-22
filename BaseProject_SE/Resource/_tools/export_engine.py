@@ -560,7 +560,16 @@ def hex_linear(name):
     return [x / 12.92 if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4 for x in c]
 
 
-def write_skin(path, rig_rel, parts, species=()):
+def anim_loops(rel):
+    """*_anims.json 의 클립별 loop — 새 클립이 생겨도 따로 적지 않게"""
+    p = os.path.join(RES, rel)
+    if not os.path.exists(p):
+        return {}
+    d = json.load(open(p, encoding="utf-8"))
+    return {k: bool(v.get("loop", True)) for k, v in d.get("clips", {}).items()}
+
+
+def write_skin(path, rig_rel, parts, species=(), loops=None):
     """parts: [(이름, glb 상대 경로)], species: [(이름, 배율, [파츠 이름], {슬롯 이름: 팔레트 이름})]"""
     names, clips = skin_rig(rig_rel)
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
@@ -573,7 +582,10 @@ def write_skin(path, rig_rel, parts, species=()):
         f.write(struct.pack("<I", len(clips)))
         for cname, frames, fps, mats in clips:
             f.write(cname.encode("ascii")[:31].ljust(32, b"\0"))
-            loop = 0 if cname in ("pose_base", "attack", "jump", "turn_L90", "turn_R90", "turn_180", "death", "bite") else 1
+            if loops and cname in loops:
+                loop = 1 if loops[cname] else 0
+            else:
+                loop = 0 if cname in ("pose_base", "attack", "jump", "turn_L90", "turn_R90", "turn_180", "death", "bite") else 1
             f.write(struct.pack("<IfI", frames, fps, loop))
             for fm in mats:
                 for m in fm:
@@ -641,9 +653,11 @@ def human_parts():
 
 if __name__ == "__main__":
     mdir = os.path.dirname(os.path.abspath(OUT))
-    write_skin(os.path.join(mdir, "humanoid.gsk"), "Characters/Humanoid/humanoid_rig.glb", human_parts())
+    write_skin(os.path.join(mdir, "humanoid.gsk"), "Characters/Humanoid/humanoid_rig.glb", human_parts(),
+               loops=anim_loops("Characters/Humanoid/humanoid_anims.json"))
     for fam in ("canine", "cervid", "feline"):
         p, sp = creature(fam)
         write_skin(os.path.join(mdir, f"{fam}.gsk"), f"Creatures/{fam.capitalize()}/{fam}_rig.glb", p, sp)
     for style, (p, sp) in fish_sets().items():
-        write_skin(os.path.join(mdir, f"fish_{style}.gsk"), f"Creatures/Fish/fish_rig_{style}.glb", p, sp)
+        write_skin(os.path.join(mdir, f"fish_{style}.gsk"), f"Creatures/Fish/fish_rig_{style}.glb", p, sp,
+                   loops=anim_loops("Creatures/Fish/fish_anims.json"))

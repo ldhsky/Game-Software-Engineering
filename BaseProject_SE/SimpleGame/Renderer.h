@@ -112,6 +112,11 @@ public:
 	};
 
 	int FindSpecies(int set, const char* name) const;
+
+	// 본 — 이름으로 번호를 찾고, 그 본에 붙은 점(glTF 바인드 공간 미터)이 지금 자세에서
+	// 월드 어디에 있는지 (x, y, 높이 z — 타일) 구한다. 낚싯대 끝처럼 손에 든 것의 끝을 찾을 때 쓴다
+	int FindBone(int set, const char* name) const;
+	bool SkinPoint(const SkinDraw& d, int bone, const float* p, float* out) const;
 	const SkinSpecies* Species(int set, int id) const;
 	void SetFade(float f) { m_Fade = f; }
 	void SetTime(float t) { m_Time = t; }
@@ -252,6 +257,7 @@ private:
 	struct SkinSet
 	{
 		int bones;
+		std::vector<std::string> boneNames;
 		std::vector<SkinClip> clips;
 		std::vector<SkinPart> parts;
 		std::vector<SkinSpecies> species;

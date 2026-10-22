@@ -587,7 +587,7 @@ void Game::FishUpdate(float dt)
 	{
 	case FS_CAST:
 	{
-		float t = Clamp01(m_FishT / 0.45f);
+		float t = FishCastK();
 		m_BobX = m_CastFromX + (m_CastToX - m_CastFromX) * t;
 		m_BobY = m_CastFromY + (m_CastToY - m_CastFromY) * t;
 
@@ -1007,7 +1007,7 @@ void Game::DrawFishWater()
 	// 날아가는 동안은 포물선
 	if (m_FishState == FS_CAST)
 	{
-		float t = Clamp01(m_FishT / 0.45f);
+		float t = FishCastK();
 		by += sinf(t * 3.14159f) * 46.f;
 	}
 	else
@@ -1073,6 +1073,16 @@ void Game::FishRodTip(float sx, float sy, float* hx, float* hy, float* tx, float
 // 끌어올린 물고기가 매달리는 자리 — 낚싯대 끝 바로 아래 (월드 좌표와 높이)
 void Game::FishHangPos(float* x, float* y, float* z)
 {
+	// 3D 낚싯대가 있으면 그 끝에서 줄만큼 아래
+	if (m_RodTipOK)
+	{
+		*x = m_RodTipX;
+		*y = m_RodTipY;
+		*z = m_RodTipZ - 0.45f;
+		if (*z < 0.3f) *z = 0.3f;
+		return;
+	}
+
 	float sx, sy, hx, hy, tx, ty;
 	ToScreen(m_PX, m_PY, &sx, &sy);
 
@@ -1101,12 +1111,21 @@ void Game::DrawFishRod(float sx, float sy)
 	float hx, hy, tx, ty;
 	FishRodTip(sx, sy, &hx, &hy, &tx, &ty);
 
-	// 대 — 손잡이는 굵고 끝은 가늘다
-	float mx = hx + (tx - hx) * 0.45f, my = hy + (ty - hy) * 0.45f;
-	Seg(m_R, hx, hy, mx, my, 2.4f, 0.20f, 0.12f, 0.06f, 1.f);
-	Seg(m_R, mx, my, tx, ty, 1.3f, 0.30f, 0.20f, 0.10f, 1.f);
-	m_R->Ellipse(hx, hy, 1.7f, 1.7f, 6, 0.12f, 0.10f, 0.08f, 1.f);
-	m_R->Ellipse(hx + (tx - hx) * 0.2f, hy + (ty - hy) * 0.2f, 2.0f, 1.6f, 8, 0.36f, 0.34f, 0.30f, 1.f);	// 릴
+	if (m_RodTipOK)
+	{
+		// 3D 낚싯대 — 줄은 그 끝에서 나온다
+		ToScreen(m_RodTipX, m_RodTipY, &tx, &ty);
+		ty += m_RodTipZ * 32.f;
+	}
+	else
+	{
+		// 대 — 손잡이는 굵고 끝은 가늘다
+		float mx = hx + (tx - hx) * 0.45f, my = hy + (ty - hy) * 0.45f;
+		Seg(m_R, hx, hy, mx, my, 2.4f, 0.20f, 0.12f, 0.06f, 1.f);
+		Seg(m_R, mx, my, tx, ty, 1.3f, 0.30f, 0.20f, 0.10f, 1.f);
+		m_R->Ellipse(hx, hy, 1.7f, 1.7f, 6, 0.12f, 0.10f, 0.08f, 1.f);
+		m_R->Ellipse(hx + (tx - hx) * 0.2f, hy + (ty - hy) * 0.2f, 2.0f, 1.6f, 8, 0.36f, 0.34f, 0.30f, 1.f);	// 릴
+	}
 
 	// 줄 끝 — 찌, 걸린 물고기, 매달린 물고기
 	float bx, by, sag;
@@ -1133,7 +1152,7 @@ void Game::DrawFishRod(float sx, float sy)
 	else
 	{
 		ToScreen(m_BobX, m_BobY, &bx, &by);
-		if (m_FishState == FS_CAST) by += sinf(Clamp01(m_FishT / 0.45f) * 3.14159f) * 46.f;
+		if (m_FishState == FS_CAST) by += sinf(FishCastK() * 3.14159f) * 46.f;
 		by += 4.f;
 
 		// 처진 곡선 — 팽팽할수록 곧다
@@ -1151,6 +1170,13 @@ void Game::DrawFishRod(float sx, float sy)
 		px = x;
 		py = y;
 	}
+}
+
+// 던지기 진행 0..1 — fish_cast 클립이 있으면 손을 놓는 프레임(8 / 30초)부터 찌가 날아간다
+float Game::FishCastK() const
+{
+	float delay = (m_PClip[PC_CAST] >= 0) ? 8.f / 30.f : 0.f;
+	return Clamp01((m_FishT - delay) / 0.45f);
 }
 
 /* ---------- 3D 물고기 ---------- */

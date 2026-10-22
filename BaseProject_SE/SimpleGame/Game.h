@@ -264,7 +264,8 @@ private:
 	void DrawObject(int tx, int ty, float sx, float sy);
 	bool DrawObject3D(int tx, int ty, unsigned char o, float sx, float sy);
 	void BuildHumanLook(const Agent* a, const CharStyle& st, unsigned int seed, HumanLook* out);
-	bool DrawHuman3D(const HumanLook& look, AnimState& an, float x, float y, float dirX, float dirY);
+	bool DrawHuman3D(const HumanLook& look, AnimState& an, float x, float y, float dirX, float dirY,
+					 Renderer::SkinDraw* outD = 0);
 	bool DrawBeast3D(int i);
 	void PlaySkin(int set, const int* clips, float scale, AnimState& an, float x, float y, Renderer::SkinDraw* d);
 	void DrawBuilding3D(int tx, int ty, float sx, float sy, float mul, float addR, float addG, float addB);
@@ -339,6 +340,7 @@ private:
 	bool DrawFish3D(int kind, float x, float y, float z, float yaw, int clip, float t, float cm, float alpha);
 	void FishRodTip(float sx, float sy, float* hx, float* hy, float* tx, float* ty);
 	void FishHangPos(float* x, float* y, float* z);
+	float FishCastK() const;
 	void DrawFishWater();
 	void DrawFishRod(float sx, float sy);
 	void DrawFishHud();
@@ -496,7 +498,12 @@ private:
 	bool m_ThrustHit = false;
 	bool m_ThrustAtNpc = false;		// F 로 일부러 찌른 것
 	float m_ThrustX = 0.f, m_ThrustY = 1.f;
-	HumanLook m_PlayerLookBare;		// 창을 내려놓은 모습 (낚시 중)
+	HumanLook m_PlayerLookBare;		// 창을 내려놓은 모습
+	HumanLook m_PlayerLookFish;		// 낚싯대를 든 모습 (weapon_fishing_rod 가 있으면)
+	bool m_HasRod = false;
+	int m_RodBone = -1;				// socket_weapon_R
+	bool m_RodTipOK = false;		// 이번 프레임 낚싯대 끝 (월드, 높이 포함)
+	float m_RodTipX = 0.f, m_RodTipY = 0.f, m_RodTipZ = 0.f;
 
 	float m_AtkCd = 0.f;
 	float m_AtkAnim = 0.f;
