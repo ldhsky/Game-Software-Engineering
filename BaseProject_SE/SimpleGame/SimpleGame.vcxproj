@@ -171,6 +171,7 @@
     <ClInclude Include="SimWorld.h" />
     <ClInclude Include="Monitor.h" />
     <ClInclude Include="Story.h" />
+    <ClInclude Include="Fish.h" />
     <ClInclude Include="SceneActors.h" />
     <ClInclude Include="Char.h" />
     <ClInclude Include="Game.h" />
@@ -195,6 +196,7 @@
     <ClCompile Include="GameMonitor.cpp" />
     <ClCompile Include="GameStory.cpp" />
     <ClCompile Include="GameLaw.cpp" />
+    <ClCompile Include="GameFish.cpp" />
     <ClCompile Include="SceneActors.cpp" />
     <ClCompile Include="Char.cpp" />
     <ClCompile Include="Game.cpp" />

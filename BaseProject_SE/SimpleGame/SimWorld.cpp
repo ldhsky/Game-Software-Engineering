@@ -2650,6 +2650,22 @@ int SimWorld::BribePrice(int crime) const
 	return LawOf(crime).fine * 2 + 5;
 }
 
+void SimWorld::PlayerDeed(const char* text)
+{
+	int here = World_NearestVillage(m_Px, m_Py);
+	int f = NewFact(FK_PLAYER, here, -1, -1, 0.f, text);
+	WitnessFact(f, m_Px, m_Py, 12.f, -1, -1);
+	LogText(text, here);
+}
+
+void SimWorld::GiftFromPlayer(int i, float bond, const char* line)
+{
+	if (i < 0 || i >= m_Count || !m_A[i].alive) return;
+
+	m_PlayerBond[i] = Clampf(m_PlayerBond[i] + bond, -100.f, 100.f);
+	if (line) Say(m_A[i], line);
+}
+
 void SimWorld::PayAgent(int i, int coins)
 {
 	if (i >= 0 && i < m_Count) m_A[i].wealth += coins;

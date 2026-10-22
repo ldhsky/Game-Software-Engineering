@@ -228,6 +228,13 @@ public:
 
 	void SetDeficit(int i, bool on);
 
+	/* 낚시 (GameFish.cpp 가 부른다) */
+	// 플레이어의 좋은 소문 — 둘레에서 본 사람부터 퍼진다. 악명은 오르지 않는다
+	void PlayerDeed(const char* text);
+
+	// 플레이어가 선물을 건넸다 — 호감이 오르고 한마디 한다
+	void GiftFromPlayer(int i, float bond, const char* line);
+
 	bool DoorOf(int building, float* x, float* y) const;
 
 	/* 마을 규칙과 감옥 */

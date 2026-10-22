@@ -927,10 +927,11 @@ Chunk* World::Generate(int cx, int cy)
 				float dens = (m - 0.36f) * 1.9f;
 				if (dens < 0.f) dens = 0.f;
 				if (dens > 0.82f) dens = 0.82f;
+				// 나무는 숲 밀도의 4할만 — 빽빽하면 길이 안 보이고 화면이 답답하다
 				float rr = Rand01(wx, wy, 13);
-				if (!road && rr < dens)
+				if (!road && rr < dens * 0.4f)
 					o = (Rand01(wx, wy, 19) < 0.35f) ? O_PINE : O_TREE;
-				else if (!road && rr < dens + 0.05f)
+				else if (!road && rr >= dens && rr < dens + 0.05f)
 					o = O_ROCK;
 				else if (!road && rr > 0.93f)
 					o = O_TUFT;

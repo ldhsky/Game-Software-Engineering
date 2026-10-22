@@ -375,6 +375,13 @@ overlay / hud / submit / post
 모델 모양을 바꾸면 `Mesh.cpp` 의 `CACHE_VERSION` 을 올려야 옛 캐시가 버려진다.
 캐시를 지우고 다시 실행하면 새로 만들어진다.
 
+### 낚시
+
+`GameFish.cpp` · `Fish.h`. R 로 던지고, 물속 그림자가 찌를 툭툭 건드리다 덥석 물면 R(챔질).
+힘(`fight`) 0.3 이상은 릴 감기 — R 누르면 감기고 긴장이 오른다, 날뛸 때 놓아 준다.
+L 수첩: 도감 14종(연못·호수·늪 × 낮·밤), 가방 20칸에서 1 먹기 · 2 팔기(어부·여관·행상) · 3 선물(호감).
+귀한 물고기(가중치 2 이하)는 `SimWorld::PlayerDeed` 로 소문이 된다.
+
 ### 3D 모델
 
 `Resource/` 의 glb 를 `Resource/_tools/export_engine.py` 가 `SimpleGame/Models/models.gpk` 하나로 굳힌다

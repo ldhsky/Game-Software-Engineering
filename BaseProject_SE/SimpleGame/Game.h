@@ -4,6 +4,7 @@
 
 #include "Actors.h"
 #include "Char.h"
+#include "Fish.h"
 #include "Level.h"
 #include "Mesh.h"
 #include "Rpg.h"
@@ -296,6 +297,29 @@ private:
 	void DrawLawMarkers();
 	void DrawLawHud();
 
+	/* 낚시 (GameFish.cpp) */
+	bool FishWater(float x, float y);
+	bool FishDeepWater(float x, float y);
+	int FishHabitatAt(float x, float y);
+	int FishTimeBit() const;
+	int FishRoll(int habitat);
+	bool FishSpawnShadow(float cx, float cy, float rMin, float rMax);
+	void FishShadows(float dt);
+	void FishAttract();
+	void FishCast();
+	void FishCancel(const char* why);
+	void FishKey();
+	void FishHook();
+	void FishLand();
+	void FishUpdate(float dt);
+	void FishRemove(int i);
+	int FishNearAgent(float range, const int* roles, int nRoles) const;
+	void FishPanelKey(unsigned char key);
+	void DrawFishWater();
+	void DrawFishRod(float sx, float sy);
+	void DrawFishHud();
+	void DrawFishPanel();
+
 	/* 모니터 메시지 (GameMonitor.cpp) */
 	void WriteMonitorHello(JsonWriter& w);
 	void WriteMonitorSnapshot(JsonWriter& w);
@@ -445,6 +469,31 @@ private:
 
 	float m_Fps = 0.f, m_FpsAcc = 0.f;
 	int m_FpsFrames = 0;
+
+	/* 낚시 */
+	int m_FishState = FS_NONE;
+	float m_FishT = 0.f;					// 지금 상태에서 흐른 시간
+	float m_BobX = 0.f, m_BobY = 0.f;		// 찌
+	float m_CastFromX = 0.f, m_CastFromY = 0.f, m_CastToX = 0.f, m_CastToY = 0.f;
+	int m_FishOn = -1;						// 찌로 다가오는 그림자
+	int m_NibbleLeft = -1;					// 남은 툭툭. -1 이면 아직 찌에 닿지 않았다
+	float m_NextNibble = 0.f, m_NibbleT = 0.f, m_LureT = 0.f, m_BiteWin = 0.f;
+	int m_HookKind = 0;
+	float m_HookCm = 0.f;
+	float m_ReelP = 0.f, m_ReelTen = 0.f;	// 릴 — 거리, 줄 긴장
+	float m_ThrashT = 0.f, m_ThrashCd = 0.f;
+	float m_ReelFromX = 0.f, m_ReelFromY = 0.f;
+	int m_FishHp = 0;						// 맞았는지 보려고
+	FishCatch m_Landed = { 0, 0.f };
+	bool m_LandedNew = false, m_LandedBest = false;
+	FishShadow m_FishSh[FISH_SHADOW_MAX] = {};
+	float m_FishSpawnT = 0.f;
+	FishCatch m_Bag[FISH_BAG_MAX] = {};
+	int m_BagN = 0;
+	FishRecord m_Dex[FISH_KIND_COUNT] = {};
+	bool m_FishOpen = false;				// L — 낚시 수첩
+	bool m_CanFish = false;					// 던질 물이 가까이 있다
+	float m_CanFishT = 0.f;
 
 	Light m_Lights[64];
 	int m_LightCount = 0;

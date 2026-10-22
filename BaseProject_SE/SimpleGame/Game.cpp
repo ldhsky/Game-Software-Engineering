@@ -174,6 +174,7 @@ void Game::Shutdown()
 void Game::OnKeyDown(unsigned char key)
 {
 	if (key >= 'A' && key <= 'Z') key = key - 'A' + 'a';
+	bool repeat = m_Keys[key];	// 누르고 있어 반복 들어온 입력
 	m_Keys[key] = true;
 
 	if (key == 27)
@@ -195,6 +196,19 @@ void Game::OnKeyDown(unsigned char key)
 		StoryChoose(key - '0');
 		return;
 	}
+
+	// 낚시 수첩 — 1 먹기, 2 팔기, 3 선물
+	if (m_FishOpen && m_State == GS_PLAY && key >= '1' && key <= '3')
+	{
+		FishPanelKey(key);
+		return;
+	}
+
+	if (key == 'l') m_FishOpen = !m_FishOpen;
+	if (key == 'r' && !repeat && m_State == GS_PLAY && !m_Jailed) FishKey();
+
+	// 낚시 중에는 말을 걸지 않는다
+	if (key == 'e' && m_FishState != FS_NONE && m_State == GS_PLAY) return;
 
 	if (key == 'e')
 	{
@@ -597,6 +611,7 @@ void Game::Update(float dt)
 		return;
 	}
 
+	FishUpdate(dt);
 	if (!m_Jailed) UpdateMovement(dt);
 
 	{
@@ -1782,6 +1797,8 @@ void Game::DrawPlayer()
 
 	if (!DrawHuman3D(m_PlayerLook, m_PlayerAnim, m_PX, m_PY, m_FaceX, m_FaceY))
 		DrawHuman(*m_R, sx, sy, m_FaceX, m_FaceY, m_Walk, m_Moving, m_PlayerStyle, lr, lg, lb, m_Time);
+
+	DrawFishRod(sx, sy);
 }
 
 /* ---------- 3D 사람 ---------- */
@@ -2154,12 +2171,14 @@ void Game::DrawHud()
 		m_F.DrawShadowed(-hw + 22.f, hh - 22.f, buf, 0.78f, 0.74f, 0.66f);
 
 		m_F.DrawShadowed(-hw + 22.f, -hh + 30.f,
-						 "WASD 이동   Shift 달리기   Space 회피   자동 사격   E 상호작용   C 능력   [ ] 확대", 0.44f,
+						 "WASD 이동   Shift 달리기   Space 회피   자동 사격   E 상호작용   C 능력   R 낚시   L 수첩   [ ] 확대", 0.44f,
 						 0.48f, 0.46f);
 
 		DrawStoryPanel();
 
+		DrawFishHud();
 		if (m_StatOpen) DrawStatPanel();
+		if (m_FishOpen) DrawFishPanel();
 
 		if (m_Cleared)
 		{
@@ -2204,13 +2223,15 @@ void Game::DrawHud()
 	// 글자는 도형보다 나중에 한꺼번에 그려진다. 대화창 뒤에 숨길 수 없으니 대화 중에는 아예 그리지 않는다.
 	if (m_State != GS_DIALOG) DrawVitals();
 
+	if (m_State != GS_DIALOG) DrawFishHud();
 	if (m_StatOpen) DrawStatPanel();
+	if (m_FishOpen) DrawFishPanel();
 	if (m_Inspect) DrawInspector();
 
 	DrawStoryPanel();
 
 	m_F.DrawShadowed(-hw + 22.f, -hh + 30.f,
-					 "WASD 이동  Shift 달리기  Space 회피  자동 사격  F 주민 공격  E 대화  N 주민 정보  T 배속  M 모니터  Tab 장부  C 능력",
+					 "WASD 이동  Shift 달리기  Space 회피  자동 사격  F 주민 공격  E 대화  R 낚시  L 수첩  N 주민 정보  T 배속  M 모니터  Tab 장부  C 능력",
 					 0.44f, 0.48f, 0.46f);
 
 	if (m_ToastTimer > 0.f && m_State != GS_DIALOG)
@@ -2493,6 +2514,7 @@ void Game::DrawDecalPass()
 	if (!m_Jailed) m_R->SoftShadow(px + 5.f, py - 1.f, 9.f, 4.4f, 1.f);
 
 	DrawPuffs();
+	DrawFishWater();
 	DrawStoryMarkers();
 	DrawLawMarkers();
 }
@@ -3499,6 +3521,9 @@ void Game::AutoFire(float dt)
 
 	if (m_FireCd > 0.f) m_FireCd -= dt;
 	if (m_Muzzle > 0.f) m_Muzzle -= dt;
+
+	// 낚시 중에는 쏘지 않는다
+	if (m_FishState != FS_NONE) return;
 
 	m_AimTarget = FindTarget(8.5f);
 
