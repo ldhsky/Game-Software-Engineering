@@ -200,7 +200,18 @@ int Game::NearestRanch(float x, float y) const
 
 /* ---------- 붙잡기 ---------- */
 
-// 밧줄로 잡을 수 있는 짐승 — 체력 3할 이하로 지친 가장 가까운 것
+// 밧줄이 걸릴 확률 — 체력이 낮을수록 잘 잡힌다. 순한 짐승(사슴·여우)은 조금 더 쉽다
+static float CaptureChance(const Beast& b)
+{
+	float lost = 1.f - (float)b.hp / (b.maxHp > 0 ? b.maxHp : 1);
+	if (lost < 0.f) lost = 0.f;
+	if (lost > 1.f) lost = 1.f;
+
+	float p = 0.06f + 0.86f * powf(lost, 1.4f) + (b.hostile ? 0.f : 0.10f);
+	return p > 0.95f ? 0.95f : p;
+}
+
+// 밧줄을 던질 짐승 — 가장 가까운 것 (체력과 상관없이. 성공률만 다르다)
 int Game::CaptureCandidate() const
 {
 	int best = -1;
@@ -209,7 +220,7 @@ int Game::CaptureCandidate() const
 	for (int i = 0; i < m_Beasts.Count(); ++i)
 	{
 		const Beast& b = m_Beasts.At(i);
-		if (!b.alive || b.hp * 10 > b.maxHp * 3) continue;
+		if (!b.alive) continue;
 
 		float d = Dist(b.x, b.y, m_PX, m_PY);
 		if (d < bd)
@@ -236,7 +247,7 @@ void Game::ThrowRope()
 
 	if (k < 0)
 	{
-		Toast("지친 짐승이 가까이 없다. 창으로 체력을 3할 아래로 깎자.");
+		Toast("밧줄이 닿을 만한 짐승이 없다.");
 		return;
 	}
 
@@ -258,7 +269,7 @@ void Game::ThrowRope()
 	if (m_PlayerAnim.clip == m_HClip[HC_ATTACK]) m_PlayerAnim.t = 0.f;
 }
 
-// 밧줄이 닿았다 — 지칠수록 잘 붙잡힌다
+// 밧줄이 닿았다 — 체력이 낮을수록 잘 붙잡힌다
 void Game::ResolveRope()
 {
 	int k = m_RopeTarget;
@@ -268,11 +279,7 @@ void Game::ResolveRope()
 	Beast* b = m_Beasts.Mutable(k);
 	if (!b->alive) return;
 
-	float weak = 1.f - (float)b->hp / (b->maxHp * 0.3f);
-	if (weak < 0.f) weak = 0.f;
-	if (weak > 1.f) weak = 1.f;
-
-	float p = 0.35f + 0.55f * weak + (b->hostile ? 0.f : 0.15f);
+	float p = CaptureChance(*b);
 	char buf[160];
 
 	if (Rnd01() > p)
@@ -299,6 +306,7 @@ void Game::ResolveRope()
 
 	// 잡힌 짐승은 지쳐 있다
 	m_Pets[i].hp = m_Pets[i].maxHp / 2;
+	m_RopeCd = 0.6f;
 
 	if (follow)
 		sprintf_s(buf, "%s%s 붙잡았다! 이제 곁을 따라온다.", BeastName(kind), EulP(BeastName(kind)));
@@ -823,9 +831,18 @@ void Game::DrawPetHud()
 		sx *= m_Zoom;
 		sy *= m_Zoom;
 
-		const char* s = (m_RopeCd > 0.f) ? "버둥거린다…" : "[Q] 밧줄로 붙잡기";
-		float p = 0.75f + 0.25f * sinf(m_Time * 6.f);
-		m_F.DrawShadowed(sx - m_F.Measure(s) * 0.5f, sy + 42.f * m_Zoom, s, 0.7f * p, 1.4f * p, 0.8f * p, 1.f);
+		char s[64];
+		int pct = (int)(CaptureChance(b) * 100.f + 0.5f);
+		if (m_RopeCd > 0.f)
+			sprintf_s(s, "버둥거린다…");
+		else
+			sprintf_s(s, "[Q] 밧줄 %d%%", pct);
+
+		// 잘 잡힐수록 밝고 깜박인다
+		float k = pct / 100.f;
+		float p = 0.75f + 0.25f * sinf(m_Time * (2.f + k * 8.f));
+		m_F.DrawShadowed(sx - m_F.Measure(s) * 0.5f, sy + 42.f * m_Zoom, s, (0.5f + 0.4f * k) * p, (0.7f + 0.8f * k) * p,
+						 (0.6f + 0.3f * k) * p, 0.55f + 0.45f * k);
 	}
 
 	// 짐승지기 곁

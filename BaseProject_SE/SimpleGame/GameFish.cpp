@@ -41,11 +41,19 @@ static const char* const FISH_KEY[FISH_KIND_COUNT] = {
 // 0 일반형 (carangiform)  1 뱀장어형 (anguilliform)  2 장부어 (rigid)
 static const int FISH_STYLE[FISH_KIND_COUNT] = { 0, 0, 0, 0, 0, 1, 1, 0, 1, 0, 0, 0, 0, 2 };
 
-// 화면에서 잘 보이도록 실제 크기보다 조금 크게 그린다
-static const float FISH_VIS = 1.5f;
+// 화면에서 잘 보이도록 실제 크기보다 크게 그린다 (사람 모델도 1.3배다)
+static const float FISH_VIS = 2.4f;
+static const float SHADOW_VIS = 1.8f;
 
 // 끌어올리는 데 걸리는 시간
-static const float LIFT_T = 0.6f;
+static const float LIFT_T = 0.9f;
+
+// 끌어올릴 때는 카메라 쪽으로 돌아서서 물고기를 들어 보인다 (동물의 숲처럼)
+static void FaceCamera(float* fx, float* fy, float* ax, float* ay)
+{
+	*fx = *ax = 0.7071f;
+	*fy = *ay = 0.7071f;
+}
 
 const FishKind& FishKindAt(int i)
 {
@@ -459,6 +467,7 @@ void Game::FishHook()
 		m_FishState = FS_LIFT;
 		m_FishT = 0.f;
 		m_PlayerAnim.attack = 0.5f;
+		FaceCamera(&m_FaceX, &m_FaceY, &m_AimX, &m_AimY);
 		return;
 	}
 
@@ -710,6 +719,7 @@ void Game::FishUpdate(float dt)
 			m_FishT = 0.f;
 			m_FishJumpT = 0.f;
 			m_PlayerAnim.attack = 0.5f;
+			FaceCamera(&m_FaceX, &m_FaceY, &m_AimX, &m_AimY);
 			break;
 		}
 
@@ -899,7 +909,7 @@ void Game::DrawFishWater()
 		ToScreen(s.x, s.y, &sx, &sy);
 		if (sx < -m_CullX || sx > m_CullX || sy < -m_CullY || sy > m_CullY) continue;
 
-		float a = 0.42f * Clamp01(s.fade) * (1.f - FogT(s.x, s.y));
+		float a = 0.6f * Clamp01(s.fade) * (1.f - FogT(s.x, s.y));
 		if (a <= 0.01f) continue;
 
 		int sz = KINDS[s.kind].shadow;
@@ -911,10 +921,14 @@ void Game::DrawFishWater()
 		float yaw = (sp > 0.02f) ? atan2f(-s.vx, s.vy) : (i * 1.3f);
 		yaw += sinf(m_Time * 7.f + i * 1.7f) * 0.10f;
 
+		// 어두운 물 위에서도 보이도록 그림자 둘레에 옅은 물빛 테두리
+		float rr = 6.f + sz * 4.f;
+		m_R->Ellipse(sx, sy, rr, rr * 0.5f, 14, 0.32f, 0.44f, 0.50f, a * 0.22f);
+
 		if (m_FishShadowModel[sz - 1] >= 0)
 		{
-			m_R->DrawModel(m_FishShadowModel[sz - 1], s.x, s.y, -0.04f, yaw, FISH_VIS, 1.f, 0.f, 0.f, 0.f, a * 1.3f,
-						   0.f, 0.f);
+			m_R->DrawModel(m_FishShadowModel[sz - 1], s.x, s.y, -0.04f, yaw, SHADOW_VIS, 1.f, 0.f, 0.f, 0.f,
+						   a * 1.5f, 0.f, 0.f);
 			continue;
 		}
 
@@ -971,7 +985,7 @@ void Game::DrawFishWater()
 			float e = k * k * (3.f - 2.f * k);
 			x = m_BobX + (hx - m_BobX) * e;
 			y = m_BobY + (hy - m_BobY) * e;
-			z = hz * e + sinf(k * 3.14159f) * 0.9f;
+			z = hz * e + sinf(k * 3.14159f) * 1.8f;
 			if (k < 0.5f)
 			{
 				clip = FC_JUMP;
@@ -1006,9 +1020,9 @@ void Game::DrawFishWater()
 		float bob = sinf(m_Time * 3.1f) * 1.1f;
 		if (m_NibbleT > 0.f) bob -= 2.6f;
 
-		m_R->Ellipse(bx, by + bob + 1.0f, 2.8f, 1.5f, 10, 0.92f, 0.90f, 0.86f, 1.f);
-		m_R->Ellipse(bx, by + bob + 2.8f, 2.6f, 2.2f, 10, 0.86f, 0.10f, 0.07f, 1.f);
-		m_R->Ellipse(bx, by + bob + 5.2f, 0.5f, 1.6f, 6, 0.10f, 0.08f, 0.06f, 1.f);
+		m_R->Ellipse(bx, by + bob + 1.5f, 4.2f, 2.2f, 10, 0.92f, 0.90f, 0.86f, 1.f);
+		m_R->Ellipse(bx, by + bob + 4.2f, 3.9f, 3.3f, 10, 1.20f, 0.14f, 0.09f, 1.f);
+		m_R->Ellipse(bx, by + bob + 7.8f, 0.8f, 2.4f, 6, 0.10f, 0.08f, 0.06f, 1.f);
 	}
 
 	m_R->SetDepth(d0);
@@ -1107,7 +1121,7 @@ void Game::DrawFishRod(float sx, float sy)
 			float k = Clamp01(m_FishT / LIFT_T);
 			float e = k * k * (3.f - 2.f * k);
 			float x = m_BobX + (fx - m_BobX) * e, y = m_BobY + (fy - m_BobY) * e;
-			fz = fz * e + sinf(k * 3.14159f) * 0.9f;
+			fz = fz * e + sinf(k * 3.14159f) * 1.8f;
 			fx = x;
 			fy = y;
 		}
@@ -1133,7 +1147,7 @@ void Game::DrawFishRod(float sx, float sy)
 		float t = k / 10.f;
 		float x = tx + (bx - tx) * t;
 		float y = ty + (by - ty) * t - sinf(t * 3.14159f) * sag;
-		Seg(m_R, px, py, x, y, 0.8f, 0.78f, 0.78f, 0.72f, 0.55f);
+		Seg(m_R, px, py, x, y, 1.1f, 0.86f, 0.86f, 0.80f, 0.8f);
 		px = x;
 		py = y;
 	}

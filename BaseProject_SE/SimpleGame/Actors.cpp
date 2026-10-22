@@ -17,27 +17,28 @@ static void SetupCombat(Beast& b)
 {
 	switch (b.kind)
 	{
+	// 체력은 창 몇 번을 버티도록 — 밧줄로 붙잡을 틈이 있게
 	case BK_WOLF:
-		b.maxHp = 26;
+		b.maxHp = 58;
 		b.xp = 14;
 		b.hostile = true;
 		break;
 
 	case BK_PANTHER:
-		b.maxHp = 38;
+		b.maxHp = 84;
 		b.xp = 20;
 		b.hostile = true;
 		break;
 
 	case BK_DEER:
-		b.maxHp = 16;
+		b.maxHp = 36;
 		b.xp = 8;
 		b.hostile = false;
 		break;
 
 	default:
 		// 여우 — 사람을 보면 달아난다
-		b.maxHp = 12;
+		b.maxHp = 28;
 		b.xp = 6;
 		b.hostile = false;
 		break;
@@ -309,7 +310,7 @@ void Beasts::Update(float dt, BlockFn blocked, void* bctx, PreyFn prey, void* pc
 
 		b.walk += dt;
 
-		// 체력이 3할 아래로 떨어지면 지쳐 비틀거린다 — 밧줄로 붙잡을 수 있다
+		// 체력이 3할 아래로 떨어지면 지쳐 비틀거린다 — 밧줄이 잘 걸린다
 		if (b.hp * 10 <= b.maxHp * 3) speed *= 0.55f;
 
 		float nx = b.x + b.vx * speed * dt;
