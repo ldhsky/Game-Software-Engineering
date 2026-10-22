@@ -172,6 +172,7 @@
     <ClInclude Include="Monitor.h" />
     <ClInclude Include="Story.h" />
     <ClInclude Include="Fish.h" />
+    <ClInclude Include="Pet.h" />
     <ClInclude Include="SceneActors.h" />
     <ClInclude Include="Char.h" />
     <ClInclude Include="Game.h" />
@@ -197,6 +198,7 @@
     <ClCompile Include="GameStory.cpp" />
     <ClCompile Include="GameLaw.cpp" />
     <ClCompile Include="GameFish.cpp" />
+    <ClCompile Include="GamePet.cpp" />
     <ClCompile Include="SceneActors.cpp" />
     <ClCompile Include="Char.cpp" />
     <ClCompile Include="Game.cpp" />

@@ -96,6 +96,21 @@ public:
 
 	int LoadedChunks() const { return (int)m_Map.size(); }
 
+	// 사육장 — 마을마다 하나. 울타리 안쪽 칸 (x0, y0)-(x1, y1), 문 칸 (gx, gy),
+	// 짐승지기가 서는 문 밖 칸 (kx, ky). 모두 월드 타일
+	struct Ranch
+	{
+		bool ok;
+		int x0, y0, x1, y1;
+		int gx, gy;
+		int kx, ky;
+	};
+
+	const Ranch& RanchOf(int v) const { return m_Ranch[(v >= 0 && v < VILLAGE_MAX) ? v : 0]; }
+
+	// 사육장 울타리 칸이면 놓는 방향 — 1 가로(x), 2 세로(y), 아니면 0
+	int RanchFence(int wx, int wy) const;
+
 	Npc npcs[NPC_COUNT];
 
 	static const int START_X = 0;
@@ -105,6 +120,11 @@ private:
 	Chunk* Get(int cx, int cy);
 	Chunk* Generate(int cx, int cy);
 	void ApplyVillage(Chunk* c, int v);
+	void PlaceRanches();
+	bool RanchFits(int v, int x0, int y0, int x1, int y1);
+	void StampRanch(Chunk* c, int v);
+
+	Ranch m_Ranch[VILLAGE_MAX] = {};
 
 	std::unordered_map<long long, Chunk*> m_Map;
 	std::unordered_set<long long> m_Taken;

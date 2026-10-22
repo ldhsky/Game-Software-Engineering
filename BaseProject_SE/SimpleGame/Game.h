@@ -5,6 +5,7 @@
 #include "Actors.h"
 #include "Char.h"
 #include "Fish.h"
+#include "Pet.h"
 #include "Level.h"
 #include "Mesh.h"
 #include "Rpg.h"
@@ -126,9 +127,24 @@ struct AnimState
 	float t = 0.f, prevT = 0.f, blend = 0.f;
 	float lastX = 0.f, lastY = 0.f, speed = 0.f;
 	float attack = 0.f;	   // 남은 공격 동작 시간
+	float attackRate = 1.f;	   // 공격 클립 재생 속도
+	int force = -1;			   // 걷기·달리기 대신 이 클립을 튼다 (-1 없음)
+	float forceRate = 1.f;
 	float lastCd = 0.f;	   // 짐승 — 직전 공격 대기 시간 (늘어나면 방금 물었다)
 	float yaw = 0.f;
 	bool init = false;
+};
+
+// 플레이어 전용 클립 — 리소스에 있으면 쓰고, 없으면 공격(attack)·대기(idle)로 대신한다
+enum PlayerClip
+{
+	PC_SPEAR = 0,	// spear_thrust
+	PC_CAST,		// fish_cast
+	PC_HOLD,		// fish_hold
+	PC_REEL,		// fish_reel
+	PC_LIFT,		// fish_lift
+	PC_ROPE,		// throw_rope
+	PC_COUNT
 };
 
 enum HumanClip
@@ -207,7 +223,11 @@ private:
 	/* 전투와 성장 */
 	void UpdateMovement(float dt);
 	void UpdateBullets(float dt);
-	void AutoFire(float dt);
+	void SpearUpdate(float dt);
+	void SpearThrust(bool atNpc);
+	void SpearHit();
+	void HitBeast(int k, int dmg, float fx, float fy);
+	void HitNpc(int k, int dmg);
 	void SpawnBullet(float dx, float dy, bool atNpc = false);
 	int FindHostileNpc(float range, float* dist) const;
 	void AttackNpc();
@@ -324,6 +344,27 @@ private:
 	void DrawFishHud();
 	void DrawFishPanel();
 
+	/* 펫·사육장·짐승지기 (GamePet.cpp) */
+	void PetInit();
+	void PetRestock();
+	int PetAdd(int kind, int level, int home, float x, float y);
+	void PetSendHome(int i, int v);
+	void PetRemove(int i);
+	int NearestRanch(float x, float y) const;
+	int CaptureCandidate() const;
+	void ThrowRope();
+	void ResolveRope();
+	void PetUpdate(float dt);
+	void PetFollow(int i, float dt);
+	int KeeperNear(float range) const;
+	bool KeeperTalk();
+	int KeeperRows() const;
+	void KeeperKey(unsigned char key);
+	bool DrawCreature3D(int kind, float x, float y, float vx, float vy, AnimState& an, float hurt);
+	void DrawPets();
+	void DrawPetHud();
+	void DrawKeeperPanel();
+
 	/* 모니터 메시지 (GameMonitor.cpp) */
 	void WriteMonitorHello(JsonWriter& w);
 	void WriteMonitorSnapshot(JsonWriter& w);
@@ -380,6 +421,7 @@ private:
 
 	int m_HumanSet = -1;
 	int m_HClip[HC_COUNT];
+	int m_PClip[PC_COUNT] = { -1, -1, -1, -1, -1, -1 };
 	HumanLook m_PlayerLook;
 	HumanLook m_NpcLook[SimWorld::MAX_AGENTS];
 	AnimState m_PlayerAnim;
@@ -447,6 +489,15 @@ private:
 	float m_DashX = 0.f, m_DashY = 1.f;   // 회피를 시작할 때 고정한 방향
 	float m_Muzzle = 0.f;           // 총구 섬광 잔여 시간
 
+	/* 창 — J 를 누르고 있는 동안 찌른다 */
+	float m_ThrustT = 0.f;			// 남은 찌르기 시간
+	float m_ThrustLen = 0.f;
+	float m_ThrustHitAt = 0.f;		// m_ThrustT 가 이 값 아래로 내려가는 순간 명중
+	bool m_ThrustHit = false;
+	bool m_ThrustAtNpc = false;		// F 로 일부러 찌른 것
+	float m_ThrustX = 0.f, m_ThrustY = 1.f;
+	HumanLook m_PlayerLookBare;		// 창을 내려놓은 모습 (낚시 중)
+
 	float m_AtkCd = 0.f;
 	float m_AtkAnim = 0.f;
 	float m_HurtFlash = 0.f;
@@ -503,6 +554,22 @@ private:
 	bool m_FishOpen = false;				// L — 낚시 수첩
 	bool m_CanFish = false;					// 던질 물이 가까이 있다
 	float m_CanFishT = 0.f;
+
+	/* 펫 */
+	Pet m_Pets[PET_MAX] = {};
+	AnimState m_PetAnim[PET_MAX];
+	int m_PetN = 0;
+	int m_ActivePet = -1;					// 데리고 다니는 펫. -1 없음
+	int m_PetSerial[BK_COUNT] = {};			// 이름 뒤 번호
+	PetStock m_Stock[VILLAGE_MAX][PET_STOCK] = {};
+	int m_StockDay = -1;
+	HumanLook m_KeeperLook[VILLAGE_MAX];
+	AnimState m_KeeperAnim[VILLAGE_MAX];
+	int m_KeeperOpen = -1;					// 열린 짐승지기 창의 마을. -1 닫힘
+	int m_KeeperSel = 0;
+	float m_RopeT = 0.f, m_RopeCd = 0.f;	// 밧줄 — 날아가는 남은 시간, 놓친 뒤 대기
+	int m_RopeTarget = -1;
+	int m_CaptureHint = -1;					// 붙잡을 수 있는 짐승 (머리 위 안내)
 
 	Light m_Lights[64];
 	int m_LightCount = 0;

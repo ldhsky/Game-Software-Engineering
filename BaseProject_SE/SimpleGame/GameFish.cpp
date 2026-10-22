@@ -375,8 +375,8 @@ void Game::FishCast()
 		return;
 	}
 
-	m_FaceX = fx;
-	m_FaceY = fy;
+	m_FaceX = m_AimX = fx;
+	m_FaceY = m_AimY = fy;
 	m_CastFromX = m_PX + fx * 0.6f;
 	m_CastFromY = m_PY + fy * 0.6f;
 	m_CastToX = tx;
@@ -568,8 +568,9 @@ void Game::FishUpdate(float dt)
 		float fx = m_BobX - m_PX, fy = m_BobY - m_PY, fl = sqrtf(fx * fx + fy * fy);
 		if (fl > 0.3f)
 		{
-			m_FaceX = fx / fl;
-			m_FaceY = fy / fl;
+			// UpdateMovement 가 겨눈 방향(m_Aim)으로 몸을 돌리므로 둘 다 맞춘다
+			m_FaceX = m_AimX = fx / fl;
+			m_FaceY = m_AimY = fy / fl;
 		}
 	}
 

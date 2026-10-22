@@ -101,6 +101,10 @@ void Game::Init(Renderer* renderer, int windowW, int windowH)
 
 		for (int c = 0; c < HC_COUNT; ++c) m_HClip[c] = m_R->FindClip(m_HumanSet, CLIPS[c]);
 
+		static const char* const PCLIPS[PC_COUNT] = { "spear_thrust", "fish_cast", "fish_hold",
+													  "fish_reel",	  "fish_lift", "throw_rope" };
+		for (int c = 0; c < PC_COUNT; ++c) m_PClip[c] = (m_HumanSet >= 0) ? m_R->FindClip(m_HumanSet, PCLIPS[c]) : -1;
+
 		// 짐승 — 늑대·여우는 개과, 사슴은 사슴과, 표범은 고양이과 리그
 		static const char* const FAMILY[3] = { "Models/canine.gsk", "Models/cervid.gsk", "Models/feline.gsk" };
 
@@ -185,6 +189,13 @@ void Game::OnKeyDown(unsigned char key)
 		return;
 	}
 
+	// 짐승지기 창 — W/S 고르기, E 사기·데려가기·맡기기, X 팔기, Q 닫기
+	if (m_KeeperOpen >= 0 && m_State == GS_PLAY)
+	{
+		KeeperKey(key);
+		return;
+	}
+
 	// 감옥 — 1 형기를 채운다, 2 뒷돈, 3 탈옥
 	if (m_Jailed && m_State == GS_PLAY && key >= '1' && key <= '3')
 	{
@@ -207,6 +218,7 @@ void Game::OnKeyDown(unsigned char key)
 	}
 
 	if (key == 'l') m_FishOpen = !m_FishOpen;
+	if (key == 'q' && !repeat && m_State == GS_PLAY) ThrowRope();
 	if (key == 'r' && !repeat && m_State == GS_PLAY && !m_Jailed) FishKey();
 
 	// 낚시 중에는 말을 걸지 않는다
@@ -293,6 +305,9 @@ void Game::Toast(const char* msg)
 void Game::TryInteract()
 {
 	if (m_Jailed) return;
+
+	// 사육장 문 앞의 짐승지기
+	if (KeeperTalk()) return;
 
 	// 수배 중이면 가까운 순찰병에게 자수한다. 덤벼 오던 순찰병이라도 말은 들어 준다
 	if (m_Mode == MODE_TUTORIAL && m_Sim.PlayerCrime() >= 0)
@@ -570,7 +585,7 @@ void Game::Update(float dt)
 		{
 			PROFILE_SCOPE(PROF_SIM_COMBAT);
 			UpdateCombat(dt);
-			AutoFire(dt);
+			SpearUpdate(dt);
 			UpdateBullets(dt);
 		}
 		{
@@ -614,7 +629,10 @@ void Game::Update(float dt)
 	}
 
 	FishUpdate(dt);
-	if (!m_Jailed) UpdateMovement(dt);
+	PetUpdate(dt);
+
+	// 짐승지기 창이 열려 있으면 제자리에 선다 (W/S 는 창에서 쓴다)
+	if (!m_Jailed && m_KeeperOpen < 0) UpdateMovement(dt);
 
 	{
 		PROFILE_SCOPE(PROF_SIM_STREAM);
@@ -1436,9 +1454,12 @@ bool Game::DrawObject3D(int tx, int ty, unsigned char o, float sx, float sy)
 
 	case O_FENCE:
 	{
-		// 울타리는 마을을 둘러싼 원의 접선 방향으로 선다
+		// 울타리는 마을을 둘러싼 원의 접선 방향으로 선다. 사육장 울타리는 변을 따라
 		const Village& v = World_Village(World_NearestVillage(x, y));
 		float a = atan2f(y - v.y, x - v.x) + 1.5707963f;
+		int rf = (m_Mode == MODE_TUTORIAL) ? m_World.RanchFence(tx, ty) : 0;
+		if (rf == 1) a = 3.14159265f;
+		if (rf == 2) a = 1.5707963f;
 		id = m_Model[MD_FENCE];
 		m_R->DrawModel(id, x, y, 0.f, a, 1.f, mul, addR, addG, addB);
 		return id >= 0;
@@ -1797,10 +1818,47 @@ void Game::DrawPlayer()
 	LightAt(sx, sy + 20.f, &lr, &lg, &lb);
 	CharSetFog(0.f, 0.f, 0.f, 0.f);
 
-	if (!DrawHuman3D(m_PlayerLook, m_PlayerAnim, m_PX, m_PY, m_FaceX, m_FaceY))
+	const HumanLook& look = (m_FishState != FS_NONE) ? m_PlayerLookBare : m_PlayerLook;
+
+	// 낚시·밧줄·창 — 전용 클립이 있으면 그것으로
+	m_PlayerAnim.force = -1;
+	m_PlayerAnim.forceRate = 1.f;
+
+	if (m_FishState == FS_CAST)
+		m_PlayerAnim.force = m_PClip[PC_CAST];
+	else if (m_FishState == FS_REEL)
+	{
+		m_PlayerAnim.force = m_PClip[PC_REEL];
+		m_PlayerAnim.forceRate = m_Keys['r'] ? 1.4f : 0.5f;
+	}
+	else if (m_FishState == FS_LIFT)
+		m_PlayerAnim.force = m_PClip[PC_LIFT];
+	else if (m_FishState != FS_NONE)
+		m_PlayerAnim.force = m_PClip[PC_HOLD];
+	else if (m_RopeT > 0.f)
+		m_PlayerAnim.force = m_PClip[PC_ROPE];
+	else if (m_ThrustT > 0.f && m_PClip[PC_SPEAR] >= 0)
+	{
+		m_PlayerAnim.force = m_PClip[PC_SPEAR];
+		m_PlayerAnim.forceRate = m_PlayerAnim.attackRate;
+	}
+
+	if (!DrawHuman3D(look, m_PlayerAnim, m_PX, m_PY, m_FaceX, m_FaceY))
 		DrawHuman(*m_R, sx, sy, m_FaceX, m_FaceY, m_Walk, m_Moving, m_PlayerStyle, lr, lg, lb, m_Time);
 
 	DrawFishRod(sx, sy);
+
+	// 창끝 궤적 — 명중 순간 앞으로 뻗는 빛줄기
+	if (m_ThrustT > 0.f && fabsf(m_ThrustT - m_ThrustHitAt) < 0.09f)
+	{
+		float k = 1.f - fabsf(m_ThrustT - m_ThrustHitAt) / 0.09f;
+		float ux = (m_ThrustX - m_ThrustY) * 32.f, uy = -(m_ThrustX + m_ThrustY) * 16.f;
+		float hx = sx + ux * 0.25f, hy = sy + 20.f + uy * 0.25f;
+		float tx = sx + ux * 1.9f, ty = sy + 18.f + uy * 1.9f;
+		float dx = tx - hx, dy = ty - hy, l = sqrtf(dx * dx + dy * dy) + 0.001f;
+		float nx = -dy / l * 1.6f, ny = dx / l * 1.6f;
+		m_R->Quad(hx + nx, hy + ny, tx, ty, tx, ty, hx - nx, hy - ny, 1.6f, 1.4f, 1.0f, 0.55f * k);
+	}
 }
 
 /* ---------- 3D 사람 ---------- */
@@ -2052,7 +2110,10 @@ void Game::PlaySkin(int set, const int* clips, float scale, AnimState& an, float
 
 	// 공격 동작은 서 있을 때만 — 달리면서 쏘거나 물면 다리는 계속 달린다
 	if (an.attack > 0.f && metres < 3.f)
+	{
 		want = HC_ATTACK;
+		rate = an.attackRate;
+	}
 	else if (metres > 5.5f)
 	{
 		want = HC_RUN;
@@ -2068,6 +2129,12 @@ void Game::PlaySkin(int set, const int* clips, float scale, AnimState& an, float
 	if (rate > 2.2f) rate = 2.2f;
 
 	int clip = clips[want] >= 0 ? clips[want] : clips[HC_IDLE];
+
+	if (an.force >= 0)
+	{
+		clip = an.force;
+		rate = an.forceRate;
+	}
 
 	if (clip != an.clip)
 	{
@@ -2173,7 +2240,7 @@ void Game::DrawHud()
 		m_F.DrawShadowed(-hw + 22.f, hh - 22.f, buf, 0.78f, 0.74f, 0.66f);
 
 		m_F.DrawShadowed(-hw + 22.f, -hh + 30.f,
-						 "WASD 이동   Shift 달리기   Space 회피   자동 사격   E 상호작용   C 능력   R 낚시   L 수첩   [ ] 확대", 0.44f,
+						 "WASD 이동   Shift 달리기   Space 회피   J 창(누르고 있기)   E 상호작용   C 능력   R 낚시   L 수첩   [ ] 확대", 0.44f,
 						 0.48f, 0.46f);
 
 		DrawStoryPanel();
@@ -2226,6 +2293,7 @@ void Game::DrawHud()
 	if (m_State != GS_DIALOG) DrawVitals();
 
 	if (m_State != GS_DIALOG) DrawFishHud();
+	if (m_State != GS_DIALOG) DrawPetHud();
 	if (m_StatOpen) DrawStatPanel();
 	if (m_FishOpen) DrawFishPanel();
 	if (m_Inspect) DrawInspector();
@@ -2233,7 +2301,7 @@ void Game::DrawHud()
 	DrawStoryPanel();
 
 	m_F.DrawShadowed(-hw + 22.f, -hh + 30.f,
-					 "WASD 이동  Shift 달리기  Space 회피  자동 사격  F 주민 공격  E 대화  R 낚시  L 수첩  N 주민 정보  T 배속  M 모니터  Tab 장부  C 능력",
+					 "WASD 이동  Shift 달리기  Space 회피  J 창(누르고 있기)  Q 밧줄  F 주민 공격  E 대화  R 낚시  L 수첩  N 주민 정보  T 배속  M 모니터  Tab 장부  C 능력",
 					 0.44f, 0.48f, 0.46f);
 
 	if (m_ToastTimer > 0.f && m_State != GS_DIALOG)
@@ -2517,6 +2585,7 @@ void Game::DrawDecalPass()
 
 	DrawPuffs();
 	DrawFishWater();
+	DrawPets();
 	DrawStoryMarkers();
 	DrawLawMarkers();
 }
@@ -3517,21 +3586,46 @@ void Game::SpawnBullet(float dx, float dy, bool atNpc)
 }
 
 // 적이 사거리에 들어오면 알아서 쏜다. 조준도 자동이라 이동에만 집중하면 된다.
-void Game::AutoFire(float dt)
-{
-	if (m_Jailed) return;
+/* ---------- 창 ---------- */
 
+// J 를 누르고 있는 동안 가까운 적을 향해 돌아서서 창을 찌른다.
+// 찌르는 동작의 명중 프레임에 창끝 앞 부채꼴을 맞힌다 (짐승은 둘까지 꿰뚫는다)
+static const float SPEAR_REACH = 2.1f;	 // 타일
+static const float SPEAR_AIM = 3.4f;	 // 이 안의 적을 향해 돌아선다
+
+void Game::SpearUpdate(float dt)
+{
 	if (m_FireCd > 0.f) m_FireCd -= dt;
 	if (m_Muzzle > 0.f) m_Muzzle -= dt;
 
-	// 낚시 중에는 쏘지 않는다
-	if (m_FishState != FS_NONE) return;
+	if (m_ThrustT > 0.f)
+	{
+		m_ThrustT -= dt;
 
-	m_AimTarget = FindTarget(8.5f);
+		if (!m_ThrustHit && m_ThrustT <= m_ThrustHitAt)
+		{
+			m_ThrustHit = true;
+			SpearHit();
+		}
+	}
+
+	bool hold = m_Keys['j'] && !m_Jailed && m_FishState == FS_NONE;
+
+	if (!hold && m_ThrustT <= 0.f)
+	{
+		m_AimTarget = -1;
+		m_AimNpc = -1;
+		return;
+	}
+
+	// 찌르는 중에는 방향을 바꾸지 않는다
+	if (m_ThrustT > 0.f) return;
+
+	m_AimTarget = FindTarget(SPEAR_AIM);
 
 	// 덤벼 오는 주민이 짐승보다 가까우면 그쪽을 먼저
 	float npcD = 0.f;
-	m_AimNpc = (m_Mode == MODE_TUTORIAL) ? FindHostileNpc(8.5f, &npcD) : -1;
+	m_AimNpc = (m_Mode == MODE_TUTORIAL) ? FindHostileNpc(SPEAR_AIM, &npcD) : -1;
 
 	if (m_AimNpc >= 0 && m_AimTarget >= 0)
 	{
@@ -3544,36 +3638,144 @@ void Game::AutoFire(float dt)
 			m_AimTarget = -1;
 	}
 
-	if (m_AimTarget < 0 && m_AimNpc < 0) return;
-
-	float tx, ty;
-
-	if (m_AimNpc >= 0)
+	if (m_AimTarget >= 0 || m_AimNpc >= 0)
 	{
-		tx = m_Sim.At(m_AimNpc).x;
-		ty = m_Sim.At(m_AimNpc).y;
-	}
-	else
-	{
-		tx = m_Beasts.At(m_AimTarget).x;
-		ty = m_Beasts.At(m_AimTarget).y;
+		float tx = (m_AimNpc >= 0) ? m_Sim.At(m_AimNpc).x : m_Beasts.At(m_AimTarget).x;
+		float ty = (m_AimNpc >= 0) ? m_Sim.At(m_AimNpc).y : m_Beasts.At(m_AimTarget).y;
+		float dx = tx - m_PX, dy = ty - m_PY, d = sqrtf(dx * dx + dy * dy);
+
+		if (d > 0.001f)
+		{
+			m_AimX = dx / d;
+			m_AimY = dy / d;
+		}
 	}
 
-	float dx = tx - m_PX;
-	float dy = ty - m_PY;
-	float d = sqrtf(dx * dx + dy * dy);
-	if (d < 0.001f) return;
+	if (hold && m_FireCd <= 0.f) SpearThrust(false);
+}
 
-	m_AimX = dx / d;
-	m_AimY = dy / d;
+// 찌르기 시작 — 공격 클립을 공격 속도에 맞춰 빠르게 돌린다
+void Game::SpearThrust(bool atNpc)
+{
+	// 전용 찌르기 클립(spear_thrust, 명중 8 / 20 프레임)이 있으면 그것, 없으면 공격 클립(13 / 28)
+	int tc = (m_PClip[PC_SPEAR] >= 0) ? m_PClip[PC_SPEAR] : m_HClip[HC_ATTACK];
+	float hitFrac = (m_PClip[PC_SPEAR] >= 0) ? 8.f / 20.f : 13.f / 28.f;
 
-	if (m_FireCd > 0.f) return;
+	float len = 0.93f;
+	if (m_HumanSet >= 0 && tc >= 0) len = m_R->ClipLength(m_HumanSet, tc);
 
-	m_FireCd = 0.40f / m_Stats.atkSpeed;
-	m_Muzzle = 0.08f;
+	float rate = 1.35f * m_Stats.atkSpeed;
+	if (rate < 0.8f) rate = 0.8f;
+	if (rate > 3.f) rate = 3.f;
+
+	m_ThrustLen = len / rate;
+	m_ThrustT = m_ThrustLen;
+	m_ThrustHitAt = m_ThrustLen * (1.f - hitFrac);
+	m_ThrustHit = false;
+	m_ThrustAtNpc = atNpc;
+	m_ThrustX = m_AimX;
+	m_ThrustY = m_AimY;
+	m_FireCd = m_ThrustLen * 0.92f;
 	m_NoCombat = 0.f;
 
-	SpawnBullet(m_AimX, m_AimY, m_AimNpc >= 0);
+	if (m_PlayerAnim.clip == tc) m_PlayerAnim.t = 0.f;
+	m_PlayerAnim.attack = m_ThrustLen;
+	m_PlayerAnim.attackRate = rate;
+}
+
+void Game::SpearHit()
+{
+	float fx = m_ThrustX, fy = m_ThrustY;
+	int hits = 0;
+
+	for (int k = 0; k < m_Beasts.Count() && hits < 2; ++k)
+	{
+		const Beast& e = m_Beasts.At(k);
+		if (!e.alive) continue;
+
+		float dx = e.x - m_PX, dy = e.y - m_PY, d = sqrtf(dx * dx + dy * dy);
+		if (d > SPEAR_REACH) continue;
+		if (d > 0.3f && (dx * fx + dy * fy) / d < 0.45f) continue;
+
+		int dmg = m_Stats.atk + (rand() % 4) - 1;
+		HitBeast(k, dmg < 1 ? 1 : dmg, fx, fy);
+		++hits;
+	}
+
+	if (m_Mode != MODE_TUTORIAL) return;
+
+	// 주민 — 일부러 찌른 것(F)이거나, 덤벼 오는 사람일 때만
+	for (int k = 0; k < m_Sim.Count(); ++k)
+	{
+		if (!m_Sim.Targetable(k)) continue;
+		if (!m_ThrustAtNpc && !m_Sim.HostileToPlayer(k)) continue;
+
+		int role = m_Sim.At(k).role;
+		if (!m_ThrustAtNpc && (role == ROLE_GUARD || role == ROLE_JAILER)) continue;
+
+		const Agent& a = m_Sim.At(k);
+		float dx = a.x - m_PX, dy = a.y - m_PY, d = sqrtf(dx * dx + dy * dy);
+		if (d > SPEAR_REACH) continue;
+		if (d > 0.3f && (dx * fx + dy * fy) / d < 0.45f) continue;
+
+		int dmg = m_Stats.atk + (rand() % 4) - 1;
+		HitNpc(k, dmg < 1 ? 1 : dmg);
+		break;
+	}
+}
+
+// 짐승이 맞았다 — 살짝 밀려나고, 쓰러지면 전리품
+void Game::HitBeast(int k, int dmg, float fx, float fy)
+{
+	Beast* e = m_Beasts.Mutable(k);
+	if (!e->alive) return;
+
+	e->hp -= dmg;
+	e->hurt = 0.18f;
+	m_NoCombat = 0.f;
+
+	float nx = e->x + fx * 0.25f, ny = e->y + fy * 0.25f;
+	if (!MapBlocked((int)floorf(nx + 0.5f), (int)floorf(ny + 0.5f)))
+	{
+		e->x = nx;
+		e->y = ny;
+	}
+
+	char buf[24];
+	sprintf_s(buf, "%d", dmg);
+	AddText(e->x, e->y, buf, 1.6f, 1.2f, 0.9f);
+	SpawnPuff(e->x, e->y, 0);
+
+	if (e->hp <= 0)
+	{
+		e->alive = false;
+		e->dead = 0.f;
+		++m_Stats.kills;
+		DropLoot(e->x, e->y, e->xp);
+
+		if (m_Mode == MODE_TUTORIAL) m_Sim.OnBeastKilledByPlayer(k, e->x, e->y);
+	}
+}
+
+void Game::HitNpc(int k, int dmg)
+{
+	const Agent& a = m_Sim.At(k);
+	float ax = a.x, ay = a.y;
+	m_NoCombat = 0.f;
+
+	char buf[24];
+	sprintf_s(buf, "%d", dmg);
+	AddText(ax, ay, buf, 1.6f, 0.9f, 0.7f);
+	SpawnPuff(ax, ay, 0);
+
+	if (m_Sim.PlayerHit(k, (float)dmg))
+	{
+		AddText(ax, ay, "살해", 1.8f, 0.3f, 0.3f);
+
+		// 가진 것 일부가 떨어진다
+		int coins = 1 + rand() % 3;
+		for (int c = 0; c < coins; ++c) AddItem(ax, ay, IT_COIN, true);
+	}
 }
 
 void Game::UpdateBullets(float dt)
@@ -3768,6 +3970,15 @@ void Game::BuildNpcStyles()
 	}
 
 	BuildHumanLook(0, m_PlayerStyle, 7u, &m_PlayerLook);
+
+	PetInit();
+
+	// 플레이어는 창을 든다. 낚시할 때는 창을 내려놓은 모습으로
+	m_PlayerLookBare = m_PlayerLook;
+	{
+		int spear = m_R ? m_R->FindSkinPart(m_HumanSet, "weapon_spear") : -1;
+		if (spear >= 0 && m_PlayerLook.n < 16) m_PlayerLook.parts[m_PlayerLook.n++] = spear;
+	}
 	m_PlayerAnim = AnimState();
 }
 
@@ -4006,15 +4217,15 @@ int Game::FindHostileNpc(float range, float* dist) const
 	return best;
 }
 
-// F — 가장 가까운 주민을 일부러 쏜다. 자동 사격은 적대하지 않는 주민을 겨누지 않는다.
+// F — 가장 가까운 주민을 일부러 창으로 찌른다. J 는 적대하지 않는 주민을 겨누지 않는다.
 void Game::AttackNpc()
 {
-	if (m_Jailed) return;
+	if (m_Jailed || m_FishState != FS_NONE) return;
 
 	if (m_FireCd > 0.f) return;
 
 	int best = -1;
-	float bestD = 8.5f;
+	float bestD = 2.6f;
 
 	for (int i = 0; i < m_Sim.Count(); ++i)
 	{
@@ -4046,11 +4257,9 @@ void Game::AttackNpc()
 	m_AimY = dy / d;
 	m_FaceX = m_AimX;
 	m_FaceY = m_AimY;
-	m_FireCd = 0.40f / m_Stats.atkSpeed;
-	m_Muzzle = 0.08f;
 	m_NoCombat = 0.f;
 
-	SpawnBullet(m_AimX, m_AimY, true);
+	SpearThrust(true);
 }
 
 // 쓰러지면 시작 지점으로 돌아가고 경험치를 조금 잃는다

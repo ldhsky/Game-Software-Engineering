@@ -382,6 +382,13 @@ overlay / hud / submit / post
 L 수첩: 도감 14종(연못·호수·늪 × 낮·밤), 가방 20칸에서 1 먹기 · 2 팔기(어부·여관·행상) · 3 선물(호감).
 귀한 물고기(가중치 2 이하)는 `SimWorld::PlayerDeed` 로 소문이 된다.
 
+### 전투와 펫
+
+J 를 누르고 있는 동안 창으로 찌른다 (`Game::SpearUpdate`, 사거리 2.1타일, 짐승 둘까지 관통). 총알은 쓰지 않는다.
+`GamePet.cpp` · `Pet.h` — 체력 3할 이하로 지친 짐승에게 Q(밧줄)로 포획. 한 마리 동행, 나머지는 마을 사육장(최대 12).
+사육장은 `World::PlaceRanches` 가 마을마다 빈 땅을 찾아 울타리를 두른다. 문 앞 짐승지기(E)에게 사고·팔고·데려가고·맡긴다.
+사람 리그에 spear_thrust · fish_cast · fish_hold · fish_reel · fish_lift · throw_rope 클립이 있으면 자동으로 쓴다 (없으면 attack·idle).
+
 ### 3D 모델
 
 `Resource/` 의 glb 를 `Resource/_tools/export_engine.py` 가 `SimpleGame/Models/models.gpk` 하나로 굳힌다

@@ -309,6 +309,9 @@ void Beasts::Update(float dt, BlockFn blocked, void* bctx, PreyFn prey, void* pc
 
 		b.walk += dt;
 
+		// 체력이 3할 아래로 떨어지면 지쳐 비틀거린다 — 밧줄로 붙잡을 수 있다
+		if (b.hp * 10 <= b.maxHp * 3) speed *= 0.55f;
+
 		float nx = b.x + b.vx * speed * dt;
 		float ny = b.y + b.vy * speed * dt;
 

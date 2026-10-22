@@ -844,6 +844,161 @@ void World::Init()
 	npcs[i++] = { 9.4f, 1.2f, "광부", L_MINER, 2, -1, false, 0.2f, 0.24f, 0.24f, 0.26f, 2, 2, false };
 	npcs[i++] = { -3.0f, 8.4f, "필경사", L_COPYIST, 3, -1, false, 3.3f, 0.30f, 0.26f, 0.34f, 0, 0, false };
 	npcs[i++] = { 8.2f, -8.6f, "떠돌이", L_WANDERER, 3, -1, false, 1.5f, 0.26f, 0.22f, 0.24f, 1, 3, false };
+
+	PlaceRanches();
+}
+
+/* ---------- 사육장 ---------- */
+
+// 울타리 안 빈 땅에서 사육장 자리를 찾는다 — 건물·길·광장·밭·물·장소를 피하고 마을 중심 쪽에 문을 낸다.
+// 마을마다 배치가 달라 손으로 정하지 않고 실제 타일을 보고 고른다 (같은 씨앗이면 늘 같은 자리)
+void World::PlaceRanches()
+{
+	const int W = 5, H = 4;	 // 안쪽 칸
+
+	for (int v = 0; v < VILLAGE_MAX; ++v)
+	{
+		Ranch& r = m_Ranch[v];
+		r.ok = false;
+
+		const VillageDef& vd = VDEF[v];
+
+		for (int ring = 9; ring <= 22 && !r.ok; ++ring)
+		{
+			for (int k = 0; k < 36 && !r.ok; ++k)
+			{
+				float a = k * 0.1745329f + v * 0.9f;
+				int cx = vd.cx + (int)roundf(cosf(a) * ring), cy = vd.cy + (int)roundf(sinf(a) * ring);
+				int x0 = cx - W / 2, y0 = cy - H / 2;
+
+				if (!RanchFits(v, x0, y0, x0 + W - 1, y0 + H - 1)) continue;
+
+				r.x0 = x0;
+				r.y0 = y0;
+				r.x1 = x0 + W - 1;
+				r.y1 = y0 + H - 1;
+
+				// 문 — 마을 중심을 향한 변의 가운데
+				float dx = (float)(vd.cx - cx), dy = (float)(vd.cy - cy);
+
+				if (fabsf(dx) > fabsf(dy))
+				{
+					r.gx = (dx > 0.f) ? r.x1 + 1 : r.x0 - 1;
+					r.gy = cy;
+					r.kx = r.gx + ((dx > 0.f) ? 1 : -1);
+					r.ky = cy;
+				}
+				else
+				{
+					r.gx = cx;
+					r.gy = (dy > 0.f) ? r.y1 + 1 : r.y0 - 1;
+					r.kx = cx;
+					r.ky = r.gy + ((dy > 0.f) ? 1 : -1);
+				}
+
+				r.ok = true;
+			}
+		}
+
+		if (!r.ok) continue;
+
+		// 이미 만든 청크에도 새긴다 — 자리를 고르느라 둘레 청크가 먼저 생겼다
+		for (std::unordered_map<long long, Chunk*>::iterator it = m_Map.begin(); it != m_Map.end(); ++it)
+			StampRanch(it->second, v);
+	}
+}
+
+bool World::RanchFits(int v, int x0, int y0, int x1, int y1)
+{
+	const VillageDef& vd = VDEF[v];
+
+	// 울타리 + 둘레 한 칸 + 문 밖 짐승지기 자리까지 비어 있어야 한다
+	for (int y = y0 - 2; y <= y1 + 2; ++y)
+	{
+		for (int x = x0 - 2; x <= x1 + 2; ++x)
+		{
+			int lx = x - vd.cx, ly = y - vd.cy;
+			float d = sqrtf((float)(lx * lx + ly * ly));
+			// 마을 울타리 안쪽 깊숙이
+			if (d > (float)VILLAGE_R - 3.f) return false;
+
+			// 건물과는 두 칸 떨어진다 — 문 앞을 막지 않도록
+			if (O(x, y) == O_HOUSE) return false;
+
+			if (InRect(vd.plaza, lx, ly) || InRect(vd.field, lx, ly) || InRect(vd.pasture, lx, ly) ||
+				InRect(vd.yard, lx, ly) || InRect(vd.mine, lx, ly) || InRect(vd.trail, lx, ly))
+				return false;
+
+			// 풀포기·그루터기·살림살이는 걷어 낸다. 집·울타리·우물·등불·길·물은 피한다
+			unsigned char g = G(x, y), o = O(x, y);
+			if (g != G_GRASS && g != G_DIRT) return false;
+			if (o == O_FENCE || o == O_WELL || o == O_LAMP) return false;
+		}
+	}
+
+	// 마을 장소(호숫가·우물·야적장 …)와도 겹치지 않게
+	for (int k = 0; k < PL_COUNT; ++k)
+	{
+		Place p;
+		if (!World_VillagePlace(v, k, &p)) continue;
+
+		float cx = fminf(fmaxf(p.x, (float)x0 - 2.f), (float)x1 + 2.f);
+		float cy = fminf(fmaxf(p.y, (float)y0 - 2.f), (float)y1 + 2.f);
+		float dx = p.x - cx, dy = p.y - cy;
+		if (sqrtf(dx * dx + dy * dy) < p.radius + 1.f) return false;
+	}
+
+	return true;
+}
+
+// 사육장을 청크에 새긴다 — 안은 흙, 둘레는 나무 울타리, 문 한 칸은 비운다
+void World::StampRanch(Chunk* c, int v)
+{
+	const Ranch& r = m_Ranch[v];
+	if (!r.ok) return;
+
+	for (int y = r.y0 - 2; y <= r.y1 + 2; ++y)
+	{
+		for (int x = r.x0 - 2; x <= r.x1 + 2; ++x)
+		{
+			int lx = x - c->cx * CHUNK, ly = y - c->cy * CHUNK;
+			if (lx < 0 || ly < 0 || lx >= CHUNK || ly >= CHUNK) continue;
+
+			int idx = ly * CHUNK + lx;
+			bool inner = (x >= r.x0 && x <= r.x1 && y >= r.y0 && y <= r.y1);
+			bool rim = !inner && x >= r.x0 - 1 && x <= r.x1 + 1 && y >= r.y0 - 1 && y <= r.y1 + 1;
+			bool gate = (x == r.gx && y == r.gy);
+
+			if (inner || gate)
+			{
+				c->g[idx] = G_DIRT;
+				c->o[idx] = O_NONE;
+			}
+			else if (rim)
+				c->o[idx] = O_FENCE;
+			else if (c->o[idx] != O_HOUSE)
+				c->o[idx] = O_NONE;	  // 둘레 한 칸은 비워 둔다
+		}
+	}
+
+	// 안쪽 귀퉁이에 건초와 물통
+	PutDeco(c, r.x0, r.y0, D_HAYBALE);
+	PutDeco(c, r.x1, r.y0, D_BUCKET);
+}
+
+int World::RanchFence(int wx, int wy) const
+{
+	for (int v = 0; v < VILLAGE_MAX; ++v)
+	{
+		const Ranch& r = m_Ranch[v];
+		if (!r.ok) continue;
+		if (wx < r.x0 - 1 || wx > r.x1 + 1 || wy < r.y0 - 1 || wy > r.y1 + 1) continue;
+		if (wx >= r.x0 && wx <= r.x1 && wy >= r.y0 && wy <= r.y1) continue;
+
+		return (wy == r.y0 - 1 || wy == r.y1 + 1) ? 1 : 2;
+	}
+
+	return 0;
 }
 
 World::~World()
@@ -980,7 +1135,10 @@ Chunk* World::Generate(int cx, int cy)
 
 		if (x0 < vx + VILLAGE_R + 4 && x0 + CHUNK > vx - VILLAGE_R - 4 && y0 < vy + VILLAGE_R + 4 &&
 			y0 + CHUNK > vy - VILLAGE_R - 4)
+		{
 			ApplyVillage(c, v);
+			StampRanch(c, v);
+		}
 	}
 
 	m_Map[Key(cx, cy)] = c;
