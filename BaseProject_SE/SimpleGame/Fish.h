@@ -38,6 +38,7 @@ enum FishState
 	FS_WAIT,		// 찌가 떠 있다 — 그림자가 다가오고 툭툭 건드린다
 	FS_BITE,		// 덥석 물었다. 짧은 시간 안에 R
 	FS_REEL,		// 릴 감기 — R 을 누르면 감기고 줄이 팽팽해진다
+	FS_LIFT,		// 낚싯대를 치켜들어 물고기를 물 밖으로 끌어올린다
 	FS_CAUGHT		// 낚은 물고기를 들어 보인다
 };
 
@@ -67,7 +68,21 @@ struct FishRecord
 	float best;
 };
 
+// 물고기 3D 클립 (Models/fish_<헤엄 방식>.gsk)
+enum FishClip
+{
+	FC_IDLE = 0,
+	FC_SWIM,
+	FC_NIBBLE,
+	FC_BITE,
+	FC_STRUGGLE,
+	FC_JUMP,
+	FC_FLOP,
+	FC_COUNT
+};
+
 static const int FISH_KIND_COUNT = 14;
+static const int FISH_STYLE_COUNT = 3;	 // 일반형·뱀장어형·장부어
 static const int FISH_SHADOW_MAX = 8;
 static const int FISH_BAG_MAX = 20;
 

@@ -315,6 +315,10 @@ private:
 	void FishRemove(int i);
 	int FishNearAgent(float range, const int* roles, int nRoles) const;
 	void FishPanelKey(unsigned char key);
+	void FishLoadModels();
+	bool DrawFish3D(int kind, float x, float y, float z, float yaw, int clip, float t, float cm, float alpha);
+	void FishRodTip(float sx, float sy, float* hx, float* hy, float* tx, float* ty);
+	void FishHangPos(float* x, float* y, float* z);
 	void DrawFishWater();
 	void DrawFishRod(float sx, float sy);
 	void DrawFishHud();
@@ -487,6 +491,11 @@ private:
 	FishCatch m_Landed = { 0, 0.f };
 	bool m_LandedNew = false, m_LandedBest = false;
 	FishShadow m_FishSh[FISH_SHADOW_MAX] = {};
+	int m_FishSet[FISH_STYLE_COUNT] = { -1, -1, -1 };	// 3D 물고기 스킨 세트. 없으면 예전 그림
+	int m_FishSpecies[FISH_KIND_COUNT] = {};
+	int m_FishClip[FISH_STYLE_COUNT][FC_COUNT] = {};
+	int m_FishShadowModel[5] = { -1, -1, -1, -1, -1 };
+	float m_FishJumpT = 0.f;	// 릴 감는 중 물 위로 튀어 오른 남은 시간
 	float m_FishSpawnT = 0.f;
 	FishCatch m_Bag[FISH_BAG_MAX] = {};
 	int m_BagN = 0;

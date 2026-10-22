@@ -120,6 +120,8 @@ void Game::Init(Renderer* renderer, int windowW, int windowH)
 		}
 
 		m_HollowSpecies = m_R->FindSpecies(m_FamilySet[1], "hollow_deer");
+
+		FishLoadModels();
 	}
 
 	m_F.Init(m_R, 17);

@@ -32,6 +32,21 @@ static const FishKind KINDS[FISH_KIND_COUNT] = {
 	  "비늘마다 숫자가 새겨져 있다. 무엇을 셈하는 걸까." },
 };
 
+// Resource/Creatures/Fish/fish_data.json 과 같은 순서 — 종 이름(key)과 헤엄 방식
+static const char* const FISH_KEY[FISH_KIND_COUNT] = {
+	"crucian_carp", "pale_chub", "carp",	   "catfish", "trout",	   "snakehead",	  "loach",
+	"bagrid_catfish", "eel",	 "mandarin_fish", "goldfish", "sturgeon", "golden_carp", "ledger_fish",
+};
+
+// 0 일반형 (carangiform)  1 뱀장어형 (anguilliform)  2 장부어 (rigid)
+static const int FISH_STYLE[FISH_KIND_COUNT] = { 0, 0, 0, 0, 0, 1, 1, 0, 1, 0, 0, 0, 0, 2 };
+
+// 화면에서 잘 보이도록 실제 크기보다 조금 크게 그린다
+static const float FISH_VIS = 1.5f;
+
+// 끌어올리는 데 걸리는 시간
+static const float LIFT_T = 0.6f;
+
 const FishKind& FishKindAt(int i)
 {
 	return KINDS[(i >= 0 && i < FISH_KIND_COUNT) ? i : 0];
@@ -438,9 +453,12 @@ void Game::FishHook()
 
 	SpawnPuff(m_BobX, m_BobY, 1);
 
+	// 힘없는 물고기는 바로 끌어올린다
 	if (K.fight < 0.3f)
 	{
-		FishLand();
+		m_FishState = FS_LIFT;
+		m_FishT = 0.f;
+		m_PlayerAnim.attack = 0.5f;
 		return;
 	}
 
@@ -467,8 +485,6 @@ void Game::FishLand()
 	m_Landed.cm = m_HookCm;
 	m_FishState = FS_CAUGHT;
 	m_FishT = 0.f;
-	m_BobX = m_PX;
-	m_BobY = m_PY;
 
 	char buf[160];
 
@@ -532,7 +548,7 @@ void Game::FishUpdate(float dt)
 
 	// 움직이거나 맞으면 거둔다
 	float ix, iy;
-	if (m_FishState != FS_CAUGHT && (MoveInput(&ix, &iy) || m_DashT > 0.f))
+	if (m_FishState != FS_CAUGHT && m_FishState != FS_LIFT && (MoveInput(&ix, &iy) || m_DashT > 0.f))
 	{
 		FishCancel("낚싯대를 거뒀다.");
 		return;
@@ -547,7 +563,7 @@ void Game::FishUpdate(float dt)
 	m_FishHp = m_Stats.hp;
 
 	// 찌를 바라본다
-	if (m_FishState != FS_CAUGHT)
+	if (m_FishState != FS_CAUGHT && m_FishState != FS_LIFT)
 	{
 		float fx = m_BobX - m_PX, fy = m_BobY - m_PY, fl = sqrtf(fx * fx + fy * fy);
 		if (fl > 0.3f)
@@ -654,6 +670,9 @@ void Game::FishUpdate(float dt)
 				m_ThrashT = 0.5f + Rnd01() * 0.7f;
 				m_ThrashCd = 1.0f + Rnd01() * 1.8f * (1.f - K.fight * 0.5f);
 				SpawnPuff(m_BobX, m_BobY, 1);
+
+				// 가끔 물 위로 튀어 오른다
+				if (m_FishJumpT <= 0.f && Rnd01() < 0.4f) m_FishJumpT = 1.45f;
 			}
 		}
 
@@ -686,7 +705,10 @@ void Game::FishUpdate(float dt)
 
 		if (m_ReelP >= 1.f)
 		{
-			FishLand();
+			m_FishState = FS_LIFT;
+			m_FishT = 0.f;
+			m_FishJumpT = 0.f;
+			m_PlayerAnim.attack = 0.5f;
 			break;
 		}
 
@@ -705,6 +727,10 @@ void Game::FishUpdate(float dt)
 		break;
 	}
 
+	case FS_LIFT:
+		if (m_FishT >= LIFT_T) FishLand();
+		break;
+
 	case FS_CAUGHT:
 		if (m_FishT > 2.6f) m_FishState = FS_NONE;
 		break;
@@ -712,6 +738,8 @@ void Game::FishUpdate(float dt)
 	default:
 		break;
 	}
+
+	if (m_FishJumpT > 0.f) m_FishJumpT -= dt;
 }
 
 /* ---------- 가방 ---------- */
@@ -856,9 +884,11 @@ void Game::FishPanelKey(unsigned char key)
 
 /* ---------- 그리기 ---------- */
 
-// 물속 그림자와 찌 — 데칼 단계 (물 위, 사물 아래)
+// 물속 그림자와 찌, 걸린 물고기 — 데칼 단계에서 부른다
 void Game::DrawFishWater()
 {
+	float d0 = m_R->Depth();
+
 	for (int i = 0; i < FISH_SHADOW_MAX; ++i)
 	{
 		const FishShadow& s = m_FishSh[i];
@@ -871,7 +901,23 @@ void Game::DrawFishWater()
 		float a = 0.42f * Clamp01(s.fade) * (1.f - FogT(s.x, s.y));
 		if (a <= 0.01f) continue;
 
-		// 화면에서 머리 방향
+		int sz = KINDS[s.kind].shadow;
+		if (sz < 1) sz = 1;
+		if (sz > 5) sz = 5;
+
+		// 3D 그림자 — 머리 방향으로 돌리고 꼬리를 조금 흔든다
+		float sp = sqrtf(s.vx * s.vx + s.vy * s.vy);
+		float yaw = (sp > 0.02f) ? atan2f(-s.vx, s.vy) : (i * 1.3f);
+		yaw += sinf(m_Time * 7.f + i * 1.7f) * 0.10f;
+
+		if (m_FishShadowModel[sz - 1] >= 0)
+		{
+			m_R->DrawModel(m_FishShadowModel[sz - 1], s.x, s.y, -0.04f, yaw, FISH_VIS, 1.f, 0.f, 0.f, 0.f, a * 1.3f,
+						   0.f, 0.f);
+			continue;
+		}
+
+		// 모델이 없으면 타원 셋
 		float hx = (s.vx - s.vy) * 32.f, hy = -(s.vx + s.vy) * 16.f;
 		float hl = sqrtf(hx * hx + hy * hy);
 		if (hl < 0.5f)
@@ -885,25 +931,63 @@ void Game::DrawFishWater()
 			hy /= hl;
 		}
 
-		float len = 5.f + KINDS[s.kind].shadow * 3.4f;
-		float wig = sinf(m_Time * 9.f + i * 1.7f) * len * 0.10f;
-
-		// 몸통 셋 — 머리에서 꼬리로 가늘어진다. 꼬리는 좌우로 흔든다
+		float len = 5.f + sz * 3.4f;
 		for (int k = 0; k < 3; ++k)
 		{
 			float t = -0.45f + k * 0.45f;
 			float w = (k == 0) ? 0.55f : (k == 1 ? 0.75f : 0.42f);
-			float ox = -hx * t * len - hy * wig * (k == 2 ? 1.f : 0.3f);
-			float oy = -hy * t * len + hx * wig * (k == 2 ? 1.f : 0.3f);
-			m_R->Ellipse(sx + ox, sy + oy, len * 0.36f * w + 1.f, len * 0.20f * w + 0.6f, 10, 0.012f, 0.026f,
-						 0.036f, a);
+			m_R->Ellipse(sx - hx * t * len, sy - hy * t * len, len * 0.36f * w + 1.f, len * 0.20f * w + 0.6f, 10,
+						 0.012f, 0.026f, 0.036f, a);
 		}
 	}
 
-	if (m_FishState == FS_NONE || m_FishState == FS_CAUGHT) return;
+	if (m_FishState == FS_NONE) return;
 
+	// 걸린 물고기 — 릴 감는 동안은 수면에서 버둥거리고, 끌어올리면 공중에서 퍼덕인다
+	if (m_FishState == FS_REEL)
+	{
+		float yaw = atan2f(-(m_BobX - m_PX), m_BobY - m_PY);
+		bool jump = m_FishJumpT > 0.f;
+		int clip = jump ? FC_JUMP : FC_STRUGGLE;
+		float t = jump ? (1.45f - m_FishJumpT) : m_Time * (m_ThrashT > 0.f ? 1.6f : 0.8f);
+
+		DrawFish3D(m_HookKind, m_BobX, m_BobY, -0.03f, yaw, clip, t, m_HookCm, 1.f);
+	}
+	else if (m_FishState == FS_LIFT || m_FishState == FS_CAUGHT)
+	{
+		float hx, hy, hz;
+		FishHangPos(&hx, &hy, &hz);
+
+		float x = hx, y = hy, z = hz, t = m_Time;
+		int clip = FC_FLOP;
+		int kind = (m_FishState == FS_LIFT) ? m_HookKind : m_Landed.kind;
+		float cm = (m_FishState == FS_LIFT) ? m_HookCm : m_Landed.cm;
+
+		if (m_FishState == FS_LIFT)
+		{
+			// 물에서 포물선을 그리며 낚싯대 끝까지
+			float k = Clamp01(m_FishT / LIFT_T);
+			float e = k * k * (3.f - 2.f * k);
+			x = m_BobX + (hx - m_BobX) * e;
+			y = m_BobY + (hy - m_BobY) * e;
+			z = hz * e + sinf(k * 3.14159f) * 0.9f;
+			if (k < 0.5f)
+			{
+				clip = FC_JUMP;
+				t = 0.3f + k * 0.8f;
+			}
+		}
+
+		// 옆모습이 보이도록 화면 가로로 눕힌다
+		DrawFish3D(kind, x, y, z, -2.356f, clip, t * 1.4f, cm, 1.f);
+	}
+
+	if (m_FishState == FS_LIFT || m_FishState == FS_CAUGHT) return;
+
+	// 찌 — 제자리 깊이로 세워 물속 그림자에 가리지 않게
 	float bx, by;
 	ToScreen(m_BobX, m_BobY, &bx, &by);
+	m_R->SetBillboardAt(m_BobX, m_BobY);
 
 	// 날아가는 동안은 포물선
 	if (m_FishState == FS_CAST)
@@ -916,15 +1000,82 @@ void Game::DrawFishWater()
 		m_R->Ellipse(bx, by, 6.5f, 2.8f, 12, 0.40f, 0.48f, 0.52f, 0.16f);
 	}
 
-	if (m_FishState == FS_BITE) return;	 // 쑥 잠겼다
+	if (m_FishState != FS_BITE && m_FishState != FS_REEL)
+	{
+		float bob = sinf(m_Time * 3.1f) * 1.1f;
+		if (m_NibbleT > 0.f) bob -= 2.6f;
 
-	float bob = sinf(m_Time * 3.1f) * 1.1f;
-	if (m_NibbleT > 0.f) bob -= 2.6f;
-	if (m_FishState == FS_REEL) bob = sinf(m_Time * 18.f) * 1.2f;
+		m_R->Ellipse(bx, by + bob + 1.0f, 2.8f, 1.5f, 10, 0.92f, 0.90f, 0.86f, 1.f);
+		m_R->Ellipse(bx, by + bob + 2.8f, 2.6f, 2.2f, 10, 0.86f, 0.10f, 0.07f, 1.f);
+		m_R->Ellipse(bx, by + bob + 5.2f, 0.5f, 1.6f, 6, 0.10f, 0.08f, 0.06f, 1.f);
+	}
 
-	m_R->Ellipse(bx, by + bob + 1.0f, 2.8f, 1.5f, 10, 0.92f, 0.90f, 0.86f, 1.f);
-	m_R->Ellipse(bx, by + bob + 2.8f, 2.6f, 2.2f, 10, 0.86f, 0.10f, 0.07f, 1.f);
-	m_R->Ellipse(bx, by + bob + 5.2f, 0.5f, 1.6f, 6, 0.10f, 0.08f, 0.06f, 1.f);
+	m_R->SetDepth(d0);
+}
+
+// 낚싯대 손잡이(hx, hy)와 끝(tx, ty) — 화면 좌표. 상태마다 대를 세우는 각도가 다르다
+void Game::FishRodTip(float sx, float sy, float* hx, float* hy, float* tx, float* ty)
+{
+	float ux = (m_FaceX - m_FaceY) * 32.f, uy = -(m_FaceX + m_FaceY) * 16.f;
+	float ul = sqrtf(ux * ux + uy * uy) + 0.001f;
+	ux /= ul;
+	uy /= ul;
+
+	*hx = sx + ux * 6.f;
+	*hy = sy + 21.f + uy * 3.f;
+
+	// 도 단위 — 0 은 앞으로 수평, 90 은 하늘로 곧게
+	float deg = 25.f;
+
+	if (m_FishState == FS_CAST)
+	{
+		// 뒤로 젖혔다가 앞으로 휘두른다
+		float k = Clamp01(m_FishT / 0.3f);
+		deg = 125.f + (20.f - 125.f) * k * k;
+	}
+	else if (m_FishState == FS_BITE)
+		deg = 15.f;
+	else if (m_FishState == FS_REEL)
+		deg = 30.f + m_ReelTen * 22.f;
+	else if (m_FishState == FS_LIFT)
+	{
+		// 앞에서 위로 치켜든다 — 던질 때의 반대
+		float k = Clamp01(m_FishT / LIFT_T);
+		float e = 1.f - (1.f - k) * (1.f - k);
+		deg = 25.f + (82.f - 25.f) * e;
+	}
+	else if (m_FishState == FS_CAUGHT)
+		deg = 70.f;
+	else if (m_NibbleT > 0.f)
+		deg = 21.f;
+
+	float r = deg * 0.0174533f;
+	const float L = 36.f;
+	*tx = *hx + ux * L * cosf(r);
+	*ty = *hy + uy * L * cosf(r) * 0.5f + L * sinf(r);
+}
+
+// 끌어올린 물고기가 매달리는 자리 — 낚싯대 끝 바로 아래 (월드 좌표와 높이)
+void Game::FishHangPos(float* x, float* y, float* z)
+{
+	float sx, sy, hx, hy, tx, ty;
+	ToScreen(m_PX, m_PY, &sx, &sy);
+
+	// 매달린 뒤의 대 각도로 잡는다 — 끌어올리는 동안 목표가 흔들리지 않도록
+	int keep = m_FishState;
+	float keepT = m_FishT;
+	m_FishState = FS_CAUGHT;
+	FishRodTip(sx, sy, &hx, &hy, &tx, &ty);
+	m_FishState = keep;
+	m_FishT = keepT;
+
+	*x = m_PX + m_FaceX * 0.55f;
+	*y = m_PY + m_FaceY * 0.55f;
+
+	float gx, gy;
+	ToScreen(*x, *y, &gx, &gy);
+	*z = (ty - 16.f - gy) / 32.f;
+	if (*z < 0.3f) *z = 0.3f;
 }
 
 // 낚싯대와 줄 — 플레이어를 그린 바로 뒤 (같은 판 위)
@@ -932,59 +1083,48 @@ void Game::DrawFishRod(float sx, float sy)
 {
 	if (m_FishState == FS_NONE) return;
 
-	float ux = (m_FaceX - m_FaceY) * 32.f, uy = -(m_FaceX + m_FaceY) * 16.f;
-	float ul = sqrtf(ux * ux + uy * uy) + 0.001f;
-	ux /= ul;
-	uy /= ul;
+	float hx, hy, tx, ty;
+	FishRodTip(sx, sy, &hx, &hy, &tx, &ty);
 
-	float hx = sx + ux * 6.f, hy = sy + 21.f + uy * 3.f;
-	float tx = hx + ux * 28.f, ty = hy + uy * 10.f + 22.f;
+	// 대 — 손잡이는 굵고 끝은 가늘다
+	float mx = hx + (tx - hx) * 0.45f, my = hy + (ty - hy) * 0.45f;
+	Seg(m_R, hx, hy, mx, my, 2.4f, 0.20f, 0.12f, 0.06f, 1.f);
+	Seg(m_R, mx, my, tx, ty, 1.3f, 0.30f, 0.20f, 0.10f, 1.f);
+	m_R->Ellipse(hx, hy, 1.7f, 1.7f, 6, 0.12f, 0.10f, 0.08f, 1.f);
+	m_R->Ellipse(hx + (tx - hx) * 0.2f, hy + (ty - hy) * 0.2f, 2.0f, 1.6f, 8, 0.36f, 0.34f, 0.30f, 1.f);	// 릴
 
-	if (m_FishState == FS_CAST && m_FishT < 0.18f)
+	// 줄 끝 — 찌, 걸린 물고기, 매달린 물고기
+	float bx, by, sag;
+
+	if (m_FishState == FS_LIFT || m_FishState == FS_CAUGHT)
 	{
-		// 뒤로 젖혔다가 던진다
-		tx = hx - ux * 10.f;
-		ty = hy + 32.f;
+		float fx, fy, fz;
+		FishHangPos(&fx, &fy, &fz);
+
+		if (m_FishState == FS_LIFT)
+		{
+			float k = Clamp01(m_FishT / LIFT_T);
+			float e = k * k * (3.f - 2.f * k);
+			float x = m_BobX + (fx - m_BobX) * e, y = m_BobY + (fy - m_BobY) * e;
+			fz = fz * e + sinf(k * 3.14159f) * 0.9f;
+			fx = x;
+			fy = y;
+		}
+
+		ToScreen(fx, fy, &bx, &by);
+		by += fz * 32.f + 4.f;
+		sag = 0.f;
 	}
-	else if (m_FishState == FS_REEL)
+	else
 	{
-		ty -= m_ReelTen * 12.f;
-		tx -= ux * m_ReelTen * 4.f;
+		ToScreen(m_BobX, m_BobY, &bx, &by);
+		if (m_FishState == FS_CAST) by += sinf(Clamp01(m_FishT / 0.45f) * 3.14159f) * 46.f;
+		by += 4.f;
+
+		// 처진 곡선 — 팽팽할수록 곧다
+		sag = (m_FishState == FS_REEL) ? (1.f - m_ReelTen) * 6.f : 14.f;
+		if (m_FishState == FS_CAST || m_FishState == FS_BITE) sag = 2.f;
 	}
-	else if (m_FishState == FS_CAUGHT)
-	{
-		// 낚은 물고기를 들어 올린다
-		tx = hx + ux * 8.f;
-		ty = hy + 40.f;
-	}
-
-	Seg(m_R, hx, hy, tx, ty, 2.0f, 0.22f, 0.14f, 0.07f, 1.f);
-	m_R->Ellipse(hx, hy, 1.6f, 1.6f, 6, 0.12f, 0.10f, 0.08f, 1.f);
-
-	float bx, by;
-
-	if (m_FishState == FS_CAUGHT)
-	{
-		// 줄 끝에 매달린 물고기
-		bx = tx;
-		by = ty - 14.f;
-		Seg(m_R, tx, ty, bx, by + 4.f, 0.8f, 0.80f, 0.80f, 0.74f, 0.7f);
-
-		float len = 6.f + KINDS[m_Landed.kind].shadow * 2.6f;
-		float sw = sinf(m_Time * 10.f) * 2.f;
-		m_R->Ellipse(bx + sw * 0.3f, by - len * 0.4f, len * 0.22f, len * 0.5f, 10, 0.40f, 0.44f, 0.42f, 1.f);
-		m_R->Tri(bx + sw - len * 0.2f, by - len * 0.95f, bx + sw + len * 0.2f, by - len * 0.95f, bx + sw * 0.6f,
-				 by - len * 0.75f, 0.32f, 0.36f, 0.34f, 1.f);
-		return;
-	}
-
-	ToScreen(m_BobX, m_BobY, &bx, &by);
-	if (m_FishState == FS_CAST) by += sinf(Clamp01(m_FishT / 0.45f) * 3.14159f) * 46.f;
-	by += 4.f;
-
-	// 줄은 처진 곡선 — 팽팽할수록 곧다
-	float sag = (m_FishState == FS_REEL) ? (1.f - m_ReelTen) * 6.f : 14.f;
-	if (m_FishState == FS_CAST) sag = 0.f;
 
 	float px = tx, py = ty;
 	for (int k = 1; k <= 10; ++k)
@@ -996,6 +1136,77 @@ void Game::DrawFishRod(float sx, float sy)
 		px = x;
 		py = y;
 	}
+}
+
+/* ---------- 3D 물고기 ---------- */
+
+void Game::FishLoadModels()
+{
+	static const char* const FILES[FISH_STYLE_COUNT] = { "Models/fish_carangiform.gsk", "Models/fish_anguilliform.gsk",
+														 "Models/fish_rigid.gsk" };
+	static const char* const CLIPS[FC_COUNT] = { "idle", "swim", "nibble", "bite", "struggle", "jump", "flop" };
+
+	for (int s = 0; s < FISH_STYLE_COUNT; ++s)
+	{
+		m_FishSet[s] = m_R->LoadSkin(FILES[s]);
+		for (int c = 0; c < FC_COUNT; ++c) m_FishClip[s][c] = (m_FishSet[s] >= 0) ? m_R->FindClip(m_FishSet[s], CLIPS[c]) : -1;
+	}
+
+	for (int k = 0; k < FISH_KIND_COUNT; ++k)
+	{
+		int set = m_FishSet[FISH_STYLE[k]];
+		m_FishSpecies[k] = (set >= 0) ? m_R->FindSpecies(set, FISH_KEY[k]) : -1;
+	}
+
+	char name[32];
+	for (int i = 0; i < 5; ++i)
+	{
+		sprintf_s(name, "fish_shadow_%d", i + 1);
+		m_FishShadowModel[i] = m_R->FindModel(name);
+	}
+}
+
+bool Game::DrawFish3D(int kind, float x, float y, float z, float yaw, int clip, float t, float cm, float alpha)
+{
+	if (kind < 0 || kind >= FISH_KIND_COUNT) return false;
+
+	int st = FISH_STYLE[kind];
+	int set = m_FishSet[st];
+	if (set < 0 || m_FishSpecies[kind] < 0) return false;
+
+	const Renderer::SkinSpecies* sp = m_R->Species(set, m_FishSpecies[kind]);
+	if (!sp) return false;
+
+	int c = m_FishClip[st][clip];
+	if (c < 0) c = m_FishClip[st][FC_IDLE];
+	if (c < 0) return false;
+
+	Renderer::SkinDraw d;
+	d.set = set;
+	d.partN = sp->partN;
+	for (int p = 0; p < sp->partN; ++p) d.parts[p] = sp->parts[p];
+	for (int k = 0; k < 10; ++k)
+		for (int n = 0; n < 4; ++n) d.tint[k][n] = sp->tint[k][n];
+
+	d.clipA = c;
+	d.tA = t;
+	d.clipB = -1;
+	d.tB = 0.f;
+	d.blend = 0.f;
+	d.x = x;
+	d.y = y;
+	d.z = z;
+	d.yaw = yaw;
+	d.scale = cm / 100.f * FISH_VIS;
+	d.width = 1.f;
+
+	float sx, sy;
+	ToScreen(x, y, &sx, &sy);
+	MeshTint(x, y, sx, sy, &d.mul, &d.addR, &d.addG, &d.addB);
+	d.alpha = alpha;
+
+	m_R->DrawSkinned(d);
+	return true;
 }
 
 // 머리 위 안내, 릴 게이지, 낚은 물고기 — HUD

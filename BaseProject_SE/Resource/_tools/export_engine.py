@@ -19,7 +19,10 @@ TILE_M = 2.0
 
 # 엔진에서 색만 바꿔 쓰는 재질 — 사람·짐승 단계에서 쓴다. 정적 모델은 0
 TINT_SLOTS = {"M_skin": 1, "M_hair": 2, "M_cloth_main": 3, "M_cloth_trim": 4, "M_cloth_accent": 5,
-              "M_fur_main": 6, "M_fur_second": 7, "M_fur_mark": 8, "M_eye": 9}
+              "M_fur_main": 6, "M_fur_second": 7, "M_fur_mark": 8, "M_eye": 9,
+              # 물고기 — 같은 열 칸을 나눠 쓴다 (몸·배·무늬·눈은 털 칸, 지느러미·포인트는 옷 칸)
+              "M_fish_main": 6, "M_fish_belly": 7, "M_fish_mark": 8, "M_fish_eye": 9, "M_fish_fin": 4,
+              "M_fish_accent": 5}
 
 # ---------------------------------------------------------------- glb 읽기
 
@@ -255,6 +258,13 @@ for group in ("props", "tools"):
 for name, v in housing["animated"].items():
     single(name, H + v["file"])   # 닫힌 자세 (바인드 포즈)
 single("fence_wood", H + "Modules/fence_wood.glb")
+
+# ----- 물고기 그림자 (낚시) — 수면 아래에 반투명으로 깐다. 크기 1~5
+# 원본은 보기 좋게 옆으로 늘어놓은 자리(translation)에 있어 바닥 중심으로 되돌린다
+for i in range(1, 6):
+    m = single(f"fish_shadow_{i}", f"Creatures/Fish/shadows/shadow_{i}.glb")
+    ps = [p for vs, *_ in m.tris for p, n in vs]
+    m.recenter((min(p[0] for p in ps) + max(p[0] for p in ps)) / 2, (min(p[1] for p in ps) + max(p[1] for p in ps)) / 2)
 
 # ----- 집 — 2×2 칸 (4m) = 엔진 2×2 타일. Blender 규약은 housing.py house_layout 과 같다
 EDGE = {"S": (0, -1), "N": (0, 1), "W": (-1, 0), "E": (1, 0)}
@@ -563,7 +573,7 @@ def write_skin(path, rig_rel, parts, species=()):
         f.write(struct.pack("<I", len(clips)))
         for cname, frames, fps, mats in clips:
             f.write(cname.encode("ascii")[:31].ljust(32, b"\0"))
-            loop = 0 if cname in ("pose_base", "attack", "jump", "turn_L90", "turn_R90", "turn_180", "death") else 1
+            loop = 0 if cname in ("pose_base", "attack", "jump", "turn_L90", "turn_R90", "turn_180", "death", "bite") else 1
             f.write(struct.pack("<IfI", frames, fps, loop))
             for fm in mats:
                 for m in fm:
@@ -586,7 +596,8 @@ def write_skin(path, rig_rel, parts, species=()):
             tt = [[0.0, 0.0, 0.0, 0.0] for _ in range(10)]
             for slot, pal in tints.items():
                 if slot in slots and pal:
-                    tt[slots[slot]] = hex_linear(pal) + [1.0]
+                    rgb = list(pal) if isinstance(pal, (list, tuple)) else hex_linear(pal)
+                    tt[slots[slot]] = rgb + [1.0]
             for t in tt:
                 f.write(struct.pack("<4f", *t))
     print(f"스킨 {os.path.basename(path)}: 본 {len(names)}, 클립 {[c[0] for c in clips]}, 파츠 {len(parts)}, 정점 {nv}")
@@ -597,6 +608,26 @@ def creature(family):
     parts = [(it["name"], f"Creatures/{family.capitalize()}/" + it["file"]) for items in d["slots"].values() for it in items]
     species = [(k, v.get("scale", 1.0), v["parts"], v.get("tints", {})) for k, v in d["species"].items()]
     return parts, species
+
+
+def fish_sets():
+    """물고기 — 헤엄 방식(anim_style)마다 리그가 달라 파일을 나눈다. 종 이름 = fish_data.json 의 key"""
+    d = json.load(open(os.path.join(RES, "Creatures", "Fish", "fish_data.json"), encoding="utf-8"))
+    out = {}
+    for f in d["fish"]:
+        parts, species = out.setdefault(f["anim_style"], ([], []))
+        pname = os.path.splitext(os.path.basename(f["mesh"]))[0]
+        if all(p[0] != pname for p in parts):
+            parts.append((pname, "Creatures/Fish/" + f["mesh"]))
+        # 종별 색은 완성본(examples)의 재질 색을 그대로 쓴다 — 물고기 색은 palette.json 에 없다
+        ejs, _ = load_glb("Creatures/Fish/" + f["example"])
+        tints = {}
+        for m in ejs.get("materials", []):
+            nm = m.get("name", "")
+            if nm.startswith("M_fish_") and nm in TINT_SLOTS:
+                tints[nm[2:]] = list(m.get("pbrMetallicRoughness", {}).get("baseColorFactor", [0.5, 0.5, 0.5, 1])[:3])
+        species.append((f["key"], 1.0, [pname], tints))
+    return out
 
 
 def human_parts():
@@ -614,3 +645,5 @@ if __name__ == "__main__":
     for fam in ("canine", "cervid", "feline"):
         p, sp = creature(fam)
         write_skin(os.path.join(mdir, f"{fam}.gsk"), f"Creatures/{fam.capitalize()}/{fam}_rig.glb", p, sp)
+    for style, (p, sp) in fish_sets().items():
+        write_skin(os.path.join(mdir, f"fish_{style}.gsk"), f"Creatures/Fish/fish_rig_{style}.glb", p, sp)
