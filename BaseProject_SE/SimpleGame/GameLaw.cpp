@@ -53,7 +53,7 @@ void Game::OpenArrestDialog(int guard)
 bool Game::ArrestOption(int i, const char** text) const
 {
 	static char bribe[64];
-	int price = m_Sim.BribePrice(m_Sim.PlayerCrime());
+	int price = m_Sim.BribePrice(m_Sim.PlayerCrime(), m_Sim.PlayerSentence());
 	sprintf_s(bribe, "뒷돈을 찔러 준다  (동전 %d)", price);
 
 	switch (i)
@@ -92,7 +92,7 @@ void Game::ArrestChoose(int pick, int guard)
 
 	if (pick == 2)
 	{
-		int price = m_Sim.BribePrice(m_Sim.PlayerCrime());
+		int price = m_Sim.BribePrice(m_Sim.PlayerCrime(), m_Sim.PlayerSentence());
 		float chance = g.trait[TR_GREED] / 100.f * 0.9f - g.trait[TR_DISCIPLINE] / 100.f * 0.35f;
 		if (chance < 0.05f) chance = 0.05f;
 
@@ -207,7 +207,7 @@ void Game::JailChoose(int pick)
 			return;
 		}
 
-		int price = m_Sim.BribePrice(m_Sim.PlayerCrime());
+		int price = m_Sim.BribePrice(m_Sim.PlayerCrime(), m_JailT);
 
 		if (m_Stats.coins < price)
 		{
@@ -388,7 +388,7 @@ void Game::DrawLawHud()
 		sprintf_s(buf, "간수: %s · %s", jn, m_Sim.JailerOnDuty() ? "근무 중" : "자리 비움");
 		m_F.DrawShadowed(-bw * 0.5f + 20.f, cy + 22.f, buf, 0.62f, 0.62f, 0.58f);
 
-		int price = m_Sim.BribePrice(m_Sim.PlayerCrime());
+		int price = m_Sim.BribePrice(m_Sim.PlayerCrime(), m_JailT);
 		sprintf_s(buf, "1  형기를 채운다 %s", m_JailServe ? "(×20 진행 중)" : "");
 		m_F.DrawShadowed(-bw * 0.5f + 20.f, cy - 4.f, buf, 0.90f, 0.88f, 0.80f);
 		sprintf_s(buf, "2  간수에게 뒷돈  (동전 %d / 가진 것 %d)", price, m_Stats.coins);

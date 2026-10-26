@@ -286,7 +286,7 @@ public:
 
 	bool JailerOnDuty() const;
 	void JailDoor(float* x, float* y) const;
-	int BribePrice(int crime) const;
+	int BribePrice(int crime, float minutesLeft) const;
 	void PayAgent(int i, int coins);
 	int CountPrisoners(int village = -1) const;
 	int CountWanted(int village = -1) const;

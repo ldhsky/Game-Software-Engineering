@@ -3359,9 +3359,11 @@ bool SimWorld::JailerOnDuty() const
 	return JailerOnDutyIn(m_PV);
 }
 
-int SimWorld::BribePrice(int crime) const
+// 뒷돈 — 죄의 무게에 남은 형기를 더한다. 남은 형기 20분마다 동전 한 닢
+int SimWorld::BribePrice(int crime, float minutesLeft) const
 {
-	return LawOf(crime).fine * 2 + 5;
+	if (minutesLeft < 0.f) minutesLeft = 0.f;
+	return LawOf(crime).fine * 2 + 5 + (int)(minutesLeft / 20.f);
 }
 
 void SimWorld::PlayerDeed(const char* text)
@@ -3890,7 +3892,7 @@ void SimWorld::JailTick(Agent& a)
 	if (m_Clock.minute % 60 == 0 && JailerOnDutyIn(v))
 	{
 		Agent& j = m_A[m_Jailer[v]];
-		int price = BribePrice(a.crime);
+		int price = BribePrice(a.crime, a.jailT);
 
 		if (a.wealth >= price)
 		{
