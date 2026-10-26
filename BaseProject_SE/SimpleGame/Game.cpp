@@ -1688,9 +1688,29 @@ void Game::DrawNpc(int i)
 		// 맞섰거나 짐승을 쳤다 — 방금 때린 순간이면 공격 동작
 		if (a.fxT > 0.15f && m_NpcAnim[i].attack <= 0.f) m_NpcAnim[i].attack = 0.9f;
 
-		if (!DrawHuman3D(m_NpcLook[i], m_NpcAnim[i], a.x, a.y, a.dirX, a.dirY))
+		// 물가에서 낚싯대를 드리운 사람 — 손에 든 것을 낚싯대로 바꾸고 기다리는 자세로
+		float bx = 0.f, by = 0.f;
+		bool fishing = m_Sim.FishingAt(i, &bx, &by) && m_HasRod;
+		HumanLook look = m_NpcLook[i];
+		m_NpcAnim[i].force = -1;
+		if (fishing)
+		{
+			NpcHoldRod(look);
+			m_NpcAnim[i].force = m_PClip[PC_HOLD];
+		}
+
+		Renderer::SkinDraw nd;
+		if (!DrawHuman3D(look, m_NpcAnim[i], a.x, a.y, a.dirX, a.dirY, &nd))
 			DrawHuman(*m_R, sx, sy, a.dirX, a.dirY, a.walk, a.moving, m_NpcStyle[i], lr, lg, lb,
 					  m_Time + a.id * 0.7f);
+		else if (fishing)
+			DrawNpcFishing(nd, bx, by);
+
+		// 잡은 물고기를 들고 간다 — 빼앗을 수 있다
+		if (!fishing && a.fishN > 0) DrawNpcCarry(i);
+
+		// 길들인 짐승이 곁을 따라온다
+		DrawNpcPet(i);
 	}
 
 	CharSetFog(0.f, 0.f, 0.f, 0.f);
@@ -3786,13 +3806,31 @@ void Game::HitNpc(int k, int dmg)
 	AddText(ax, ay, buf, 1.6f, 0.9f, 0.7f);
 	SpawnPuff(ax, ay, 0);
 
-	if (m_Sim.PlayerHit(k, (float)dmg))
+	bool killed = m_Sim.PlayerHit(k, (float)dmg);
+
+	if (killed)
 	{
 		AddText(ax, ay, "살해", 1.8f, 0.3f, 0.3f);
 
 		// 가진 것 일부가 떨어진다
 		int coins = 1 + rand() % 3;
 		for (int c = 0; c < coins; ++c) AddItem(ax, ay, IT_COIN, true);
+	}
+
+	// 물고기를 들고 가던 사람 — 맞으면 반쯤 떨어뜨리고, 쓰러지면 모두
+	int got[6];
+	int n = m_Sim.RobFish(k, killed, got, 6);
+	int kept = 0;
+	for (int f = 0; f < n; ++f)
+		if (FishGive(got[f])) ++kept;
+
+	if (n > 0)
+	{
+		char buf[128];
+		sprintf_s(buf, "%s에게서 물고기 %d마리를 빼앗았다.%s", m_Sim.At(k).name, n, kept < n ? " (가방이 가득 차 일부는 버렸다)" : "");
+		Toast(buf);
+		sprintf_s(buf, "물고기 +%d", kept);
+		AddText(ax, ay, buf, 0.6f, 1.3f, 1.5f);
 	}
 }
 

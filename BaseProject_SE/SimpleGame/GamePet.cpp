@@ -680,6 +680,58 @@ void Game::KeeperKey(unsigned char key)
 	}
 }
 
+/* ---------- 주민의 펫 ---------- */
+
+// 주인 뒤 한쪽 옆을 따라온다. 화면 밖에 있다 들어오면 바로 곁에 둔다
+void Game::DrawNpcPet(int i)
+{
+	const Agent& a = m_Sim.At(i);
+
+	if (a.pet < 0 || a.pet >= BK_COUNT)
+	{
+		m_NpcPetOn[i] = false;
+		return;
+	}
+
+	float gx = a.x - a.dirX * 0.9f + a.dirY * 0.45f;
+	float gy = a.y - a.dirY * 0.9f - a.dirX * 0.45f;
+	float& px = m_NpcPetX[i];
+	float& py = m_NpcPetY[i];
+
+	if (!m_NpcPetOn[i] || Dist(px, py, gx, gy) > 5.f)
+	{
+		px = gx;
+		py = gy;
+		m_NpcPetOn[i] = true;
+		m_NpcPetAnim[i] = AnimState();
+	}
+
+	float dx = gx - px, dy = gy - py, d = sqrtf(dx * dx + dy * dy);
+	float vx = 0.f, vy = 0.f;
+
+	if (d > 0.3f)
+	{
+		float sp = (d > 2.f) ? 6.f : 3.f;
+		float step = sp * m_FrameDt;
+		if (step > d) step = d;
+		vx = dx / d * sp;
+		vy = dy / d * sp;
+		px += dx / d * step;
+		py += dy / d * step;
+	}
+	else
+	{
+		// 서 있을 때는 주인과 같은 쪽을 본다
+		vx = a.dirX * 0.06f;
+		vy = a.dirY * 0.06f;
+	}
+
+	// 주인이 싸우면 같이 문다
+	if (a.fxT > 0.15f && m_NpcPetAnim[i].attack <= 0.f) m_NpcPetAnim[i].attack = 0.6f;
+
+	DrawCreature3D(a.pet, px, py, vx, vy, m_NpcPetAnim[i], 0.f);
+}
+
 /* ---------- 그리기 ---------- */
 
 // 짐승 모양 3D — 펫과 사육장 짐승. 숲의 짐승과 같은 종 모델을 쓴다

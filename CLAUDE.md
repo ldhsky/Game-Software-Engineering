@@ -389,6 +389,14 @@ J 를 누르고 있는 동안 창으로 찌른다 (`Game::SpearUpdate`, 사거�
 사육장은 `World::PlaceRanches` 가 마을마다 빈 땅을 찾아 울타리를 두른다. 문 앞 짐승지기(E)에게 사고·팔고·데려가고·맡긴다.
 사람 리그에 spear_thrust · fish_cast · fish_hold · fish_reel · fish_lift · throw_rope 클립이 있으면 자동으로 쓴다 (없으면 attack·idle).
 
+### 주민의 낚시·사냥
+
+`SimWorld` 의 GOAL_FISH · GOAL_HUNT. 주민마다 fishLike/fishSkill, huntLike/huntSkill (0..1, `SetHobbies`) —
+like 0 이면 하지 않는다. 낚시는 규율, 사냥은 용기가 높을수록 즐기고 잘한다. 어부·사냥꾼은 일로 한다.
+낚시 자리는 `FindFishSpots` 가 마을 격자 안 물가에서 미리 찾는다. 잡은 물고기는 들고 집으로 가져가 내려놓는다(돈·허기).
+들고 가는 동안 플레이어가 치면 반쯤, 죽이면 모두 빼앗는다(`RobFish`). 도둑 주민도 물고기를 노린다.
+길들인 짐승(pet)은 주인을 따라다니고 싸울 때 피해를 보탠다.
+
 ### 3D 모델
 
 `Resource/` 의 glb 를 `Resource/_tools/export_engine.py` 가 `SimpleGame/Models/models.gpk` 하나로 굳힌다

@@ -15,7 +15,8 @@ static const char* const WORLD_ID = "gsw-ldh";
 
 // 기계가 읽는 id. 화면에 쓰는 한국어 이름은 hello 의 labels 로 따로 보낸다.
 static const char* const GOAL_ID[GOAL_COUNT] = { "idle",	  "eat",  "sleep",		 "work",   "socialize", "trade",
-												 "seek_help", "flee", "investigate", "report", "defend", "confront", "steal", "arrest", "jailed", "journey" };
+												 "seek_help", "flee", "investigate", "report", "defend", "confront", "steal", "arrest", "jailed", "journey",
+												 "fish", "hunt" };
 static const char* const FACT_ID[FK_COUNT] = { "theft", "brawl", "arrest", "beast", "player" };
 static const char* const STATE_ID[5] = { "idle", "travel", "perform", "inside", "downed" };
 static const char* const NEED_ID[NEED_COUNT] = { "hunger", "fatigue", "safety", "money", "belonging", "meaning" };

@@ -114,6 +114,15 @@ struct Agent
 	unsigned int seed;
 	int tickSlot;
 
+	// 낚시·사냥 — 성격과 직업으로 정해지는 취미. like 0 이면 하지 않는다 (0..1)
+	float fishLike, fishSkill;
+	float huntLike, huntSkill;
+	int fishN;			// 들고 있는 물고기 수
+	int fishKind[6];	// 들고 있는 물고기 종류 (Fish.h 순서)
+	int fishSpot;		// 낚시 자리 번호. -1 없음
+	int carry;			// 1 이면 잡은 물고기를 집으로 가져가는 중
+	int pet;			// 길들인 짐승 (BeastKind). -1 없음
+
 	// 연출
 	char say[80];
 	float sayT;
@@ -228,6 +237,13 @@ public:
 
 	void SetDeficit(int i, bool on);
 
+	/* 주민의 낚시 (GameFish.cpp · Game::DrawNpc 가 부른다) */
+	// 지금 물가에서 낚싯대를 드리우고 있으면 찌 자리 (월드)
+	bool FishingAt(int i, float* bx, float* by) const;
+
+	// 플레이어가 물고기를 든 주민을 쳤다 — 떨어뜨린 물고기 종류를 out 에 담고 수를 돌려준다
+	int RobFish(int i, bool killed, int* out, int max);
+
 	/* 낚시 (GameFish.cpp 가 부른다) */
 	// 플레이어의 좋은 소문 — 둘레에서 본 사람부터 퍼진다. 악명은 오르지 않는다
 	void PlayerDeed(const char* text);
@@ -252,6 +268,7 @@ public:
 	void AddPlayerCrime(int crime);
 	void ClearPlayerCrime();
 	void SetPlayerJailed(bool on);
+
 
 	// 순찰병이 수배된 플레이어 앞에 섰다. 한 번 읽으면 지워진다.
 	bool TakeArrestRequest(int* guard);
@@ -359,6 +376,16 @@ private:
 	int LatestRumor(const Agent& a) const;
 
 	bool TravelTo(Agent& a, float x, float y);
+
+	/* 낚시·사냥 */
+	void FindFishSpots(World& w);
+	void SetHobbies(Agent& a);
+	int PickFishSpot(const Agent& a);
+	void FishTick(Agent& a);
+	void HuntTick(Agent& a);
+	bool CarryHome(Agent& a);
+	void DeliverFish(Agent& a);
+	void AddCatch(Agent& a, int kind);
 	bool PickNear(int v, float cx, float cy, float r, float* ox, float* oy);
 	bool PickForest(int v, float* ox, float* oy);
 	int HereOf(const Agent& a) const { return a.at >= 0 ? a.at : a.village; }
@@ -408,6 +435,13 @@ private:
 	int m_EventSeq = 0;
 
 	float m_GateX[VILLAGE_MAX][4], m_GateY[VILLAGE_MAX][4];
+
+	// 낚시 자리 — 마을 격자 안, 물에 닿은 빈 칸. (x, y) 에 서서 (bx, by) 에 찌를 던진다
+	static const int FISH_SPOTS = 24;
+	float m_SpotX[VILLAGE_MAX][FISH_SPOTS], m_SpotY[VILLAGE_MAX][FISH_SPOTS];
+	float m_SpotBX[VILLAGE_MAX][FISH_SPOTS], m_SpotBY[VILLAGE_MAX][FISH_SPOTS];
+	int m_SpotHab[VILLAGE_MAX][FISH_SPOTS];
+	int m_SpotN[VILLAGE_MAX] = {};
 
 	float m_DoorX[MAX_DOORS], m_DoorY[MAX_DOORS];
 	int m_DoorN = 0;

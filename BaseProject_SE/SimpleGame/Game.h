@@ -341,6 +341,11 @@ private:
 	void FishRodTip(float sx, float sy, float* hx, float* hy, float* tx, float* ty);
 	void FishHangPos(float* x, float* y, float* z);
 	float FishCastK() const;
+	bool FishGive(int kind);
+	void NpcHoldRod(HumanLook& look) const;
+	void DrawNpcFishing(const Renderer::SkinDraw& d, float bx, float by);
+	void DrawNpcCarry(int i);
+	void DrawNpcPet(int i);
 	void DrawFishWater();
 	void DrawFishRod(float sx, float sy);
 	void DrawFishHud();
@@ -553,6 +558,13 @@ private:
 	int m_FishSpecies[FISH_KIND_COUNT] = {};
 	int m_FishClip[FISH_STYLE_COUNT][FC_COUNT] = {};
 	int m_FishShadowModel[5] = { -1, -1, -1, -1, -1 };
+	int m_WeaponPart[8] = { -1, -1, -1, -1, -1, -1, -1, -1 };	// 손에 드는 파츠 — 낚싯대로 바꿀 때 뺀다
+	int m_RodPart = -1;
+
+	// 주민이 길들인 짐승 — 주인 곁을 따라온다 (그리기 전용)
+	float m_NpcPetX[SimWorld::MAX_AGENTS] = {}, m_NpcPetY[SimWorld::MAX_AGENTS] = {};
+	bool m_NpcPetOn[SimWorld::MAX_AGENTS] = {};
+	AnimState m_NpcPetAnim[SimWorld::MAX_AGENTS];
 	float m_FishJumpT = 0.f;	// 릴 감는 중 물 위로 튀어 오른 남은 시간
 	float m_FishSpawnT = 0.f;
 	FishCatch m_Bag[FISH_BAG_MAX] = {};

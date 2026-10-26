@@ -4,6 +4,9 @@
 #include "Actors.h"
 #include "Char.h"
 #include "World.h"
+#include "Fish.h"
+
+#include <algorithm>
 
 #include <cmath>
 #include <cstdio>
@@ -38,7 +41,7 @@ static const RoleDef ROLES[ROLE_COUNT] = {
 static const char* TRAIT_KR[TRAIT_COUNT] = { "탐욕", "신심", "용기", "연민", "규율", "호기심", "의심" };
 static const char* NEED_KR[NEED_COUNT] = { "허기", "피로", "불안", "돈", "소속감", "의미" };
 static const char* GOAL_KR[GOAL_COUNT] = { "쉬는 중", "식사", "잠",	  "일",	"이야기",	 "거래",
-										   "치료",	  "도망", "탐색", "기도", "짐승과 맞섬", "플레이어와 맞섬", "도둑질", "체포", "수감", "여행" };
+										   "치료",	  "도망", "탐색", "기도", "짐승과 맞섬", "플레이어와 맞섬", "도둑질", "체포", "수감", "여행", "낚시", "사냥" };
 static const char* FACTION_KR[FACTION_COUNT] = { "환산 길드", "교회", "마을", "채무자" };
 static const char* BUILD_KR[4] = { "마름", "보통", "다부짐", "풍채" };
 static const char* AGE_KR[3] = { "아이", "어른", "노인" };
@@ -229,6 +232,7 @@ static const char* KID_BARK[GOAL_COUNT] = {
 	"심심해~",		 "배고파!",		 "졸려…",	"놀러 가자!",	"같이 놀 사람!",	 "심부름 가야지.",
 	"아파…",		 "엄마!!",		 "저기 뭐지?", "기도하러 가야 돼.", "늑대 무서워…", "나쁜 사람!",
 	"…",			 "…",			 "잘못했어요…",	 "놀러 갔다 올게!",
+	"물고기 잡으러 가자!", "…",
 };
 
 // 목표를 시작할 때 가끔 혼잣말을 한다. 유머는 인간 쪽에만 (WORLD.md 8절)
@@ -249,6 +253,8 @@ static const char* BARK[GOAL_COUNT][2] = {
 	{ "규칙은 규칙이오.", "거기 서시오!" },
 	{ "억울하오!", "알았소, 알았소." },
 	{ "이웃 마을에 다녀오겠소.", "길 떠날 채비를 해야지." },
+	{ "물때가 좋군. 낚싯대 챙겨야지.", "오늘은 뭐가 물려나." },
+	{ "숲에 덫을 놓으러 가야지.", "길들일 놈 하나 찾아볼까." },
 };
 
 static const char* WORK_BARK[ROLE_COUNT] = {
@@ -394,6 +400,9 @@ void SimWorld::Init(World& w, unsigned int seed)
 	for (int v = 0; v < VILLAGE_MAX; ++v) MakeGenerated(v);
 	AssignHomes();
 	MakeBonds();
+
+	FindFishSpots(w);
+	for (int i = 0; i < m_Count; ++i) SetHobbies(m_A[i]);
 
 	// 감옥 문과 간수 — 마을마다
 	for (int b = 0; b < m_DoorN; ++b)
@@ -1299,6 +1308,19 @@ float SimWorld::Score(const Agent& a, int goal) const
 		s = JourneyScore(a);
 		break;
 
+	case GOAL_FISH:
+		// 낚시를 좋아하는 사람만. 배고프거나 무료하면 더 자주 간다
+		if (a.fishLike > 0.f && a.fishN < 4 && h >= 5 && h < 20 && a.at == a.village && m_SpotN[a.village] > 0)
+			s = a.fishLike * (0.28f + 0.25f * Curve(a.need[ND_HUNGER], 40.f, 12.f) + 0.2f * Curve(a.need[ND_MEANING], 45.f, 12.f));
+		break;
+
+	case GOAL_HUNT:
+		// 짐승을 길들이려는 사람 — 용감한 어른, 아직 데리고 다니는 짐승이 없을 때. 낮에만
+		if (a.huntLike > 0.f && a.pet < 0 && a.age != AGE_CHILD && h >= 6 && h < 18 && a.hp > a.maxHp * 0.7f &&
+			a.at == a.village)
+			s = a.huntLike * (0.22f + 0.25f * Curve(a.need[ND_MEANING], 45.f, 12.f) + 0.15f * Curve(a.need[ND_MONEY], 55.f, 15.f));
+		break;
+
 	case GOAL_IDLE:
 		s = 0.16f;
 		break;
@@ -1309,7 +1331,8 @@ float SimWorld::Score(const Agent& a, int goal) const
 
 	// 방금 한 일은 덜 고른다. 생존과 직결된 목표는 예외다.
 	if (goal == GOAL_SOCIALIZE || goal == GOAL_TRADE_GOODS || goal == GOAL_INVESTIGATE || goal == GOAL_REPORT ||
-		goal == GOAL_IDLE || goal == GOAL_DEFEND || goal == GOAL_STEAL || goal == GOAL_ARREST)
+		goal == GOAL_IDLE || goal == GOAL_DEFEND || goal == GOAL_STEAL || goal == GOAL_ARREST || goal == GOAL_FISH ||
+		goal == GOAL_HUNT)
 		s *= (1.f - a.recent[goal]);
 
 	return s < 0.f ? 0.f : s;
@@ -1373,6 +1396,355 @@ void SimWorld::ReactToThreat(Agent& a)
 	if (sf < cur && sd < cur) return;
 
 	BeginGoal(a, (sd > sf) ? GOAL_DEFEND : GOAL_FLEE);
+}
+
+/* ---------- 낚시·사냥 ---------- */
+
+// 낚시 자리를 미리 찾아 둔다 — 마을 격자 안에서 물에 닿은 빈 칸. 가까운 것부터, 서로 세 칸 넘게 떨어지게
+void SimWorld::FindFishSpots(World& w)
+{
+	struct Cand
+	{
+		int x, y, k;
+		float d;
+	};
+
+	static const int DX[4] = { 1, -1, 0, 0 };
+	static const int DY[4] = { 0, 0, 1, -1 };
+
+	for (int v = 0; v < VILLAGE_MAX; ++v)
+	{
+		const SimNav& nav = m_Nav[v];
+		const Village& vi = World_Village(v);
+		int cx = (int)vi.x, cy = (int)vi.y;
+		std::vector<Cand> c;
+
+		m_SpotN[v] = 0;
+
+		for (int y = -40; y <= 40; ++y)
+		{
+			for (int x = -40; x <= 40; ++x)
+			{
+				int tx = cx + x, ty = cy + y;
+				if (x * x + y * y > 40 * 40 || !nav.Inside(tx, ty) || nav.Blocked(tx, ty)) continue;
+				if (w.G(tx, ty) == G_WATER) continue;
+
+				// 두 칸 넘게 물이 이어지는 쪽 — 찌를 던질 곳
+				for (int k = 0; k < 4; ++k)
+				{
+					if (w.G(tx + DX[k], ty + DY[k]) != G_WATER || w.G(tx + 2 * DX[k], ty + 2 * DY[k]) != G_WATER) continue;
+
+					Cand cd = { tx, ty, k, sqrtf((float)(x * x + y * y)) };
+					c.push_back(cd);
+					break;
+				}
+			}
+		}
+
+		std::sort(c.begin(), c.end(), [](const Cand& a, const Cand& b) { return a.d < b.d; });
+
+		for (size_t i = 0; i < c.size() && m_SpotN[v] < FISH_SPOTS; ++i)
+		{
+			bool near = false;
+			for (int s = 0; s < m_SpotN[v] && !near; ++s)
+				near = Dist((float)c[i].x, (float)c[i].y, m_SpotX[v][s], m_SpotY[v][s]) < 3.f;
+			if (near) continue;
+
+			int n = m_SpotN[v]++;
+			m_SpotX[v][n] = (float)c[i].x;
+			m_SpotY[v][n] = (float)c[i].y;
+			m_SpotBX[v][n] = c[i].x + DX[c[i].k] * 2.2f;
+			m_SpotBY[v][n] = c[i].y + DY[c[i].k] * 2.2f;
+
+			// 사는 물 — 늪가, 마을 연못, 바깥 호수
+			int hab = FH_LAKE;
+			for (int yy = -3; yy <= 3 && hab == FH_LAKE; ++yy)
+				for (int xx = -3; xx <= 3; ++xx)
+					if (w.G(c[i].x + xx, c[i].y + yy) == G_MARSH)
+					{
+						hab = FH_MARSH;
+						break;
+					}
+
+			if (hab == FH_LAKE && World_VillageAt((float)c[i].x, (float)c[i].y) >= 0) hab = FH_POND;
+			m_SpotHab[v][n] = hab;
+		}
+	}
+}
+
+// 취미 — 성격과 직업으로 정한다. 하지 않는 사람, 자주 하는 사람, 잘하는 사람이 갈린다
+void SimWorld::SetHobbies(Agent& a)
+{
+	float disc = a.trait[TR_DISCIPLINE] / 100.f;
+	float cour = a.trait[TR_COURAGE] / 100.f;
+	bool kid = (a.age == AGE_CHILD), old = (a.age == AGE_ELDER);
+
+	// 낚시 — 참을성(규율) 있는 사람이 즐기고 잘한다. 셋 중 하나는 아예 하지 않는다
+	a.fishLike = 0.f;
+	a.fishSkill = Clampf(0.15f + 0.45f * disc + 0.3f * Rnd() + (old ? 0.1f : 0.f), 0.f, 1.f);
+	if (Rnd() > 0.35f) a.fishLike = Clampf((0.15f + 0.6f * Rnd()) * (0.5f + 0.5f * disc + (old ? 0.3f : 0.f)), 0.f, 1.f);
+
+	if (a.role == ROLE_FISHER)
+	{
+		a.fishLike = 0.9f;
+		a.fishSkill = 0.75f + 0.25f * Rnd();
+	}
+	if (a.role == ROLE_GUARD || a.role == ROLE_JAILER) a.fishLike *= 0.3f;
+	if (kid) a.fishSkill *= 0.6f;
+
+	// 사냥(길들이기) — 용감한 어른만. 절반은 관심이 없다
+	a.huntLike = 0.f;
+	a.huntSkill = Clampf(0.1f + 0.5f * cour + 0.3f * Rnd(), 0.f, 1.f);
+	if (!kid && cour > 0.35f && Rnd() > 0.5f) a.huntLike = Clampf((0.15f + 0.6f * Rnd()) * cour, 0.f, 1.f);
+
+	if (a.role == ROLE_HUNTER)
+	{
+		a.huntLike = 0.85f;
+		a.huntSkill = 0.7f + 0.3f * Rnd();
+	}
+	if (a.role == ROLE_SHEPHERD && !kid)
+	{
+		if (a.huntLike < 0.4f) a.huntLike = 0.4f;
+		if (a.huntSkill < 0.5f) a.huntSkill = 0.5f;
+	}
+
+	a.fishN = 0;
+	a.fishSpot = -1;
+	a.carry = 0;
+	a.pet = -1;
+}
+
+// 낚시 자리 — 셋을 뽑아 집에서 가장 가까운 것. 다른 사람이 쓰고 있는 자리는 피한다
+int SimWorld::PickFishSpot(const Agent& a)
+{
+	int v = HereOf(a);
+	int n = m_SpotN[v];
+	if (n <= 0) return -1;
+
+	int best = -1;
+	float bd = 1e9f;
+
+	for (int t = 0; t < 3; ++t)
+	{
+		int s = (int)(Rnd() * n) % n;
+		bool used = false;
+
+		for (int j = 0; j < m_Count && !used; ++j)
+		{
+			const Agent& o = m_A[j];
+			used = (j != a.id && o.alive && o.fishSpot == s && (o.goal == GOAL_FISH || (o.goal == GOAL_WORK && o.role == ROLE_FISHER)));
+		}
+		if (used) continue;
+
+		float d = Dist(a.homeX, a.homeY, m_SpotX[v][s], m_SpotY[v][s]);
+		if (d < bd)
+		{
+			bd = d;
+			best = s;
+		}
+	}
+
+	return best;
+}
+
+// 물가에서 1분 — 솜씨가 좋을수록 자주, 귀한 것도 낚는다
+void SimWorld::FishTick(Agent& a)
+{
+	if (a.carry) return;
+
+	int v = HereOf(a);
+	if (a.fishSpot < 0 || a.fishSpot >= m_SpotN[v]) return;
+	if (Dist(a.x, a.y, m_SpotX[v][a.fishSpot], m_SpotY[v][a.fishSpot]) > 1.6f) return;
+
+	// 물을 바라본다
+	float dx = m_SpotBX[v][a.fishSpot] - a.x, dy = m_SpotBY[v][a.fishSpot] - a.y;
+	float d = sqrtf(dx * dx + dy * dy);
+	if (d > 0.01f)
+	{
+		a.dirX = dx / d;
+		a.dirY = dy / d;
+	}
+
+	a.need[ND_MEANING] -= 0.4f;
+	if (Rnd() > 0.012f + 0.05f * a.fishSkill) return;
+
+	// 무엇이 물었나 — 이 물·이 시각에 나오는 것. 솜씨 좋은 사람은 귀한 것을 더 자주 낚는다
+	int h = m_Clock.Hour();
+	int tb = (h < 6 || h >= 19) ? FT_NIGHT : FT_DAY;
+	int hab = m_SpotHab[v][a.fishSpot];
+	float sum = 0.f, wgt[FISH_KIND_COUNT];
+
+	for (int k = 0; k < FISH_KIND_COUNT; ++k)
+	{
+		const FishKind& K = FishKindAt(k);
+		wgt[k] = ((K.habitat & hab) && (K.time & tb)) ? K.weight * (K.weight <= 2.f ? 0.4f + 1.6f * a.fishSkill : 1.f) : 0.f;
+		sum += wgt[k];
+	}
+
+	if (sum <= 0.f) return;
+
+	float r = Rnd() * sum;
+	int kind = 0;
+	for (int k = 0; k < FISH_KIND_COUNT; ++k)
+	{
+		r -= wgt[k];
+		if (r <= 0.f)
+		{
+			kind = k;
+			break;
+		}
+	}
+
+	AddCatch(a, kind);
+
+	int cap = 2 + (int)(a.fishSkill * 4.f);
+	if (a.fishN >= cap || a.fishN >= 6) a.actTimer = 0.f;
+}
+
+void SimWorld::AddCatch(Agent& a, int kind)
+{
+	if (a.fishN >= 6) return;
+
+	a.fishKind[a.fishN++] = kind;
+
+	const FishKind& K = FishKindAt(kind);
+	char buf[96];
+
+	if (K.weight <= 2.f)
+	{
+		Say(a, (a.age == AGE_CHILD) ? "우와! 엄청 큰 거 잡았다!" : "이런 대물이!");
+		sprintf_s(buf, "귀한 %s%s 낚았다", K.name, ObjParticle(K.name));
+		Log(a, buf);
+	}
+	else if (Rnd() < 0.35f)
+		Say(a, (a.age == AGE_CHILD) ? "잡았다!" : (a.fishSkill > 0.7f ? "옳지, 또 한 마리." : "어이쿠, 물었다!"));
+}
+
+// 잡은 물고기를 집으로 — 집에 들어가면 내려놓는다 (PerformTick)
+bool SimWorld::CarryHome(Agent& a)
+{
+	a.carry = 1;
+	a.wantInside = true;
+	a.actTimer = 6.f;
+	a.goalLeft = 120.f;
+
+	if (Rnd() < 0.4f) Say(a, (a.fishN >= 3) ? "오늘은 풍어로군!" : "저녁거리는 됐다.");
+
+	if (!TravelTo(a, a.homeX, a.homeY))
+	{
+		a.carry = 0;
+		a.wantInside = false;
+		return false;
+	}
+
+	return true;
+}
+
+void SimWorld::DeliverFish(Agent& a)
+{
+	int value = 0;
+	bool rare = false;
+
+	for (int k = 0; k < a.fishN; ++k)
+	{
+		const FishKind& K = FishKindAt(a.fishKind[k]);
+		value += K.price;
+		if (K.weight <= 2.f) rare = true;
+	}
+
+	// 반은 식구가 먹고 반은 내다 판다
+	a.wealth += value / 2 + 1;
+	a.need[ND_HUNGER] = Clampf(a.need[ND_HUNGER] - 8.f * a.fishN, 0.f, 100.f);
+	a.need[ND_MONEY] = Clampf(a.need[ND_MONEY] - value * 0.3f, 0.f, 100.f);
+
+	if (a.fishN >= 3 || rare)
+	{
+		char buf[96];
+		sprintf_s(buf, "물고기 %d마리를 집에 가져왔다", a.fishN);
+		Log(a, buf);
+	}
+
+	a.fishN = 0;
+	a.carry = 0;
+}
+
+// 숲에서 1분 — 덫을 놓고 기다린다. 솜씨가 좋을수록 잘 잡고, 사나운 짐승도 길들인다
+void SimWorld::HuntTick(Agent& a)
+{
+	if (a.pet >= 0)
+	{
+		if (a.goal == GOAL_HUNT) a.actTimer = 0.f;
+		return;
+	}
+
+	a.need[ND_MEANING] -= 0.5f;
+
+	// 서툴면 가끔 물린다
+	if (Rnd() < 0.004f * (1.f - a.huntSkill))
+	{
+		a.hp -= 6.f;
+		Say(a, "아얏! 물렸다!");
+	}
+
+	if (Rnd() > 0.003f + 0.012f * a.huntSkill) return;
+
+	float pw = 0.1f * a.huntSkill * a.huntSkill, ww = 0.25f * a.huntSkill;
+	float r = Rnd();
+	int kind = BK_FOX;
+
+	if (r < pw)
+		kind = BK_PANTHER;
+	else if (r < pw + ww)
+		kind = BK_WOLF;
+	else if (r < pw + ww + 0.35f)
+		kind = BK_DEER;
+
+	a.pet = kind;
+	Say(a, "옳지, 착하지. 오늘부터 우리 식구다.");
+
+	char buf[96];
+	sprintf_s(buf, "%s%s 붙잡아 길들였다", BeastName(kind), ObjParticle(BeastName(kind)));
+	Log(a, buf);
+
+	if (a.goal == GOAL_HUNT) a.actTimer = 0.f;
+}
+
+bool SimWorld::FishingAt(int i, float* bx, float* by) const
+{
+	if (i < 0 || i >= m_Count) return false;
+
+	const Agent& a = m_A[i];
+	bool fishing = (a.goal == GOAL_FISH || (a.goal == GOAL_WORK && a.role == ROLE_FISHER));
+	if (!fishing || a.carry || a.state != ST_PERFORM || a.fishSpot < 0) return false;
+
+	int v = HereOf(a);
+	if (a.fishSpot >= m_SpotN[v]) return false;
+	if (Dist(a.x, a.y, m_SpotX[v][a.fishSpot], m_SpotY[v][a.fishSpot]) > 1.6f) return false;
+
+	*bx = m_SpotBX[v][a.fishSpot];
+	*by = m_SpotBY[v][a.fishSpot];
+	return true;
+}
+
+// 맞은 사람은 반쯤 물고기를 떨어뜨리고, 쓰러지면 모두 떨어뜨린다
+int SimWorld::RobFish(int i, bool killed, int* out, int max)
+{
+	if (i < 0 || i >= m_Count) return 0;
+
+	Agent& a = m_A[i];
+	if (a.fishN <= 0) return 0;
+	if (!killed && Rnd() > 0.5f) return 0;
+
+	int n = 0;
+	while (a.fishN > 0 && n < max) out[n++] = a.fishKind[--a.fishN];
+
+	a.carry = 0;
+	if (n > 0 && !killed) Say(a, "내 물고기!");
+
+	char buf[96];
+	sprintf_s(buf, "플레이어에게 물고기 %d마리를 빼앗겼다", n);
+	Log(a, buf);
+	return n;
 }
 
 /* ---------- 목표 시작 ---------- */
@@ -1537,6 +1909,7 @@ void SimWorld::BeginGoal(Agent& a, int goal)
 	a.goal = goal;
 	a.target = -1;
 	a.patrol = 0;
+	a.carry = 0;	// 들고 있던 물고기는 다음에 집에 들어갈 때 내려놓는다
 	a.path.clear();
 	a.moving = false;
 	a.wantInside = false;
@@ -1594,12 +1967,44 @@ void SimWorld::BeginGoal(Agent& a, int goal)
 			PlaceOf(a, place, &gx, &gy);
 			dur = 15.f + Rnd() * 15.f;
 		}
+		else if (a.role == ROLE_FISHER && (a.fishSpot = PickFishSpot(a)) >= 0)
+		{
+			// 어부의 일 — 물가에서 낚시. 잡은 것은 집으로 가져간다
+			gx = m_SpotX[HereOf(a)][a.fishSpot];
+			gy = m_SpotY[HereOf(a)][a.fishSpot];
+			dur = 90.f + Rnd() * 60.f;
+			total = dur + 120.f;
+		}
 		else
 		{
 			PlaceOf(a, rd.workPlace, &gx, &gy);
 			dur = 90.f + Rnd() * 60.f;
 			total = dur + 120.f;
 		}
+		break;
+
+	case GOAL_FISH:
+		a.fishSpot = PickFishSpot(a);
+
+		if (a.fishSpot < 0)
+		{
+			goal = GOAL_IDLE;
+			a.goal = GOAL_IDLE;
+			PickNear(HereOf(a), a.x, a.y, 4.f, &gx, &gy);
+			dur = 10.f;
+			break;
+		}
+
+		gx = m_SpotX[HereOf(a)][a.fishSpot];
+		gy = m_SpotY[HereOf(a)][a.fishSpot];
+		dur = 50.f + Rnd() * 70.f;
+		total = dur + 90.f;
+		break;
+
+	case GOAL_HUNT:
+		PlaceOf(a, PL_FOREST, &gx, &gy);
+		dur = 60.f + Rnd() * 60.f;
+		total = dur + 120.f;
 		break;
 
 	case GOAL_SOCIALIZE:
@@ -1883,6 +2288,9 @@ void SimWorld::PerformTick(Agent& a)
 {
 	const RoleDef& rd = RoleOf(a.role);
 
+	// 집에 들어오면 들고 다니던 물고기를 내려놓는다
+	if (a.fishN > 0 && a.state == ST_INSIDE && Dist(a.x, a.y, a.homeX, a.homeY) < 1.6f) DeliverFish(a);
+
 	switch (a.goal)
 	{
 	case GOAL_EAT:
@@ -1910,6 +2318,18 @@ void SimWorld::PerformTick(Agent& a)
 			a.wealth += (int)a.wageAcc;
 			a.wageAcc -= (int)a.wageAcc;
 		}
+
+		// 어부는 물가에서 낚고, 사냥꾼은 숲에서 가끔 짐승을 길들인다
+		if (a.role == ROLE_FISHER) FishTick(a);
+		if (a.role == ROLE_HUNTER && a.pet < 0) HuntTick(a);
+		break;
+
+	case GOAL_FISH:
+		FishTick(a);
+		break;
+
+	case GOAL_HUNT:
+		HuntTick(a);
 		break;
 
 	case GOAL_SOCIALIZE:
@@ -2032,6 +2452,11 @@ bool SimWorld::NextStop(Agent& a)
 
 void SimWorld::FinishPerform(Agent& a)
 {
+	// 낚시를 마쳤다 — 잡은 게 있으면 집으로 가져간다
+	if ((a.goal == GOAL_FISH || (a.goal == GOAL_WORK && a.role == ROLE_FISHER)) && !a.carry && a.fishN > 0 &&
+		a.state == ST_PERFORM && CarryHome(a))
+		return;
+
 	if (a.goal == GOAL_JOURNEY)
 	{
 		JourneyNext(a);
@@ -2304,6 +2729,11 @@ void SimWorld::FightTick(Agent& a, float dt, Beasts& beasts)
 	if (a.role == ROLE_GUARD) bonus = 5.f;
 	if (a.role == ROLE_HUNTER) bonus = 4.f;
 	if (a.role == ROLE_SMITH || a.role == ROLE_WOODSMAN || a.role == ROLE_MINER) bonus = 3.f;
+
+	// 길들인 짐승이 같이 문다
+	if (a.pet == BK_WOLF) bonus += 3.f;
+	if (a.pet == BK_PANTHER) bonus += 5.f;
+	if (a.pet == BK_FOX) bonus += 1.f;
 
 	int dmg = (int)(3.f + a.vigor * 0.07f + bonus + Rnd() * 3.f);
 
@@ -2858,13 +3288,13 @@ int SimWorld::PickMark(const Agent& a) const
 	for (int j = 0; j < m_Count; ++j)
 	{
 		const Agent& b = m_A[j];
-		if (j == a.id || !Targetable(j) || b.held || b.wealth < 15 || b.at != a.at) continue;
+		if (j == a.id || !Targetable(j) || b.held || (b.wealth < 15 && b.fishN == 0) || b.at != a.at) continue;
 		if (b.role == ROLE_GUARD || b.role == ROLE_JAILER || b.goal == GOAL_JAILED) continue;
 
 		float d = Dist(a.x, a.y, b.x, b.y);
 		if (d > 25.f) continue;
 
-		float v = b.wealth - d * 2.f;
+		float v = b.wealth + b.fishN * 8.f - d * 2.f;
 
 		if (v > bv)
 		{
@@ -2981,10 +3411,14 @@ void SimWorld::DoTheft(Agent& a)
 	if (amt < 3) amt = 3;
 	if (amt > 20) amt = 20;
 	if (amt > v.wealth) amt = v.wealth;
-	if (amt <= 0) return;
+	if (amt <= 0 && v.fishN == 0) return;
+	if (amt < 0) amt = 0;
 
 	v.wealth -= amt;
 	a.wealth += amt;
+
+	// 들고 가던 물고기도 채 간다
+	while (v.fishN > 0 && a.fishN < 6) a.fishKind[a.fishN++] = v.fishKind[--v.fishN];
 	a.need[ND_MONEY] = Clampf(a.need[ND_MONEY] - 30.f, 0.f, 100.f);
 
 	// 목격자 — 가까이 밖에 있던 사람
@@ -3891,6 +4325,18 @@ int SimWorld::BuildLines(int i, bool full, char (*buf)[192], int max) const
 		sprintf_s(buf[n++], "%s", line);
 	}
 
+	// 취미 — 길들인 짐승, 낚시, 사냥 중 하나
+	if (full && n < max)
+	{
+		if (a.pet >= 0)
+			sprintf_s(buf[n++], kid ? "이 %s 내가 키워! 착하지?" : "이 %s는 내가 길들였소. 꽤 쓸 만하지.", BeastName(a.pet));
+		else if (a.fishLike > 0.5f)
+			sprintf_s(buf[n++], "%s", kid ? "나 낚시 좋아해! 물고기 잡는 거 재밌어."
+										  : (a.fishSkill > 0.7f ? "낚시라면 마을에서 나만 한 사람이 없소." : "낚시를 즐기오. 솜씨는… 묻지 마시오."));
+		else if (a.huntLike > 0.5f)
+			sprintf_s(buf[n++], "%s", a.huntSkill > 0.7f ? "짐승 길들이는 데는 자신 있소." : "언젠가 늑대 한 마리 길들여 보고 싶소.");
+	}
+
 	// 지금 하는 일
 	if (n < max)
 	{
@@ -3960,6 +4406,17 @@ int SimWorld::BuildLines(int i, bool full, char (*buf)[192], int max) const
 			break;
 		case GOAL_JAILED:
 			sprintf_s(buf[n++], "%s", kid ? "잘못했어요…" : "억울하오. 나는 그냥…");
+			break;
+		case GOAL_FISH:
+			if (a.carry || a.fishN > 0)
+				sprintf_s(buf[n++], kid ? "물고기 %d마리 잡았어! 엄마 보여줄 거야!" : "%d마리 낚았소. 집에 가져가는 길이오.", a.fishN);
+			else
+				sprintf_s(buf[n++], "%s", kid ? "물고기 잡는 중이야. 쉿, 도망가!"
+											  : (a.fishSkill > 0.7f ? "오늘도 대물을 노리오. 이 물은 내가 잘 알지." : "낚시 중이오. 잘 낚이진 않지만."));
+			break;
+		case GOAL_HUNT:
+			sprintf_s(buf[n++], "%s", a.huntSkill > 0.7f ? "숲에 덫을 놓으러 가오. 짐승 길들이는 데는 자신 있소."
+														: "짐승 한 마리 길들여 볼까 하오. 쉽진 않겠지만.");
 			break;
 		case GOAL_JOURNEY:
 			if (a.at != a.village)

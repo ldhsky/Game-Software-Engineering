@@ -1205,6 +1205,89 @@ void Game::FishLoadModels()
 		sprintf_s(name, "fish_shadow_%d", i + 1);
 		m_FishShadowModel[i] = m_R->FindModel(name);
 	}
+
+	// 손에 드는 파츠 — 주민이 낚싯대를 들 때 빼고 바꾼다
+	static const char* const WEAPONS[8] = { "weapon_sword", "weapon_axe",	"weapon_dagger", "weapon_spear",
+											"weapon_staff", "weapon_torch", "weapon_hammer", "weapon_fishing_rod" };
+	for (int i = 0; i < 8; ++i) m_WeaponPart[i] = (m_HumanSet >= 0) ? m_R->FindSkinPart(m_HumanSet, WEAPONS[i]) : -1;
+	m_RodPart = m_WeaponPart[7];
+}
+
+/* ---------- 주민의 낚시 ---------- */
+
+// 가방에 물고기 한 마리 — 크기는 그 종류 범위 안에서. 자리가 없으면 false
+bool Game::FishGive(int kind)
+{
+	if (kind < 0 || kind >= FISH_KIND_COUNT || m_BagN >= FISH_BAG_MAX) return false;
+
+	const FishKind& K = KINDS[kind];
+	m_Bag[m_BagN].kind = kind;
+	m_Bag[m_BagN].cm = K.minCm + (K.maxCm - K.minCm) * powf(Rnd01(), 1.7f);
+	++m_BagN;
+	return true;
+}
+
+// 손에 든 것을 빼고 낚싯대를 쥐여 준다
+void Game::NpcHoldRod(HumanLook& look) const
+{
+	int n = 0;
+	for (int i = 0; i < look.n; ++i)
+	{
+		bool weapon = false;
+		for (int w = 0; w < 8; ++w)
+			if (look.parts[i] == m_WeaponPart[w]) weapon = true;
+		if (!weapon) look.parts[n++] = look.parts[i];
+	}
+
+	look.n = n;
+	if (m_RodPart >= 0 && look.n < 16) look.parts[look.n++] = m_RodPart;
+}
+
+// 주민의 낚싯줄과 찌 — 낚싯대 끝에서 물 위 찌까지
+void Game::DrawNpcFishing(const Renderer::SkinDraw& d, float bx, float by)
+{
+	static const float ROD_TIP[3] = { -0.2525f, 0.82f, 1.925f };	// Game::DrawPlayer 와 같은 끝 꼭짓점
+	float w[3];
+	if (!m_R->SkinPoint(d, m_RodBone, ROD_TIP, w)) return;
+
+	float tx, ty, ex, ey;
+	ToScreen(w[0], w[1], &tx, &ty);
+	ty += w[2] * 32.f;
+	ToScreen(bx, by, &ex, &ey);
+
+	float bob = sinf(m_Time * 3.1f + bx) * 1.1f;
+	ey += 4.f + bob;
+
+	float px = tx, py = ty;
+	for (int k = 1; k <= 8; ++k)
+	{
+		float t = k / 8.f;
+		float x = tx + (ex - tx) * t;
+		float y = ty + (ey - ty) * t - sinf(t * 3.14159f) * 12.f;
+		Seg(m_R, px, py, x, y, 0.9f, 0.80f, 0.80f, 0.74f, 0.6f);
+		px = x;
+		py = y;
+	}
+
+	ToScreen(bx, by, &ex, &ey);
+	m_R->Ellipse(ex, ey, 5.5f, 2.4f, 12, 0.40f, 0.48f, 0.52f, 0.14f);
+	m_R->Ellipse(ex, ey + bob + 1.2f, 3.0f, 1.6f, 10, 0.92f, 0.90f, 0.86f, 1.f);
+	m_R->Ellipse(ex, ey + bob + 3.2f, 2.8f, 2.4f, 10, 1.20f, 0.14f, 0.09f, 1.f);
+}
+
+// 들고 가는 물고기 — 손 옆에 한 마리를 매단다
+void Game::DrawNpcCarry(int i)
+{
+	const Agent& a = m_Sim.At(i);
+	int kind = a.fishKind[a.fishN - 1];
+	const FishKind& K = KINDS[(kind >= 0 && kind < FISH_KIND_COUNT) ? kind : 0];
+
+	float cm = (K.minCm + K.maxCm) * 0.5f;
+	if (cm > 60.f) cm = 60.f;
+
+	// 몸 오른쪽 (진행 방향의 오른편)
+	float x = a.x + a.dirY * 0.22f, y = a.y - a.dirX * 0.22f;
+	DrawFish3D(kind, x, y, 0.55f, atan2f(-a.dirX, a.dirY) + 1.5708f, FC_FLOP, m_Time * 0.6f + i, cm, 1.f);
 }
 
 bool Game::DrawFish3D(int kind, float x, float y, float z, float yaw, int clip, float t, float cm, float alpha)

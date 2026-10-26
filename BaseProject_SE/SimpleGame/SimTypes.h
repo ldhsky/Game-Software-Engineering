@@ -71,6 +71,8 @@ enum Goal
 	GOAL_ARREST,	// (순찰병) 죄인을 잡아 감옥으로 데려간다
 	GOAL_JAILED,	// 호송되거나 감옥 안에 있다
 	GOAL_JOURNEY,	// 다른 마을에 다녀온다. 소문은 이 사람들이 걸어서 나른다
+	GOAL_FISH,		// 물가에서 낚시. 잡은 물고기는 집으로 가져간다
+	GOAL_HUNT,		// 숲에서 짐승을 붙잡아 길들인다
 	GOAL_COUNT
 };
 
