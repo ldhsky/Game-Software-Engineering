@@ -3298,8 +3298,8 @@ bool SimWorld::PlayerHit(int i, float dmg)
 	if (v.alive) Learn(v, f);
 	WitnessFact(f, v.x, v.y, 10.f, v.id, -1);
 
-	// 수배는 순찰병이 알아야 된다 — 순찰병·간수가 직접 봤으면 바로, 아니면 누군가 알리러 가야 한다.
-	// 맞은 사람이 가장 잘 알리러 가고, 본 사람은 성격에 따라. 소문만으로는 수배되지 않는다
+	// 수배는 순찰병이 알아야 된다 — 직접 봤으면 바로, 아니면 누가 알리러 가거나 소문이 순찰병 귀에 들어가야 한다.
+	// 맞은 사람이 가장 잘 알리러 가고, 본 사람은 성격에 따라
 	if (m_Facts[f].crime >= 0)
 	{
 		if (v.alive) WantReport(v, f, 0.35f);
@@ -4266,6 +4266,11 @@ void SimWorld::Learn(Agent& a, int f)
 	a.knows |= bit;
 
 	if (a.at >= 0 && !(m_Facts[f].known & (1u << a.at))) VillageLearns(a.at, f);
+
+	// 순찰병·간수가 알게 되면 — 직접 봤든, 신고를 받았든, 소문으로 들었든 — 그 마을에 수배된다
+	const Fact& ft = m_Facts[f];
+	if (ft.kind == FK_PLAYER && ft.crime >= 0 && !ft.resolved && (a.role == ROLE_GUARD || a.role == ROLE_JAILER))
+		MakeWanted(a.at >= 0 ? a.at : a.village, f);
 
 	CountInfamy(a, f);
 }
