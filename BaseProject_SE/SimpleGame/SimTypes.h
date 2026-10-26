@@ -73,6 +73,7 @@ enum Goal
 	GOAL_JOURNEY,	// 다른 마을에 다녀온다. 소문은 이 사람들이 걸어서 나른다
 	GOAL_FISH,		// 물가에서 낚시. 잡은 물고기는 집으로 가져간다
 	GOAL_HUNT,		// 숲에서 짐승을 붙잡아 길들인다
+	GOAL_TELL,		// 순찰병에게 가서 플레이어의 죄를 알린다 — 그래야 수배된다
 	GOAL_COUNT
 };
 

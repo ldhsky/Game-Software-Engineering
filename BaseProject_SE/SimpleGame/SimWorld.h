@@ -122,6 +122,7 @@ struct Agent
 	int fishSpot;		// 낚시 자리 번호. -1 없음
 	int carry;			// 1 이면 잡은 물고기를 집으로 가져가는 중
 	int pet;			// 길들인 짐승 (BeastKind). -1 없음
+	int report;			// 순찰병에게 알릴 플레이어의 죄 (소문 칸). -1 없음
 
 	// 연출
 	char say[80];
@@ -151,6 +152,7 @@ struct Fact
 	float infamy;		// 마을 사람 모두가 알게 되면 오르는 악명
 	int stamp;			// 일어난 시각 (게임 분)
 	unsigned char known;
+	unsigned char wanted;	// 이 죄로 수배한 마을 — 순찰병이 알아야 수배된다 (신고·목격·소문)
 	char text[120];		// "누가 무엇을 했다" — 대사와 모니터에 쓴다
 };
 
@@ -273,6 +275,9 @@ public:
 	void SetPlayerJailed(bool on);
 
 
+	// 어느 마을에 새로 수배되었다 (신고·목격). 한 번 읽으면 지워진다
+	bool TakeWantedNotice(int* village);
+
 	// 순찰병이 수배된 플레이어 앞에 섰다. 한 번 읽으면 지워진다.
 	bool TakeArrestRequest(int* guard);
 	void ResolveArrest(int guard, int outcome, int coins);
@@ -381,6 +386,13 @@ private:
 	bool TravelTo(Agent& a, float x, float y);
 
 	/* 낚시·사냥 */
+	void MakeWanted(int v, int f);
+	int GuardNear(const Agent& a) const;
+	void ReportTo(Agent& a, Agent& g);
+	void WantReport(Agent& a, int f, float base);
+	bool OffGrid(const Agent& a) const;
+	void DirectMove(Agent& a, float tx, float ty, float speed);
+	void ChaseStep(Agent& a, float tx, float ty, float speed);
 	void FindFishSpots(World& w);
 	void SetHobbies(Agent& a);
 	int PickFishSpot(const Agent& a);
@@ -430,6 +442,9 @@ private:
 	int m_FactSeq = 0;
 
 	SimNav m_Nav[VILLAGE_MAX];
+	World* m_W = 0;
+	float m_Dt = 0.f;			 // 이번 프레임의 게임 초 (쫓기)
+	int m_WantedNotice = -1;
 	unsigned int m_Seed = 1u;
 
 	SimEvent m_Events[EVENT_CAP];

@@ -41,7 +41,7 @@ static const RoleDef ROLES[ROLE_COUNT] = {
 static const char* TRAIT_KR[TRAIT_COUNT] = { "탐욕", "신심", "용기", "연민", "규율", "호기심", "의심" };
 static const char* NEED_KR[NEED_COUNT] = { "허기", "피로", "불안", "돈", "소속감", "의미" };
 static const char* GOAL_KR[GOAL_COUNT] = { "쉬는 중", "식사", "잠",	  "일",	"이야기",	 "거래",
-										   "치료",	  "도망", "탐색", "기도", "짐승과 맞섬", "플레이어와 맞섬", "도둑질", "체포", "수감", "여행", "낚시", "사냥" };
+										   "치료",	  "도망", "탐색", "기도", "짐승과 맞섬", "플레이어와 맞섬", "도둑질", "체포", "수감", "여행", "낚시", "사냥", "신고" };
 static const char* FACTION_KR[FACTION_COUNT] = { "환산 길드", "교회", "마을", "채무자" };
 static const char* BUILD_KR[4] = { "마름", "보통", "다부짐", "풍채" };
 static const char* AGE_KR[3] = { "아이", "어른", "노인" };
@@ -232,7 +232,7 @@ static const char* KID_BARK[GOAL_COUNT] = {
 	"심심해~",		 "배고파!",		 "졸려…",	"놀러 가자!",	"같이 놀 사람!",	 "심부름 가야지.",
 	"아파…",		 "엄마!!",		 "저기 뭐지?", "기도하러 가야 돼.", "늑대 무서워…", "나쁜 사람!",
 	"…",			 "…",			 "잘못했어요…",	 "놀러 갔다 올게!",
-	"물고기 잡으러 가자!", "…",
+	"물고기 잡으러 가자!", "…", "순찰병 아저씨한테 이를 거야!",
 };
 
 // 목표를 시작할 때 가끔 혼잣말을 한다. 유머는 인간 쪽에만 (WORLD.md 8절)
@@ -255,6 +255,7 @@ static const char* BARK[GOAL_COUNT][2] = {
 	{ "이웃 마을에 다녀오겠소.", "길 떠날 채비를 해야지." },
 	{ "물때가 좋군. 낚싯대 챙겨야지.", "오늘은 뭐가 물려나." },
 	{ "숲에 덫을 놓으러 가야지.", "길들일 놈 하나 찾아볼까." },
+	{ "순찰병에게 알려야겠어.", "가만두지 않겠다. 신고해야지." },
 };
 
 static const char* WORK_BARK[ROLE_COUNT] = {
@@ -331,6 +332,7 @@ float SimWorld::Rnd()
 void SimWorld::Init(World& w, unsigned int seed)
 {
 	m_Seed = seed ? seed : 1u;
+	m_W = &w;
 	m_Count = 0;
 	m_EventN = 0;
 	m_EventHead = 0;
@@ -1010,6 +1012,7 @@ void SimWorld::Update(float realDt, Beasts& beasts, float px, float py)
 	m_Player.infamy = m_InfamyV[m_PV];
 
 	float dt = realDt * (float)m_Speed;
+	m_Dt = dt;
 
 	m_Clock.carry += dt * m_Clock.minutesPerSecond;
 
@@ -1047,10 +1050,22 @@ void SimWorld::Update(float realDt, Beasts& beasts, float px, float py)
 			ReactToPlayer(a);
 		}
 
+		// 쫓다가 마을 격자 밖으로 나갔다 — 쫓는 일이 끝났으면 곧장 마을로 걸어 돌아온다
+		if (OffGrid(a) && a.goal != GOAL_ARREST && a.goal != GOAL_CONFRONT)
+		{
+			const Village& vi = World_Village(a.at);
+			a.path.clear();
+			a.state = ST_PERFORM;
+			a.actTimer = 5.f;
+			DirectMove(a, vi.x, vi.y, 1.9f);
+			continue;
+		}
+
 		if (a.state == ST_IDLE) Decide(a, true);
 
 		// 움직이는 상대를 쫓는 이야기 — 가끔 경로를 다시 잡는다
-		if ((a.goal == GOAL_SOCIALIZE || a.goal == GOAL_STEAL) && a.state == ST_TRAVEL && a.target >= 0 && a.repath <= 0.f)
+		if ((a.goal == GOAL_SOCIALIZE || a.goal == GOAL_STEAL || a.goal == GOAL_TELL) && a.state == ST_TRAVEL &&
+			a.target >= 0 && a.repath <= 0.f)
 		{
 			const Agent& b = m_A[a.target];
 			a.repath = 1.5f;
@@ -1299,7 +1314,9 @@ float SimWorld::Score(const Agent& a, int goal) const
 		if (a.role == ROLE_GUARD && a.at >= 0 && a.provoked <= 0.f && a.hp > a.maxHp * 0.4f)
 		{
 			// 이 마을에 소문이 닿은 죄만 묻는다
-			bool player = (PlayerCrimeIn(a.at) >= 0 && !m_PlayerJailed && PlayerDist(a) < 16.f);
+			const Village& vi = World_Village(a.at);
+			bool player = (PlayerCrimeIn(a.at) >= 0 && !m_PlayerJailed && PlayerDist(a) < 60.f &&
+						   Dist(m_Px, m_Py, vi.x, vi.y) < 75.f);
 			if (PickWanted(a) >= 0 || player) s = InWorkHours(a) ? 1.35f : 0.5f;
 		}
 		break;
@@ -1319,6 +1336,11 @@ float SimWorld::Score(const Agent& a, int goal) const
 		if (a.huntLike > 0.f && a.pet < 0 && a.age != AGE_CHILD && h >= 6 && h < 18 && a.hp > a.maxHp * 0.7f &&
 			a.at == a.village)
 			s = a.huntLike * (0.22f + 0.25f * Curve(a.need[ND_MEANING], 45.f, 12.f) + 0.15f * Curve(a.need[ND_MONEY], 55.f, 15.f));
+		break;
+
+	case GOAL_TELL:
+		// 알릴 게 있고 순찰병이 마을에 있다. 플레이어가 코앞이면 먼저 피한다 (도망 점수가 더 높다)
+		if (a.report >= 0 && a.at == a.village && GuardNear(a) >= 0) s = 1.25f;
 		break;
 
 	case GOAL_IDLE:
@@ -1396,6 +1418,184 @@ void SimWorld::ReactToThreat(Agent& a)
 	if (sf < cur && sd < cur) return;
 
 	BeginGoal(a, (sd > sf) ? GOAL_DEFEND : GOAL_FLEE);
+}
+
+/* ---------- 신고와 수배 ---------- */
+
+static const char* VPrefix(int v, char* buf, int n);
+
+// 순찰병·간수가 알았다 — 이 마을에 수배된다
+void SimWorld::MakeWanted(int v, int f)
+{
+	if (v < 0 || v >= VILLAGE_MAX || f < 0 || f >= FACT_CAP) return;
+
+	Fact& ft = m_Facts[f];
+	if (!ft.used || ft.kind != FK_PLAYER || ft.crime < 0 || ft.resolved) return;
+
+	unsigned char bit = (unsigned char)(1u << v);
+	if (ft.wanted & bit) return;
+
+	ft.wanted |= bit;
+	ft.known |= bit;
+
+	char pre[48], buf[200];
+	VPrefix(v, pre, 48);
+	sprintf_s(buf, "%s플레이어가 %s 혐의로 수배되었다", pre, LawOf(ft.crime).name);
+	LogText(buf, v);
+
+	m_WantedNotice = v;
+}
+
+bool SimWorld::TakeWantedNotice(int* village)
+{
+	if (m_WantedNotice < 0) return false;
+
+	*village = m_WantedNotice;
+	m_WantedNotice = -1;
+	return true;
+}
+
+// 같은 마을의 가장 가까운 순찰병 (없으면 간수)
+int SimWorld::GuardNear(const Agent& a) const
+{
+	int best = -1;
+	float bd = 1e9f;
+
+	for (int pass = 0; pass < 2 && best < 0; ++pass)
+	{
+		int role = (pass == 0) ? ROLE_GUARD : ROLE_JAILER;
+
+		for (int j = 0; j < m_Count; ++j)
+		{
+			const Agent& g = m_A[j];
+			if (j == a.id || g.role != role || !Targetable(j) || g.at != a.at || g.goal == GOAL_JAILED) continue;
+
+			float d = Dist(a.x, a.y, g.x, g.y);
+			if (d < bd)
+			{
+				bd = d;
+				best = j;
+			}
+		}
+	}
+
+	return best;
+}
+
+// 이 사람이 순찰병에게 알리러 갈까 — 규율·의심이 높으면 알리고, 연민이 깊거나 용감해 직접 맞서는 사람은 덜 간다
+void SimWorld::WantReport(Agent& a, int f, float base)
+{
+	if (!a.alive || (a.age == AGE_CHILD && Rnd() < 0.5f)) return;
+
+	float p = base + 0.35f * a.trait[TR_DISCIPLINE] / 100.f + 0.25f * a.trait[TR_SUSPICION] / 100.f -
+			  0.2f * a.trait[TR_COMPASSION] / 100.f - 0.15f * a.trait[TR_COURAGE] / 100.f;
+
+	if (Rnd() < p) a.report = f;
+}
+
+// 순찰병 앞에 섰다 — 알리면 그 마을에 수배되고, 순찰병이 잡으러 나선다
+void SimWorld::ReportTo(Agent& a, Agent& g)
+{
+	int f = a.report;
+	a.report = -1;
+	a.recent[GOAL_TELL] = 1.f;
+
+	if (f < 0 || f >= FACT_CAP || !m_Facts[f].used || m_Facts[f].kind != FK_PLAYER || m_Facts[f].resolved) return;
+
+	float dx = g.x - a.x, dy = g.y - a.y, d = sqrtf(dx * dx + dy * dy);
+	if (d > 0.01f)
+	{
+		a.dirX = dx / d;
+		a.dirY = dy / d;
+		g.dirX = -a.dirX;
+		g.dirY = -a.dirY;
+	}
+
+	Say(a, (a.age == AGE_CHILD) ? "아저씨! 저 길손이 사람을 때렸어요!" : "순찰병! 그 길손이 사람을 쳤소!");
+	Say(g, "알겠소. 잡아 오겠소.");
+
+	char buf[128];
+	sprintf_s(buf, "%s에게 플레이어의 %s%s 알렸다", g.name, LawOf(m_Facts[f].crime).name, ObjParticle(LawOf(m_Facts[f].crime).name));
+	Log(a, buf);
+
+	Learn(g, f);
+	MakeWanted(HereOf(a), f);	// 순찰병이 알았으니 이 마을에 수배된다
+
+	if (g.goal != GOAL_ARREST && g.goal != GOAL_CONFRONT && g.goal != GOAL_JAILED && !g.held) BeginGoal(g, GOAL_ARREST);
+}
+
+// 마을 격자 밖에 서 있는가 (쫓다 나갔다)
+bool SimWorld::OffGrid(const Agent& a) const
+{
+	if (a.at < 0 || a.goal == GOAL_JOURNEY) return false;
+
+	return !m_Nav[a.at].Inside((int)floorf(a.x + 0.5f), (int)floorf(a.y + 0.5f));
+}
+
+// 격자 밖의 상대를 쫓는다 — 격자 안에서는 상대 쪽 가장자리까지 길을 찾고(울타리 문으로 나간다), 밖에서는 곧장
+void SimWorld::ChaseStep(Agent& a, float tx, float ty, float speed)
+{
+	const Village& vi = World_Village(HereOf(a));
+	float lim = (float)SimNav::HALF - 2.f;
+	bool edge = fabsf(a.x - vi.x) > lim - 1.6f || fabsf(a.y - vi.y) > lim - 1.6f;	// 이미 가장자리에 닿았다
+
+	if (!OffGrid(a) && !edge)
+	{
+		float ex = fminf(fmaxf(tx, vi.x - lim), vi.x + lim);
+		float ey = fminf(fmaxf(ty, vi.y - lim), vi.y + lim);
+
+		if (Dist(a.x, a.y, ex, ey) > 1.5f)
+		{
+			if (a.state != ST_TRAVEL || a.repath <= 0.f)
+			{
+				a.repath = 0.8f;
+				if (TravelTo(a, ex, ey)) return;
+			}
+			else
+				return;	// 가는 중 — MoveAgent 가 옮긴다
+		}
+	}
+
+	a.path.clear();
+	a.state = ST_PERFORM;
+	a.actTimer = 5.f;
+	DirectMove(a, tx, ty, speed);
+}
+
+// 길찾기 없이 곧장 — 막히면 한 축으로 미끄러지고, 그래도 막히면 비스듬히 돌아간다
+void SimWorld::DirectMove(Agent& a, float tx, float ty, float speed)
+{
+	float dx = tx - a.x, dy = ty - a.y, d = sqrtf(dx * dx + dy * dy);
+
+	if (d < 0.05f)
+	{
+		a.moving = false;
+		return;
+	}
+
+	float step = speed * m_Dt;
+	if (step > d) step = d;
+
+	float ux = dx / d, uy = dy / d;
+	float ox = a.x, oy = a.y;
+
+	for (int t = 0; t < 3; ++t)
+	{
+		// 0 곧장, 1·2 왼쪽·오른쪽으로 60도
+		float c = (t == 0) ? 1.f : 0.5f, s = (t == 0) ? 0.f : (t == 1 ? 0.866f : -0.866f);
+		float mx = ux * c - uy * s, my = ux * s + uy * c;
+		float nx = a.x + mx * step, ny = a.y + my * step;
+
+		if (!m_W || !m_W->Blocked((int)floorf(nx + 0.5f), (int)floorf(a.y + 0.5f))) a.x = nx;
+		if (!m_W || !m_W->Blocked((int)floorf(a.x + 0.5f), (int)floorf(ny + 0.5f))) a.y = ny;
+
+		if (a.x != ox || a.y != oy) break;
+	}
+
+	a.dirX = dx / d;
+	a.dirY = dy / d;
+	a.moving = true;
+	a.walk += m_Dt * (speed / 1.9f) / (float)(m_Speed > 1 ? m_Speed : 1);
 }
 
 /* ---------- 낚시·사냥 ---------- */
@@ -1512,6 +1712,7 @@ void SimWorld::SetHobbies(Agent& a)
 	a.fishSpot = -1;
 	a.carry = 0;
 	a.pet = -1;
+	a.report = -1;
 }
 
 // 낚시 자리 — 셋을 뽑아 집에서 가장 가까운 것. 다른 사람이 쓰고 있는 자리는 피한다
@@ -2021,6 +2222,25 @@ void SimWorld::BeginGoal(Agent& a, int goal)
 		total = dur + 90.f;
 		break;
 
+	case GOAL_TELL:
+		a.target = GuardNear(a);
+
+		if (a.target < 0)
+		{
+			goal = GOAL_IDLE;
+			a.goal = GOAL_IDLE;
+			PickNear(HereOf(a), a.x, a.y, 4.f, &gx, &gy);
+			dur = 10.f;
+			break;
+		}
+
+		gx = m_A[a.target].x;
+		gy = m_A[a.target].y;
+		dur = 3.f;
+		total = 120.f;
+		a.repath = 1.f;
+		break;
+
 	case GOAL_HUNT:
 		PlaceOf(a, PL_FOREST, &gx, &gy);
 		dur = 60.f + Rnd() * 60.f;
@@ -2238,6 +2458,16 @@ void SimWorld::Arrive(Agent& a)
 	if (a.goal == GOAL_DEFEND)
 	{
 		a.state = ST_PERFORM;
+		return;
+	}
+
+	if (a.goal == GOAL_TELL)
+	{
+		a.state = ST_PERFORM;
+		a.actTimer = 3.f;
+
+		if (a.target >= 0 && Targetable(a.target) && Dist(a.x, a.y, m_A[a.target].x, m_A[a.target].y) < 2.6f)
+			ReportTo(a, m_A[a.target]);
 		return;
 	}
 
@@ -2921,13 +3151,25 @@ void SimWorld::ConfrontTick(Agent& a)
 
 	float range = (a.role == ROLE_HUNTER) ? 5.f : 1.3f;
 
+	// 마을 격자 밖으로 나간 플레이어 — 곧장 쫓는다 (20타일 넘게 벌어지면 위에서 그만둔다)
+	bool outside = !m_Nav[HereOf(a)].Inside((int)floorf(m_Px + 0.5f), (int)floorf(m_Py + 0.5f)) || OffGrid(a);
+
+	if (d > range * 0.9f && outside)
+	{
+		float sp = 1.9f * (0.75f + a.vigor / 200.f);
+		if (a.role == ROLE_GUARD || a.role == ROLE_JAILER) sp *= 1.5f;
+
+		ChaseStep(a, m_Px, m_Py, sp);
+		return;
+	}
+
 	if (d > range * 0.9f)
 	{
 		if (a.state != ST_TRAVEL || a.repath <= 0.f)
 		{
 			a.repath = 0.6f;
 
-			// 마을 격자 밖으로 나간 플레이어는 쫓지 않는다
+			// 길이 없으면 쫓지 않는다
 			if (!TravelTo(a, m_Px, m_Py) || Dist(a.goalX, a.goalY, m_Px, m_Py) > range + 2.f)
 			{
 				a.path.clear();
@@ -3026,7 +3268,7 @@ bool SimWorld::PlayerHit(int i, float dmg)
 		ApplyFactionDelta(v.faction, selfDefense ? -1.f : -4.f);
 
 		sprintf_s(buf, "이름 모를 길손이 %s%s 때렸다", v.name, ObjParticle(v.name));
-		f = NewFact(FK_PLAYER, here, -1, (!selfDefense && witnesses > 0) ? CR_ASSAULT : -1, selfDefense ? 2.f : 8.f, buf);
+		f = NewFact(FK_PLAYER, here, -1, !selfDefense ? CR_ASSAULT : -1, selfDefense ? 2.f : 8.f, buf);
 
 		Say(v, selfDefense ? "크윽…!" : "무슨 짓이오!");
 		v.alarmCd = 0.f;
@@ -3055,6 +3297,25 @@ bool SimWorld::PlayerHit(int i, float dmg)
 	// 본 사람과 맞은 사람이 먼저 안다
 	if (v.alive) Learn(v, f);
 	WitnessFact(f, v.x, v.y, 10.f, v.id, -1);
+
+	// 수배는 순찰병이 알아야 된다 — 순찰병·간수가 직접 봤으면 바로, 아니면 누군가 알리러 가야 한다.
+	// 맞은 사람이 가장 잘 알리러 가고, 본 사람은 성격에 따라. 소문만으로는 수배되지 않는다
+	if (m_Facts[f].crime >= 0)
+	{
+		if (v.alive) WantReport(v, f, 0.35f);
+
+		for (int j = 0; j < m_Count; ++j)
+		{
+			Agent& w = m_A[j];
+			if (j == i || !Visible(j)) continue;
+			if (Dist(w.x, w.y, v.x, v.y) > 10.f) continue;
+
+			if (w.role == ROLE_GUARD || w.role == ROLE_JAILER)
+				MakeWanted(here, f);
+			else
+				WantReport(w, f, 0.05f);
+		}
+	}
 
 	m_Player.karma = Clampf(m_Player.karma, -100.f, 100.f);
 
@@ -3161,7 +3422,7 @@ int SimWorld::PlayerCrimeIn(int village) const
 	{
 		const Fact& ft = m_Facts[f];
 		if (!ft.used || ft.kind != FK_PLAYER || ft.crime < 0 || ft.resolved) continue;
-		if (!(ft.known & (1u << village))) continue;
+		if (!(ft.wanted & (1u << village))) continue;
 
 		if (worst < 0 || LawOf(ft.crime).sentence > LawOf(worst).sentence) worst = ft.crime;
 	}
@@ -3177,7 +3438,7 @@ float SimWorld::PlayerSentence() const
 	{
 		const Fact& ft = m_Facts[f];
 		if (!ft.used || ft.kind != FK_PLAYER || ft.crime < 0 || ft.resolved) continue;
-		if (!(ft.known & (1u << m_PV))) continue;
+		if (!(ft.wanted & (1u << m_PV))) continue;
 
 		s += (float)LawOf(ft.crime).sentence;
 	}
@@ -3202,6 +3463,7 @@ void SimWorld::AddPlayerCrime(int crime)
 
 	int f = NewFact(FK_PLAYER, m_PV, -1, crime, 6.f, buf);
 	VillageLearns(m_PV, f);
+	MakeWanted(m_PV, f);	// 순찰병·간수가 직접 본 일이다
 	WitnessFact(f, m_Px, m_Py, 12.f, -1, -1);
 }
 
@@ -3211,7 +3473,7 @@ void SimWorld::ClearPlayerCrime()
 	for (int f = 0; f < FACT_CAP; ++f)
 	{
 		Fact& ft = m_Facts[f];
-		if (ft.used && ft.kind == FK_PLAYER && ft.crime >= 0 && (ft.known & (1u << m_PV))) ft.resolved = true;
+		if (ft.used && ft.kind == FK_PLAYER && ft.crime >= 0 && (ft.wanted & (1u << m_PV))) ft.resolved = true;
 	}
 
 	m_SentenceExtra = 0.f;
@@ -3527,7 +3789,9 @@ void SimWorld::ArrestTick(Agent& g)
 
 	if (g.target == PLAYER_TARGET)
 	{
-		valid = (PlayerCrimeIn(HereOf(g)) >= 0 && !m_PlayerJailed);
+		// 마을에서 너무 멀리 달아나면 (큰길 절반쯤) 그만 쫓는다
+		const Village& vi = World_Village(HereOf(g));
+		valid = (PlayerCrimeIn(HereOf(g)) >= 0 && !m_PlayerJailed && Dist(m_Px, m_Py, vi.x, vi.y) < 75.f);
 		tx = m_Px;
 		ty = m_Py;
 	}
@@ -3549,6 +3813,15 @@ void SimWorld::ArrestTick(Agent& g)
 	}
 
 	float d = Dist(g.x, g.y, tx, ty);
+
+	// 마을 격자 밖 — 가장자리까지는 길을 찾아 나가고, 그 뒤로는 곧장 쫓는다
+	bool outside = !m_Nav[HereOf(g)].Inside((int)floorf(tx + 0.5f), (int)floorf(ty + 0.5f)) || OffGrid(g);
+
+	if (d > 1.3f && outside)
+	{
+		ChaseStep(g, tx, ty, 1.9f * (0.75f + g.vigor / 200.f) * 1.5f);
+		return;
+	}
 
 	if (d > 1.3f)
 	{
@@ -3683,7 +3956,7 @@ float SimWorld::JourneyScore(const Agent& a) const
 
 	// 아침에 떠나야 해 지기 전에 돌아온다
 	int h = m_Clock.Hour();
-	if (h < 6 || h >= 11) return 0.f;
+	if (h < 6 || h >= 13) return 0.f;
 
 	float base = 0.f;
 	int coolDays = 3;
@@ -3706,8 +3979,10 @@ float SimWorld::JourneyScore(const Agent& a) const
 	case ROLE_ELDER:
 		return 0.f;
 	default:
-		if (cur < 0.55f) return 0.f;
-		base = 0.22f;
+		// 호기심 있는 사람은 이틀에 한 번쯤 이웃 마을에 다녀온다
+		if (cur < 0.35f) return 0.f;
+		base = 0.38f;
+		coolDays = 2;
 		break;
 	}
 
@@ -3974,6 +4249,7 @@ int SimWorld::NewFact(int kind, int village, int subject, int crime, float infam
 	ft.infamy = infamy;
 	ft.stamp = NowStamp();
 	ft.known = 0;
+	ft.wanted = 0;
 	strcpy_s(ft.text, text);
 
 	return slot;
@@ -4031,14 +4307,10 @@ void SimWorld::VillageLearns(int v, int f)
 	char pre[48], buf[200];
 	VPrefix(v, pre, 48);
 
-	if (ft.crime >= 0 && !ft.resolved)
+	// 소문이 닿는 것만으로는 수배되지 않는다 — 순찰병이 알아야 한다 (MakeWanted)
+	if (ft.crime >= 0 && !ft.resolved && v != ft.village)
 	{
-		if (v == ft.village)
-			sprintf_s(buf, "%s플레이어가 %s 혐의로 수배되었다", pre, LawOf(ft.crime).name);
-		else
-			sprintf_s(buf, "%s%s에서 온 소문 — 플레이어가 %s 혐의로 수배되었다", pre, World_Village(ft.village).name,
-					  LawOf(ft.crime).name);
-
+		sprintf_s(buf, "%s%s에서 온 소문 — %s", pre, World_Village(ft.village).name, ft.text);
 		LogText(buf, v);
 	}
 	else if (v != ft.village && ft.infamy >= 8.f)
@@ -4436,6 +4708,9 @@ int SimWorld::BuildLines(int i, bool full, char (*buf)[192], int max) const
 			else
 				sprintf_s(buf[n++], "%s", kid ? "물고기 잡는 중이야. 쉿, 도망가!"
 											  : (a.fishSkill > 0.7f ? "오늘도 대물을 노리오. 이 물은 내가 잘 알지." : "낚시 중이오. 잘 낚이진 않지만."));
+			break;
+		case GOAL_TELL:
+			sprintf_s(buf[n++], "%s", kid ? "순찰병 아저씨 찾는 중이야. 이를 거야!" : "순찰병을 찾고 있소. 알릴 일이 있어서.");
 			break;
 		case GOAL_HUNT:
 			sprintf_s(buf[n++], "%s", a.huntSkill > 0.7f ? "숲에 덫을 놓으러 가오. 짐승 길들이는 데는 자신 있소."

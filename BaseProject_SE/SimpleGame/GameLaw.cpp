@@ -256,6 +256,15 @@ void Game::LawUpdate()
 {
 	if (m_Mode != MODE_TUTORIAL) return;
 
+	// 누군가 순찰병에게 알렸다 (또는 순찰병이 직접 봤다) — 그 마을에 수배됐다
+	int wv;
+	if (m_Sim.TakeWantedNotice(&wv))
+	{
+		char buf[160];
+		sprintf_s(buf, "%s에 수배되었다 — 순찰병이 잡으러 온다.", World_Village(wv).name);
+		Toast(buf);
+	}
+
 	if (m_Jailed)
 	{
 		int now = SimMinutes();
