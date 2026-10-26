@@ -1998,7 +1998,7 @@ void Game::BuildHumanLook(const Agent* a, const CharStyle& st, unsigned int seed
 		face = "face_01";
 	}
 
-	// 플레이어 — 지팡이로 쏘는 길손. 망토를 두른다
+	// 플레이어 — 창을 든 길손. 망토를 두른다. 손에 드는 것(창·낚싯대)은 BuildNpcStyles 가 붙인다
 	if (!a)
 	{
 		head = "head_01";
@@ -2011,7 +2011,7 @@ void Game::BuildHumanLook(const Agent* a, const CharStyle& st, unsigned int seed
 		legs = "legs_01";
 		feet = "feet_02";
 		back = "back_01";
-		weapon = "weapon_staff";
+		weapon = 0;
 	}
 
 	// 후드·투구는 머리카락을 덮는다 (humanoid_parts.json 의 hides)
