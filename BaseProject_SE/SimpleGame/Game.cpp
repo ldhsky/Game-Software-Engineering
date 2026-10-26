@@ -386,7 +386,7 @@ void Game::TryInteract()
 		const Agent& a = m_Sim.At(best);
 		int count = 0;
 
-		// 수작업 대사가 있으면 먼저. 퀘스트 대사는 그대로 두고 뒤에 지금 상태를 붙인다.
+		// 수작업 대사가 있는 중요 인물은 그 대사만 — 뒤에 지금 상태를 붙이면 이야기의 흐름이 끊긴다
 		if (a.authored >= 0)
 		{
 			const Npc& n = m_World.npcs[a.authored];
@@ -396,12 +396,6 @@ void Game::TryInteract()
 			if (n.isElder) src = (m_RecordCount >= 3) ? World_ElderDone(&srcN) : World_ElderIntro(&srcN);
 
 			for (int k = 0; k < srcN && count < 10; ++k) m_LinePtr[count++] = src[k];
-
-			if (!n.isElder && a.state != ST_DOWNED)
-			{
-				int extra = m_Sim.BuildLines(best, false, m_LineBuf, 10 - count);
-				for (int k = 0; k < extra; ++k) m_LinePtr[count++] = m_LineBuf[k];
-			}
 		}
 		else
 		{

@@ -1739,7 +1739,6 @@ int SimWorld::RobFish(int i, bool killed, int* out, int max)
 	while (a.fishN > 0 && n < max) out[n++] = a.fishKind[--a.fishN];
 
 	a.carry = 0;
-	if (n > 0 && !killed) Say(a, "내 물고기!");
 
 	char buf[96];
 	sprintf_s(buf, "플레이어에게 물고기 %d마리를 빼앗겼다", n);
@@ -1761,7 +1760,6 @@ int SimWorld::RobMoney(int i, bool killed)
 
 	a.wealth -= amt;
 	a.need[ND_MONEY] = Clampf(a.need[ND_MONEY] + 20.f, 0.f, 100.f);
-	if (!killed) Say(a, (a.age == AGE_CHILD) ? "내 돈! 돌려줘!" : "내 돈주머니!");
 
 	char buf[96];
 	sprintf_s(buf, "플레이어에게 동전 %d닢을 빼앗겼다", amt);
@@ -2831,6 +2829,9 @@ float SimWorld::PlayerDist(const Agent& a) const
 bool SimWorld::HostileToPlayer(int i) const
 {
 	if (i < 0 || i >= m_Count || !m_A[i].alive) return false;
+
+	// 갇혀 있는 동안은 아무도 덤비지 않는다 — 간수가 감옥 안의 플레이어를 때리지 않도록
+	if (m_PlayerJailed) return false;
 
 	// REPUTATION.md 4절 ATT_HOSTILE 진입 문턱
 	return m_A[i].provoked > 0.f || Attitude(i) <= -62.f;
