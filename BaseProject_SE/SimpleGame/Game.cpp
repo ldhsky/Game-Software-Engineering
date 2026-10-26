@@ -296,6 +296,15 @@ void Game::OnKeyUp(unsigned char key)
 	m_Keys[key] = false;
 }
 
+void Game::TintFlash(float r, float g, float b)
+{
+	m_TintR = r;
+	m_TintG = g;
+	m_TintB = b;
+	m_TintT = TINT_LEN;
+	if (m_R) m_R->SetColorFilter(r, g, b);
+}
+
 void Game::Toast(const char* msg)
 {
 	sprintf_s(m_Toast, "%s", msg);
@@ -477,7 +486,7 @@ void Game::AdvanceDialog()
 		m_State = GS_PLAY;
 		m_TalkingTo = -1;
 
-		if (m_R) m_R->SetColorFilter(0.18f, 0.96f, 1.f);
+		TintFlash(0.18f, 0.96f, 1.f);
 
 		// 서장 끝 — 제1장으로
 		StartChapter(CH_FOREST);
@@ -528,6 +537,18 @@ void Game::Update(float dt)
 	else
 		m_Elapsed += dt;
 	if (m_ToastTimer > 0.f) m_ToastTimer -= dt;
+
+	// 장이 넘어가는 순간의 색 — 잠깐 물들었다가 원래 색으로 천천히 돌아온다
+	if (m_TintT > 0.f)
+	{
+		m_TintT -= dt;
+		if (m_TintT < 0.f) m_TintT = 0.f;
+
+		float k = m_TintT / TINT_LEN;
+		k = k * k * (3.f - 2.f * k);
+		if (m_R)
+			m_R->SetColorFilter(1.f + (m_TintR - 1.f) * k, 1.f + (m_TintG - 1.f) * k, 1.f + (m_TintB - 1.f) * k);
+	}
 
 	m_CamWX = Lerp(m_CamWX, m_PX, Clamp01(dt * 6.5f));
 	m_CamWY = Lerp(m_CamWY, m_PY, Clamp01(dt * 6.5f));
@@ -3808,13 +3829,16 @@ void Game::HitNpc(int k, int dmg)
 
 	bool killed = m_Sim.PlayerHit(k, (float)dmg);
 
-	if (killed)
-	{
-		AddText(ax, ay, "살해", 1.8f, 0.3f, 0.3f);
+	if (killed) AddText(ax, ay, "살해", 1.8f, 0.3f, 0.3f);
 
-		// 가진 것 일부가 떨어진다
-		int coins = 1 + rand() % 3;
-		for (int c = 0; c < coins; ++c) AddItem(ax, ay, IT_COIN, true);
+	// 돈주머니 — 맞으면 반쯤은 일부를 떨어뜨리고, 쓰러지면 모두
+	int coins = m_Sim.RobMoney(k, killed);
+	if (coins > 0)
+	{
+		char buf[64];
+		m_Stats.coins += coins;
+		sprintf_s(buf, "동전 +%d", coins);
+		AddText(ax, ay + 0.3f, buf, 1.6f, 1.4f, 0.5f);
 	}
 
 	// 물고기를 들고 가던 사람 — 맞으면 반쯤 떨어뜨리고, 쓰러지면 모두

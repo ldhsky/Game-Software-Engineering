@@ -218,6 +218,7 @@ private:
 	void TryInteract();
 	void AdvanceDialog();
 	void Toast(const char* msg);
+	void TintFlash(float r, float g, float b);
 	void SpawnPuff(float wx, float wy, int type);
 
 	/* 전투와 성장 */
@@ -519,6 +520,11 @@ private:
 	float m_ClearTimer = 0.f;
 
 	char m_Toast[256] = { 0 };
+
+	// 장이 넘어갈 때 화면을 잠깐 물들인다 (TINT_LEN 초에 걸쳐 원래 색으로)
+	static constexpr float TINT_LEN = 3.f;
+	float m_TintT = 0.f;
+	float m_TintR = 1.f, m_TintG = 1.f, m_TintB = 1.f;
 	float m_ToastTimer = 0.f;
 
 	static const int TC = 136;

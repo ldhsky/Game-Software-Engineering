@@ -244,6 +244,9 @@ public:
 	// 플레이어가 물고기를 든 주민을 쳤다 — 떨어뜨린 물고기 종류를 out 에 담고 수를 돌려준다
 	int RobFish(int i, bool killed, int* out, int max);
 
+	// 돈주머니도 — 맞으면 절반 확률로 일부를, 쓰러지면 모두. 빼앗긴 동전 수
+	int RobMoney(int i, bool killed);
+
 	/* 낚시 (GameFish.cpp 가 부른다) */
 	// 플레이어의 좋은 소문 — 둘레에서 본 사람부터 퍼진다. 악명은 오르지 않는다
 	void PlayerDeed(const char* text);

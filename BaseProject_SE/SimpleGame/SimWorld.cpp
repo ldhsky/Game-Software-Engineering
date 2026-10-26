@@ -1747,6 +1747,28 @@ int SimWorld::RobFish(int i, bool killed, int* out, int max)
 	return n;
 }
 
+int SimWorld::RobMoney(int i, bool killed)
+{
+	if (i < 0 || i >= m_Count) return 0;
+
+	Agent& a = m_A[i];
+	if (a.wealth <= 0) return 0;
+	if (!killed && Rnd() > 0.5f) return 0;
+
+	int amt = killed ? a.wealth : (int)(a.wealth * (0.2f + 0.2f * Rnd()));
+	if (amt < 1) amt = 1;
+	if (amt > a.wealth) amt = a.wealth;
+
+	a.wealth -= amt;
+	a.need[ND_MONEY] = Clampf(a.need[ND_MONEY] + 20.f, 0.f, 100.f);
+	if (!killed) Say(a, (a.age == AGE_CHILD) ? "내 돈! 돌려줘!" : "내 돈주머니!");
+
+	char buf[96];
+	sprintf_s(buf, "플레이어에게 동전 %d닢을 빼앗겼다", amt);
+	Log(a, buf);
+	return amt;
+}
+
 /* ---------- 목표 시작 ---------- */
 
 bool SimWorld::PickNear(int v, float cx, float cy, float r, float* ox, float* oy)

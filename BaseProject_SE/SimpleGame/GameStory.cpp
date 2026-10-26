@@ -923,7 +923,7 @@ void Game::StoryDebugSkip()
 
 		m_RecordCount = 3;
 		m_Reported = true;
-		if (m_R) m_R->SetColorFilter(0.18f, 0.96f, 1.f);
+		TintFlash(0.18f, 0.96f, 1.f);
 		StartChapter(CH_FOREST);
 		break;
 
