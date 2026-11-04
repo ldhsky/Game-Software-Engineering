@@ -10,7 +10,7 @@
 - **과목**: 게임소프트웨어공학 (3학년 2학기), 한국공학대
 - **목표물**: 쿼터뷰(아이소메트릭) 2.5D 실시간 렌더링 오픈월드 RPG
 - **기반**: KPU 이택희 교수 `SimpleGame` 베이스 프로젝트
-- **기술 스택**: C++ / OpenGL 3.3 / freeglut / GLEW / Visual Studio 2022 (v143, x64)
+- **기술 스택**: C++ / OpenGL 3.3 / GLFW 3.4 / GLEW 2.2 (둘 다 소스에서 정적 링크) / Visual Studio (기본 도구 집합)
 - **원격 저장소**: https://github.com/ldhsky/Game-Software-Engineering
 
 ### 디렉터리
@@ -19,7 +19,7 @@
 BaseProject_SE/
   SimpleGame.sln
   SimpleGame/
-    SimpleGame.cpp        진입점, GLUT 콜백 등록
+    SimpleGame.cpp        진입점 — GLFW 창, 키 콜백, 메인 루프
     Renderer.h / .cpp     셰이더 컴파일, VBO, DrawSolidRect
     SimTypes.h            직책·성향·욕구·목표 열거형 (docs/WORLD.md 와 짝)
     SimNav.h / .cpp       마을 통행 격자와 A* 길찾기
@@ -31,8 +31,8 @@ BaseProject_SE/
     GameLaw.cpp           마을 규칙 — 체포 대화, 감옥, 뒷돈, 탈옥, 게시판
     Monitor/monitor.html  로컬 모니터 페이지. 게임이 / 로 내보낸다
     Shaders/              SolidRect.vs, SolidRect.fs
-    Dependencies/         glew, freeglut 헤더와 lib
-  Debug/ Release/         런타임 DLL (추적 대상 — 지우지 말 것)
+    Dependencies/         glfw·glew 소스와 ThirdParty.vcxproj (정적 라이브러리 — DLL 없음)
+  Debug/ Release/         Win32 빌드 산출물 (무시 대상)
 ```
 
 ---
@@ -55,9 +55,9 @@ BaseProject_SE/
 - **`.gitignore`는 저장소 루트의 것만 유효하다.** `BaseProject_SE/gitignore`(점 없는 파일)는
   과거의 잔재이며 아무 효력이 없다. 무시 규칙을 추가할 일이 있으면 루트 `.gitignore`를 고친다.
 - git 패턴에서 **후행 공백은 패턴의 일부**다. 절대 넣지 말 것.
-- `Debug/`, `Release/` 아래의 `freeglut.dll`, `glew32.dll`은 **의도적으로 추적 중**이다.
-  새로 클론한 사람이 바로 실행할 수 있어야 하므로 무시 목록에 넣지 않는다.
-  반면 `x64/` 아래 산출물은 전부 무시 대상이다.
+- 런타임 DLL은 없다. GLFW·GLEW는 `Dependencies/ThirdParty.vcxproj`가 소스에서 정적 라이브러리로 빌드하고
+  SimpleGame이 프로젝트 참조로 링크한다 (`GLEW_STATIC`). 새로 클론해도 솔루션만 빌드하면 실행된다.
+  `x64/`, `Debug/`, `Release/` 아래 산출물과 `*.lib`는 전부 무시 대상이다.
 - **커밋은 Claude가 만들어도 되지만, 푸시는 사용자가 한다.** 작업 환경에 GitHub 자격 증명이
   없어서 `git push`가 인증 실패한다. 커밋만 만들고 사용자에게 알린다.
 - 저장소가 **OneDrive 동기화 폴더 안에 있다.** OneDrive가 `.git` 내부를 동기화하다 인덱스를

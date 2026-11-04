@@ -8,8 +8,9 @@
 #include <iostream>
 #include <windows.h>
 
-#include "Dependencies\glew.h"
-#include "Dependencies\freeglut.h"
+// GLEW·GLFW 는 Dependencies 의 소스를 ThirdParty 프로젝트가 정적 라이브러리로 굽는다 (DLL 없음)
+#include <GL/glew.h>
+#include <GLFW/glfw3.h>
 
 #include "Renderer.h"
 #include "Game.h"
@@ -19,57 +20,102 @@ const int WIN_H = 800;
 
 Renderer* g_Renderer = NULL;
 Game* g_Game = NULL;
-int g_PrevTimeMs = 0;
 
-void RenderScene(void)
+// GLFW 키 → 게임이 쓰는 글자 코드 (예전 glut 키보드 콜백과 같은 값).
+// glut 은 Shift 를 누르면 '1' 이 '!' 로 들어와 키를 뗄 때 짝이 안 맞았다 — 키 위치로 받으니 그런 일이 없다
+static int MapKey(int key)
 {
-	if (g_Game) g_Game->Render();
-	glutSwapBuffers();
+	if (key >= GLFW_KEY_A && key <= GLFW_KEY_Z) return 'a' + (key - GLFW_KEY_A);
+	if (key >= GLFW_KEY_0 && key <= GLFW_KEY_9) return '0' + (key - GLFW_KEY_0);
+	if (key >= GLFW_KEY_KP_0 && key <= GLFW_KEY_KP_9) return '0' + (key - GLFW_KEY_KP_0);
+
+	switch (key)
+	{
+	case GLFW_KEY_SPACE: return ' ';
+	case GLFW_KEY_ESCAPE: return 27;
+	case GLFW_KEY_TAB: return 9;
+	case GLFW_KEY_ENTER:
+	case GLFW_KEY_KP_ENTER: return 13;
+	case GLFW_KEY_BACKSPACE: return 8;
+	case GLFW_KEY_DELETE: return 127;
+	case GLFW_KEY_LEFT_BRACKET: return '[';
+	case GLFW_KEY_RIGHT_BRACKET: return ']';
+	case GLFW_KEY_MINUS:
+	case GLFW_KEY_KP_SUBTRACT: return '-';
+	case GLFW_KEY_EQUAL:
+	case GLFW_KEY_KP_ADD: return '=';
+	case GLFW_KEY_COMMA: return ',';
+	case GLFW_KEY_PERIOD: return '.';
+	case GLFW_KEY_SLASH: return '/';
+	case GLFW_KEY_SEMICOLON: return ';';
+	case GLFW_KEY_APOSTROPHE: return '\'';
+	case GLFW_KEY_GRAVE_ACCENT: return '`';
+	case GLFW_KEY_BACKSLASH: return '\\';
+	default: return -1;
+	}
 }
 
-void Idle(void)
+static void KeyCallback(GLFWwindow* window, int key, int scancode, int action, int mods)
 {
-	int now = glutGet(GLUT_ELAPSED_TIME);
-	float dt = (now - g_PrevTimeMs) / 1000.f;
-	g_PrevTimeMs = now;
-	if (dt > 0.1f) dt = 0.1f;
+	if (!g_Game) return;
 
-	if (g_Game) g_Game->Update(dt);
-	glutPostRedisplay();
+	int k = MapKey(key);
+	if (k < 0) return;
+
+	// 누르고 있어 반복 들어오는 입력은 버린다 (예전 glutIgnoreKeyRepeat(1))
+	if (action == GLFW_PRESS)
+		g_Game->OnKeyDown((unsigned char)k);
+	else if (action == GLFW_RELEASE)
+		g_Game->OnKeyUp((unsigned char)k);
 }
 
-void KeyDown(unsigned char key, int x, int y)
+static void ErrorCallback(int code, const char* desc)
 {
-	if (g_Game) g_Game->OnKeyDown(key);
-}
-
-void KeyUp(unsigned char key, int x, int y)
-{
-	if (g_Game) g_Game->OnKeyUp(key);
+	std::cout << "GLFW 오류 " << code << ": " << desc << "\n";
 }
 
 int main(int argc, char** argv)
 {
 	SetConsoleOutputCP(CP_UTF8);
 
-	glutInit(&argc, argv);
-	glutInitDisplayMode(GLUT_DOUBLE | GLUT_RGBA);
-	glutInitWindowPosition(60, 30);
-	glutInitWindowSize(WIN_W, WIN_H);
-	glutCreateWindow("Ledger of Equal Value - Tutorial Level");
+	glfwSetErrorCallback(ErrorCallback);
 
-	// 창 제목을 한글로 — freeglut은 ANSI만 받으므로 직접 설정한다
+	if (!glfwInit())
 	{
-		HWND hwnd = FindWindowA(NULL, "Ledger of Equal Value - Tutorial Level");
-		if (!hwnd) hwnd = GetActiveWindow();
-		if (hwnd) SetWindowTextW(hwnd, L"등가의 장부 — 튜토리얼 레벨");
+		std::cout << "GLFW 초기화 실패\n";
+		return 1;
 	}
 
-	glutSetOption(GLUT_ACTION_ON_WINDOW_CLOSE, GLUT_ACTION_GLUTMAINLOOP_RETURNS);
+	// 예전 glut 창과 같게 — 더블 버퍼 RGBA, 호환 프로필(버전 지정 없음).
+	// 장면은 렌더러의 FBO(깊이 포함)에 그리므로 기본 프레임버퍼에는 깊이·스텐실이 필요 없다.
+	// 렌더러가 창 크기를 고정으로 쓰므로 크기는 바꾸지 못하게 한다
+	glfwWindowHint(GLFW_DOUBLEBUFFER, GLFW_TRUE);
+	glfwWindowHint(GLFW_DEPTH_BITS, 0);
+	glfwWindowHint(GLFW_STENCIL_BITS, 0);
+	glfwWindowHint(GLFW_RESIZABLE, GLFW_FALSE);
+	glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
+
+	// 창 제목은 UTF-8 그대로 받는다 (/utf-8 로 컴파일)
+	GLFWwindow* window = glfwCreateWindow(WIN_W, WIN_H, "등가의 장부 — 튜토리얼 레벨", NULL, NULL);
+
+	if (!window)
+	{
+		std::cout << "창을 만들지 못했다\n";
+		glfwTerminate();
+		return 1;
+	}
+
+	glfwSetWindowPos(window, 60, 30);
+	glfwShowWindow(window);
+	glfwMakeContextCurrent(window);
+
+	// 수직 동기는 예전처럼 드라이버 설정을 따른다 (glfwSwapInterval 을 부르지 않는다)
 
 	if (glewInit() != GLEW_OK)
 	{
 		std::cout << "GLEW 초기화 실패\n";
+		glfwDestroyWindow(window);
+		glfwTerminate();
 		return 1;
 	}
 
@@ -79,23 +125,38 @@ int main(int argc, char** argv)
 	{
 		std::cout << "렌더러 초기화 실패 — Shaders 폴더 경로를 확인하십시오.\n";
 		delete g_Renderer;
+		glfwDestroyWindow(window);
+		glfwTerminate();
 		return 1;
 	}
 
 	g_Game = new Game();
 	g_Game->Init(g_Renderer, WIN_W, WIN_H);
 
-	glutIgnoreKeyRepeat(1);
-	glutDisplayFunc(RenderScene);
-	glutIdleFunc(Idle);
-	glutKeyboardFunc(KeyDown);
-	glutKeyboardUpFunc(KeyUp);
+	glfwSetKeyCallback(window, KeyCallback);
 
-	g_PrevTimeMs = glutGet(GLUT_ELAPSED_TIME);
-	glutMainLoop();
+	// 한 바퀴 = 입력 처리 → 갱신 → 그리기 → 버퍼 교체 (예전 glut idle → display 순서와 같다)
+	double prev = glfwGetTime();
+
+	while (!glfwWindowShouldClose(window) && !g_Game->WantsQuit())
+	{
+		glfwPollEvents();
+
+		double now = glfwGetTime();
+		float dt = (float)(now - prev);
+		prev = now;
+		if (dt > 0.1f) dt = 0.1f;
+
+		g_Game->Update(dt);
+		g_Game->Render();
+		glfwSwapBuffers(window);
+	}
 
 	g_Game->Shutdown();
 	delete g_Game;
 	delete g_Renderer;
+
+	glfwDestroyWindow(window);
+	glfwTerminate();
 	return 0;
 }

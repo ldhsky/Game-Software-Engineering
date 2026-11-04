@@ -1,7 +1,7 @@
 ﻿#pragma once
 
 #include <unordered_map>
-#include "Dependencies\glew.h"
+#include <GL/glew.h>
 
 class Renderer;
 

@@ -3,7 +3,7 @@
 #include <string>
 #include <vector>
 
-#include "Dependencies\glew.h"
+#include <GL/glew.h>	// Dependencies/glew/include — GLEW_STATIC 로 정적 링크
 
 // 렌더 큐. 제출 순서가 아니라 큐 순서로 그린다.
 // 도형과 효과와 글자가 섞여도 배치를 비우지 않으므로 드로우콜이 큐 개수만큼만 나간다.

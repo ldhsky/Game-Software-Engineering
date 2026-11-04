@@ -28,3 +28,12 @@ x86/
 # OS
 Thumbs.db
 desktop.ini
+
+# Win32 빌드 산출물. 라이브러리는 ThirdParty 프로젝트가 소스에서 빌드한다
+BaseProject_SE/Debug/
+BaseProject_SE/Release/
+Win32/
+*.lib
+*.exp
+*.iobj
+*.ipdb

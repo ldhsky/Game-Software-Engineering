@@ -9,7 +9,6 @@
 
 #include <windows.h>
 
-#include "Dependencies\freeglut.h"
 
 #include <cmath>
 #include <cstdio>
@@ -185,7 +184,7 @@ void Game::OnKeyDown(unsigned char key)
 
 	if (key == 27)
 	{
-		glutLeaveMainLoop();
+		m_Quit = true;	// 메인 루프(SimpleGame.cpp)가 보고 끝낸다
 		return;
 	}
 

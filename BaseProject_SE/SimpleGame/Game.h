@@ -169,6 +169,9 @@ class Game
 public:
 	void Init(Renderer* renderer, int windowW, int windowH);
 	void Shutdown();
+
+	// Esc — 메인 루프가 보고 창을 닫는다
+	bool WantsQuit() const { return m_Quit; }
 	void Update(float dt);
 	void Render();
 
@@ -446,6 +449,7 @@ private:
 	AnimState m_BeastAnim[Beasts::MAX_BEASTS];
 
 	bool m_Keys[256] = { false };
+	bool m_Quit = false;
 
 	GameState m_State = GS_PLAY;
 	bool m_LedgerOpen = false;
