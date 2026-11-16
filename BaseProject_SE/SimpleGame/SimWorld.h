@@ -2,6 +2,7 @@
 
 #include <vector>
 
+#include "Farm.h"
 #include "SimNav.h"
 #include "SimTypes.h"
 #include "World.h"
@@ -123,6 +124,11 @@ struct Agent
 	int carry;			// 1 이면 잡은 물고기를 집으로 가져가는 중
 	int pet;			// 길들인 짐승 (BeastKind). -1 없음
 	int report;			// 순찰병에게 알릴 플레이어의 죄 (소문 칸). -1 없음
+
+	// 농사 — 농부가 지금 손보는 밭 칸과 하는 일 (1 심기·고르기 2 물 주기 3 거두기), 일한 시간
+	int plot;
+	int farmAct;
+	float farmT;
 
 	// 연출
 	char say[80];
@@ -257,6 +263,42 @@ public:
 	void GiftFromPlayer(int i, float bond, const char* line);
 
 	bool DoorOf(int building, float* x, float* y) const;
+
+	/* 농사·날씨 (SimFarm.cpp) */
+	bool Raining() const { return m_RainLeft > 0; }
+
+	int PlotCount() const { return m_PlotN; }
+
+	const Plot& PlotAt(int i) const { return m_Plots[i]; }
+
+	// 그 칸의 밭 번호. 없으면 -1
+	int PlotAtTile(int x, int y) const;
+
+	// 플레이어가 들판에 밭을 일군다. 새 밭 번호, 못 하면 -1 (자리 검사는 Game 이 한다)
+	int TillPlot(int x, int y);
+	int WildPlotCount() const;
+	bool PlantPlot(int i, int crop);
+	void WaterPlot(int i);
+	void ClearPlot(int i);
+
+	// 거둔다 — 거둔 개수, 종류는 crop 에. 남의 밭이면 서리 (본 사람이 있으면 절도로 소문이 난다)
+	int HarvestPlot(int i, int* crop, bool* seen);
+
+	// 마을 밭을 빌린다 — 빌린 칸 수. 이미 빌린 칸은 기한을 늘린다
+	int RentPlots(int village, int tiles, int minutes);
+	int RentedIn(int village, int* minutesLeft) const;
+	bool HasField(int village) const;
+
+	// 과일나무 — 들판의 나무 가운데 일부. FruitKind, 아니면 -1
+	int FruitTreeAt(int x, int y) const;
+	bool FruitReady(int x, int y) const;
+	int PickFruit(int x, int y);
+
+	// 농부가 밭에서 일하는 중이면 하는 일 (Agent::farmAct), 아니면 0
+	int FarmingAt(int i) const;
+
+	// 플레이어가 남의 것을 가져갔다. 본 사람이 있으면 true
+	bool PlayerSteal(float x, float y, int owner, const char* what);
 
 	/* 마을 규칙과 감옥 */
 	static const int PLAYER_TARGET = -10;	// 체포 대상이 플레이어일 때
@@ -403,6 +445,15 @@ private:
 	void AddCatch(Agent& a, int kind);
 	bool PickNear(int v, float cx, float cy, float r, float* ox, float* oy);
 	bool PickForest(int v, float* ox, float* oy);
+	// 농사
+	void FarmInit();
+	void FarmMinute();
+	void WeatherHour();
+	int PickPlot(const Agent& a) const;
+	void FarmTick(Agent& a);
+	void FarmerAct(Agent& a, Plot& p);
+	int FarmerCrop(const Agent& a);
+
 	int HereOf(const Agent& a) const { return a.at >= 0 ? a.at : a.village; }
 	bool JailerOnDutyIn(int v) const;
 	void PlaceOf(const Agent& a, int place, float* ox, float* oy);
@@ -460,6 +511,14 @@ private:
 	float m_SpotBX[VILLAGE_MAX][FISH_SPOTS], m_SpotBY[VILLAGE_MAX][FISH_SPOTS];
 	int m_SpotHab[VILLAGE_MAX][FISH_SPOTS];
 	int m_SpotN[VILLAGE_MAX] = {};
+
+	// 농사 — 밭 칸과 칸 → 번호 찾기표, 딴 과일나무 (칸 → 딴 시각), 비
+	Plot m_Plots[PLOT_CAP];
+	int m_PlotN = 0;
+	std::unordered_map<long long, int> m_PlotIdx;
+	std::unordered_map<long long, int> m_Picked;
+	int m_RainLeft = 0;		// 남은 비 (게임 분)
+	int m_TheftFact = -1, m_TheftStamp = -100000, m_TheftVillage = -2;
 
 	float m_DoorX[MAX_DOORS], m_DoorY[MAX_DOORS];
 	int m_DoorN = 0;

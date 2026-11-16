@@ -116,8 +116,8 @@ static const AuthoredDef AUTHORED[NPC_COUNT] = {
 };
 
 // 시드로 만들 주민의 직책 — 마을마다 20명이 되도록 채운다.
-// 시작 마을은 수작업 주민 18명에 두 명만 더한다. 나머지 마을은 그 마을의 생업 쪽으로 기운다.
-static const int ROLES_START[] = { ROLE_GUARD, ROLE_JAILER };
+// 시작 마을은 수작업 주민 18명에 넷만 더한다 (순찰병·간수·농부 둘). 나머지 마을은 그 마을의 생업 쪽으로 기운다.
+static const int ROLES_START[] = { ROLE_GUARD, ROLE_JAILER, ROLE_FARMER, ROLE_FARMER };
 
 static const int ROLES_MINE[] = {
 	ROLE_GUARD,	 ROLE_GUARD,  ROLE_JAILER, ROLE_INNKEEP, ROLE_SMITH, ROLE_MINER,   ROLE_MINER,
@@ -405,6 +405,7 @@ void SimWorld::Init(World& w, unsigned int seed)
 
 	FindFishSpots(w);
 	for (int i = 0; i < m_Count; ++i) SetHobbies(m_A[i]);
+	FarmInit();
 
 	// 감옥 문과 간수 — 마을마다
 	for (int b = 0; b < m_DoorN; ++b)
@@ -1161,10 +1162,14 @@ void SimWorld::MinuteTick()
 		}
 	}
 
+	// 밭은 매 분, 날씨는 매시
+	FarmMinute();
+
 	if (m_Clock.minute % 60 == 0)
 	{
 		CurfewCheck();
 		GossipTick();
+		WeatherHour();
 	}
 
 	// 결정 틱을 8등분해 퍼뜨린다 (SIMULATION.md 5절)
@@ -1713,6 +1718,9 @@ void SimWorld::SetHobbies(Agent& a)
 	a.carry = 0;
 	a.pet = -1;
 	a.report = -1;
+	a.plot = -1;
+	a.farmAct = 0;
+	a.farmT = 0.f;
 }
 
 // 낚시 자리 — 셋을 뽑아 집에서 가장 가까운 것. 다른 사람이 쓰고 있는 자리는 피한다
@@ -2188,6 +2196,15 @@ void SimWorld::BeginGoal(Agent& a, int goal)
 			PlaceOf(a, place, &gx, &gy);
 			dur = 15.f + Rnd() * 15.f;
 		}
+		else if (a.role == ROLE_FARMER && (a.plot = PickPlot(a)) >= 0)
+		{
+			// 농부의 일 — 손볼 밭부터. 다음 밭은 FarmTick 이 고른다
+			gx = (float)m_Plots[a.plot].x;
+			gy = (float)m_Plots[a.plot].y + 1.f;
+			a.farmT = 0.f;
+			dur = 100.f + Rnd() * 60.f;
+			total = dur + 120.f;
+		}
 		else if (a.role == ROLE_FISHER && (a.fishSpot = PickFishSpot(a)) >= 0)
 		{
 			// 어부의 일 — 물가에서 낚시. 잡은 것은 집으로 가져간다
@@ -2572,6 +2589,9 @@ void SimWorld::PerformTick(Agent& a)
 		// 어부는 물가에서 낚고, 사냥꾼은 숲에서 가끔 짐승을 길들인다
 		if (a.role == ROLE_FISHER) FishTick(a);
 		if (a.role == ROLE_HUNTER && a.pet < 0) HuntTick(a);
+
+		// 농부는 맡은 밭을 돌며 심고, 물 주고, 거둔다
+		if (a.role == ROLE_FARMER) FarmTick(a);
 		break;
 
 	case GOAL_FISH:

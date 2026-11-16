@@ -66,6 +66,9 @@
     <ClInclude Include="Pet.h">
       <Filter>헤더 파일</Filter>
     </ClInclude>
+    <ClInclude Include="Farm.h">
+      <Filter>헤더 파일</Filter>
+    </ClInclude>
     <ClInclude Include="Story.h">
       <Filter>헤더 파일</Filter>
     </ClInclude>
@@ -117,6 +120,12 @@
       <Filter>소스 파일</Filter>
     </ClCompile>
     <ClCompile Include="GamePet.cpp">
+      <Filter>소스 파일</Filter>
+    </ClCompile>
+    <ClCompile Include="GameFarm.cpp">
+      <Filter>소스 파일</Filter>
+    </ClCompile>
+    <ClCompile Include="SimFarm.cpp">
       <Filter>소스 파일</Filter>
     </ClCompile>
   </ItemGroup>

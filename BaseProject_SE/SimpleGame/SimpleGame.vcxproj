@@ -173,6 +173,7 @@
     <ClInclude Include="Story.h" />
     <ClInclude Include="Fish.h" />
     <ClInclude Include="Pet.h" />
+    <ClInclude Include="Farm.h" />
     <ClInclude Include="SceneActors.h" />
     <ClInclude Include="Char.h" />
     <ClInclude Include="Game.h" />
@@ -199,6 +200,8 @@
     <ClCompile Include="GameLaw.cpp" />
     <ClCompile Include="GameFish.cpp" />
     <ClCompile Include="GamePet.cpp" />
+    <ClCompile Include="GameFarm.cpp" />
+    <ClCompile Include="SimFarm.cpp" />
     <ClCompile Include="SceneActors.cpp" />
     <ClCompile Include="Char.cpp" />
     <ClCompile Include="Game.cpp" />

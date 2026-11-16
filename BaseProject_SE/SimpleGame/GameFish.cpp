@@ -805,7 +805,7 @@ void Game::FishPanelKey(unsigned char key)
 
 	if (key == '1')
 	{
-		if (m_Stats.hp >= m_Stats.maxHp)
+		if (m_Stats.hp >= m_Stats.maxHp && m_Hunger >= 95.f)
 		{
 			Toast("배가 고프지 않다.");
 			return;
@@ -826,6 +826,10 @@ void Game::FishPanelKey(unsigned char key)
 		const FishKind& K = KINDS[m_Bag[pick].kind];
 		m_Stats.hp += K.heal;
 		if (m_Stats.hp > m_Stats.maxHp) m_Stats.hp = m_Stats.maxHp;
+
+		// 허기도 채운다 — 큰 물고기일수록 든든하다
+		m_Hunger += 10.f + K.heal * 2.f;
+		if (m_Hunger > 100.f) m_Hunger = 100.f;
 		m_FishHp = m_Stats.hp;
 
 		sprintf_s(buf, "+%d", K.heal);

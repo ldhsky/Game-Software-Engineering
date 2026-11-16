@@ -144,6 +144,11 @@ enum PlayerClip
 	PC_REEL,		// fish_reel
 	PC_LIFT,		// fish_lift
 	PC_ROPE,		// throw_rope
+	PC_HOE,			// farm_hoe — 괭이질 (밭 일구기·심기)
+	PC_WATER,		// farm_water — 물 주기
+	PC_HARVEST,		// farm_harvest — 몸을 숙여 거두기
+	PC_PICK,		// pick_fruit — 팔을 뻗어 따기
+	PC_EAT,			// eat
 	PC_COUNT
 };
 
@@ -376,6 +381,33 @@ private:
 	void DrawPetHud();
 	void DrawKeeperPanel();
 
+	/* 농사·허기·비 (GameFarm.cpp) */
+	void FarmInitPlayer();
+	void FarmLoadModels();
+	void FarmUpdate(float dt);
+	void HungerTick(float minutes);
+	void FarmKey();
+	void EatKey();
+	bool EatFood(int kind);
+	void FarmPanelKey(unsigned char key);
+	bool FarmShopTalk(int agent);
+	void ShopKey(unsigned char key);
+	void FarmAnim(int clip, int tool, float len);
+	void FarmPop(float x, float y, int food);
+	bool NearWaterSource() const;
+	bool Tillable(int x, int y, const char** why);
+	int FoodTotal() const;
+	bool DrawFruitTree(int tx, int ty, float x, float y, float yaw, float scale, float mul, float addR, float addG,
+					   float addB, float swX, float swY);
+	void DrawCrop(const Plot& p, float mul, float addR, float addG, float addB);
+	void DrawFarm();
+	void DrawRain();
+	void DrawHunger();
+	void DrawFarmPanel();
+	void DrawShopPanel();
+	int NpcFarmClip(int act) const;
+	void NpcHoldPart(HumanLook& look, int part) const;
+
 	/* 모니터 메시지 (GameMonitor.cpp) */
 	void WriteMonitorHello(JsonWriter& w);
 	void WriteMonitorSnapshot(JsonWriter& w);
@@ -432,7 +464,7 @@ private:
 
 	int m_HumanSet = -1;
 	int m_HClip[HC_COUNT];
-	int m_PClip[PC_COUNT] = { -1, -1, -1, -1, -1, -1 };
+	int m_PClip[PC_COUNT] = { -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1 };
 	HumanLook m_PlayerLook;
 	HumanLook m_NpcLook[SimWorld::MAX_AGENTS];
 	AnimState m_PlayerAnim;
@@ -599,6 +631,53 @@ private:
 	float m_RopeT = 0.f, m_RopeCd = 0.f;	// 밧줄 — 날아가는 남은 시간, 놓친 뒤 대기
 	int m_RopeTarget = -1;
 	int m_CaptureHint = -1;					// 붙잡을 수 있는 짐승 (머리 위 안내)
+
+	/* 농사 */
+	int m_Seeds[CROP_COUNT] = {};
+	int m_Food[FOOD_COUNT] = {};
+	int m_SeedSel = 0;
+	int m_Can = 0;							// 물뿌리개에 남은 물 (번)
+	static const int CAN_MAX = 10;
+	float m_Hunger = 80.f;					// 100 배부름 · 0 굶주림
+	float m_StarveMin = 0.f;				// 굶은 채로 지난 게임 분
+	float m_StarveDmg = 0.f;
+	int m_HungerWarn = 0;					// 알린 단계 — 1 배고픔, 2 굶주림
+	int m_LastMinute = -1;					// 허기 — 지난 프레임의 게임 시각
+	bool m_FarmOpen = false;				// B — 농사 수첩
+	int m_ShopAgent = -1;					// 열린 농부 가게. -1 닫힘
+	int m_ShopSel = 0;
+	float m_FarmT = 0.f;					// 남은 농사 동작 시간
+	int m_FarmClip = -1, m_FarmFallback = -1;
+	int m_FarmTool = 0;						// 0 없음 1 괭이 2 물뿌리개
+	int m_HoePart = -1, m_CanPart = -1;		// 손에 드는 파츠
+	HumanLook m_PlayerLookHoe, m_PlayerLookCan;
+	char m_FarmHint[64] = { 0 };			// 플레이어 머리 위 안내 — G 로 할 수 있는 일
+	bool m_WasRaining = false;
+	float m_RainK = 0.f;					// 빗줄기 세기 (그리기). 비가 오고 그칠 때 서서히
+	int m_CropModel[CROP_COUNT][3];			// crop_<key>_1 · _2 · 시든 것은 따로
+	int m_SproutModel = -1, m_WitherModel = -1;
+	int m_ItemModel[FOOD_COUNT];
+	int m_TreeModel[FRUIT_COUNT], m_FruitModel[FRUIT_COUNT];
+	int m_AppleModel = -1, m_LoafModel = -1, m_HayModel = -1, m_SackModel = -1;
+
+	struct FarmPopFx
+	{
+		float x, y, t;
+		int food;
+	};
+	FarmPopFx m_Pops[8] = {};
+
+	struct RainDrop
+	{
+		float x, y, len, endY;
+	};
+	RainDrop m_Drops[320];
+	struct Splash
+	{
+		float x, y, t;
+	};
+	Splash m_Splash[48] = {};
+	int m_SplashHead = 0;
 
 	Light m_Lights[64];
 	int m_LightCount = 0;

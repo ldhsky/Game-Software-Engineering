@@ -101,7 +101,9 @@ void Game::Init(Renderer* renderer, int windowW, int windowH)
 		for (int c = 0; c < HC_COUNT; ++c) m_HClip[c] = m_R->FindClip(m_HumanSet, CLIPS[c]);
 
 		static const char* const PCLIPS[PC_COUNT] = { "spear_thrust", "fish_cast", "fish_hold",
-													  "fish_reel",	  "fish_lift", "throw_rope" };
+													  "fish_reel",	  "fish_lift", "throw_rope",
+													  "farm_hoe",	  "farm_water", "farm_harvest",
+													  "pick_fruit",	  "eat" };
 		for (int c = 0; c < PC_COUNT; ++c) m_PClip[c] = (m_HumanSet >= 0) ? m_R->FindClip(m_HumanSet, PCLIPS[c]) : -1;
 
 		// 짐승 — 늑대·여우는 개과, 사슴은 사슴과, 표범은 고양이과 리그
@@ -127,6 +129,8 @@ void Game::Init(Renderer* renderer, int windowW, int windowH)
 		FishLoadModels();
 	}
 
+	FarmLoadModels();
+
 	m_F.Init(m_R, 17);
 	m_FB.Init(m_R, 27);
 
@@ -140,6 +144,7 @@ void Game::Init(Renderer* renderer, int windowW, int windowH)
 	m_PlayerStyle.accent[2] = 0.10f;
 
 	BuildNpcStyles();
+	FarmInitPlayer();
 
 	m_CamWX = m_PX;
 	m_CamWY = m_PY;
@@ -195,6 +200,13 @@ void Game::OnKeyDown(unsigned char key)
 		return;
 	}
 
+	// 농부 가게 — W/S 고르기, E 사기·빌리기·팔기, Q 닫기
+	if (m_ShopAgent >= 0 && m_State == GS_PLAY)
+	{
+		ShopKey(key);
+		return;
+	}
+
 	// 감옥 — 1 형기를 채운다, 2 뒷돈, 3 탈옥
 	if (m_Jailed && m_State == GS_PLAY && key >= '1' && key <= '3')
 	{
@@ -216,7 +228,25 @@ void Game::OnKeyDown(unsigned char key)
 		return;
 	}
 
-	if (key == 'l') m_FishOpen = !m_FishOpen;
+	// 농사 수첩 — 1~6 심을 씨앗 고르기
+	if (m_FarmOpen && m_State == GS_PLAY && key >= '1' && key <= '6')
+	{
+		FarmPanelKey(key);
+		return;
+	}
+
+	if (key == 'l')
+	{
+		m_FishOpen = !m_FishOpen;
+		if (m_FishOpen) m_FarmOpen = false;
+	}
+	if (key == 'b' && m_Mode == MODE_TUTORIAL)
+	{
+		m_FarmOpen = !m_FarmOpen;
+		if (m_FarmOpen) m_FishOpen = false;
+	}
+	if (key == 'g' && !repeat && m_State == GS_PLAY && !m_Jailed && m_FishState == FS_NONE) FarmKey();
+	if (key == 'h' && !repeat && m_State == GS_PLAY && !m_Jailed) EatKey();
 	if (key == 'q' && !repeat && m_State == GS_PLAY) ThrowRope();
 	if (key == 'r' && !repeat && m_State == GS_PLAY && !m_Jailed) FishKey();
 
@@ -379,6 +409,9 @@ void Game::TryInteract()
 	// 수배 중이면 순찰병에게 자수, 아니면 챕터 대사
 	if (best >= 0 && LawTalk(best)) return;
 	if (best >= 0 && StoryTalk(best)) return;
+
+	// 농부 — 씨앗과 밭을 판다
+	if (best >= 0 && FarmShopTalk(best)) return;
 
 	if (best >= 0)
 	{
@@ -644,9 +677,10 @@ void Game::Update(float dt)
 
 	FishUpdate(dt);
 	PetUpdate(dt);
+	FarmUpdate(dt);
 
-	// 짐승지기 창이 열려 있으면 제자리에 선다 (W/S 는 창에서 쓴다)
-	if (!m_Jailed && m_KeeperOpen < 0) UpdateMovement(dt);
+	// 짐승지기·농부 가게가 열려 있거나 농사 동작 중이면 제자리에 선다 (W/S 는 창에서 쓴다)
+	if (!m_Jailed && m_KeeperOpen < 0 && m_ShopAgent < 0 && m_FarmT <= 0.f) UpdateMovement(dt);
 
 	{
 		PROFILE_SCOPE(PROF_SIM_STREAM);
@@ -1261,6 +1295,9 @@ void Game::DrawObject(int tx, int ty, float sx, float sy)
 	unsigned char o = MapO(tx, ty);
 	if (o == O_NONE) return;
 
+	// 밭이 된 칸의 풀은 걷혔다
+	if ((o == O_TUFT || o == O_FLOWER) && m_Mode == MODE_TUTORIAL && m_Sim.PlotAtTile(tx, ty) >= 0) return;
+
 	if (m_Use3D && DrawObject3D(tx, ty, o, sx, sy)) return;
 
 	float v = MapV(tx, ty) / 255.f;
@@ -1439,6 +1476,11 @@ bool Game::DrawObject3D(int tx, int ty, unsigned char o, float sx, float sy)
 	switch (o)
 	{
 	case O_TREE:
+		// 과일나무 — 사과·배. 열매가 열려 있으면 가지에 매달린다
+		if (m_Mode == MODE_TUTORIAL &&
+			DrawFruitTree(tx, ty, x + jx, y + jy, yaw, 0.85f + (MapV(tx, ty) / 255.f) * 0.4f, mul, addR, addG, addB, swX, swY))
+			return true;
+
 		id = (r01 < 0.3f) ? m_Model[MD_BIRCH] : m_Model[MD_OAK];
 		if (r01 > 0.985f && World_VillageAt(x, y) < 0) id = m_Model[MD_DEAD];	// 드물게 — 발광 균류가 핀 고목
 		m_R->DrawModel(id, x + jx, y + jy, 0.f, yaw, 0.85f + (MapV(tx, ty) / 255.f) * 0.4f, mul, addR, addG, addB, 1.f,
@@ -1713,6 +1755,14 @@ void Game::DrawNpc(int i)
 			m_NpcAnim[i].force = m_PClip[PC_HOLD];
 		}
 
+		// 밭일 — 괭이·물뿌리개를 들고 그 동작으로
+		int farmAct = fishing ? 0 : m_Sim.FarmingAt(i);
+		if (farmAct > 0)
+		{
+			NpcHoldPart(look, (farmAct == 1) ? m_HoePart : (farmAct == 2 ? m_CanPart : -1));
+			m_NpcAnim[i].force = NpcFarmClip(farmAct);
+		}
+
 		Renderer::SkinDraw nd;
 		if (!DrawHuman3D(look, m_NpcAnim[i], a.x, a.y, a.dirX, a.dirY, &nd))
 			DrawHuman(*m_R, sx, sy, a.dirX, a.dirY, a.walk, a.moving, m_NpcStyle[i], lr, lg, lb,
@@ -1852,7 +1902,14 @@ void Game::DrawPlayer()
 	LightAt(sx, sy + 20.f, &lr, &lg, &lb);
 	CharSetFog(0.f, 0.f, 0.f, 0.f);
 
-	const HumanLook& look = (m_FishState == FS_NONE) ? m_PlayerLook : (m_HasRod ? m_PlayerLookFish : m_PlayerLookBare);
+	const HumanLook* lookP = (m_FishState == FS_NONE) ? &m_PlayerLook : (m_HasRod ? &m_PlayerLookFish : &m_PlayerLookBare);
+
+	// 농사 동작 중에는 괭이·물뿌리개를 든다 (파츠가 없으면 창을 든 채로)
+	if (m_FarmT > 0.f && m_FarmTool == 1 && m_HoePart >= 0) lookP = &m_PlayerLookHoe;
+	if (m_FarmT > 0.f && m_FarmTool == 2 && m_CanPart >= 0) lookP = &m_PlayerLookCan;
+	if (m_FarmT > 0.f && m_FarmTool == 3) lookP = &m_PlayerLookBare;
+
+	const HumanLook& look = *lookP;
 
 	// 낚시·밧줄·창 — 전용 클립이 있으면 그것으로
 	m_PlayerAnim.force = -1;
@@ -1871,6 +1928,8 @@ void Game::DrawPlayer()
 		m_PlayerAnim.force = m_PClip[PC_HOLD];
 	else if (m_RopeT > 0.f)
 		m_PlayerAnim.force = m_PClip[PC_ROPE];
+	else if (m_FarmT > 0.f)
+		m_PlayerAnim.force = (m_FarmClip >= 0) ? m_FarmClip : m_FarmFallback;
 	else if (m_ThrustT > 0.f && m_PClip[PC_SPEAR] >= 0)
 	{
 		m_PlayerAnim.force = m_PClip[PC_SPEAR];
@@ -2272,6 +2331,8 @@ void Game::DrawMotes()
 	for (int i = 0; i < 190; ++i)
 		m_R->Rect(m_Motes[i].x * iz, m_Motes[i].y * iz, m_Motes[i].s * 1.6f * iz, m_Motes[i].s * 1.6f * iz, 0.66f,
 				  0.72f, 0.70f, m_Motes[i].a);
+
+	DrawRain();
 }
 
 /* ---------- HUD ---------- */
@@ -2348,13 +2409,17 @@ void Game::DrawHud()
 	if (m_State != GS_DIALOG) DrawPetHud();
 	if (m_StatOpen) DrawStatPanel();
 	if (m_FishOpen) DrawFishPanel();
+	if (m_FarmOpen) DrawFarmPanel();
+	if (m_ShopAgent >= 0) DrawShopPanel();
 	if (m_Inspect) DrawInspector();
 
 	DrawStoryPanel();
 
-	m_F.DrawShadowed(-hw + 22.f, -hh + 30.f,
+	m_F.DrawShadowed(-hw + 22.f, -hh + 36.f,
 					 "WASD 이동  Shift 달리기  Space 회피  J 창(누르고 있기)  Q 밧줄  F 주민 공격  E 대화  R 낚시  L 수첩  N 주민 정보  T 배속  M 모니터  Tab 장부  C 능력",
 					 0.44f, 0.48f, 0.46f);
+	m_F.DrawShadowed(-hw + 22.f, -hh + 16.f, "G 농사(일구기·심기·물 주기·거두기·열매 따기·물 긷기)  H 먹기  B 농사 수첩", 0.44f, 0.48f,
+					 0.46f);
 
 	if (m_ToastTimer > 0.f && m_State != GS_DIALOG)
 	{
@@ -2637,6 +2702,7 @@ void Game::DrawDecalPass()
 
 	DrawPuffs();
 	DrawFishWater();
+	DrawFarm();
 	DrawPets();
 	DrawStoryMarkers();
 	DrawLawMarkers();
@@ -2931,7 +2997,8 @@ void Game::UpdateCombat(float dt)
 	}
 
 	// 전투가 없으면 천천히 회복한다
-	if (m_NoCombat > 4.f && m_Stats.hp < m_Stats.maxHp)
+	// 굶주리면 회복하지 않는다
+	if (m_NoCombat > 4.f && m_Stats.hp < m_Stats.maxHp && m_Hunger > 0.f)
 	{
 		m_RegenT += dt;
 
@@ -4012,6 +4079,8 @@ void Game::DrawVitals()
 	if (m_Stats.points > 0)
 		m_F.DrawShadowed(-hw + 24.f + bw + 18.f, -hh + 54.f, "[C] 스탯 분배 가능", 1.3f, 1.15f, 0.55f);
 
+	DrawHunger();
+
 	// 피격 시 화면을 붉게 물들인다
 	if (m_HurtFlash > 0.f)
 		m_R->Rect(0.f, 0.f, (float)m_W, (float)m_H, 0.55f, 0.06f, 0.05f, m_HurtFlash * 0.35f);
@@ -4345,6 +4414,11 @@ void Game::AttackNpc()
 void Game::PlayerDown()
 {
 	m_Stats.hp = m_Stats.maxHp;
+
+	// 굶어 쓰러졌으면 누군가 먹여 살렸다
+	if (m_Hunger < 40.f) m_Hunger = 40.f;
+	m_StarveMin = 0.f;
+	m_HungerWarn = 0;
 	m_Stats.xp = (int)(m_Stats.xp * 0.85f);
 
 	if (m_Mode == MODE_LEVEL1)

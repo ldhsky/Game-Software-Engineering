@@ -259,6 +259,24 @@ for name, v in housing["animated"].items():
     single(name, H + v["file"])   # 닫힌 자세 (바인드 포즈)
 single("fence_wood", H + "Modules/fence_wood.glb")
 
+# ----- 농사 (농사에셋_요청.txt) — 파일이 있을 때만 묶는다. 없으면 게임이 대신 그린다
+def optional(folder, names=None, sway=False):
+    d = os.path.join(RES, folder)
+    if not os.path.isdir(d):
+        return
+    for f in sorted(os.listdir(d)):
+        stem, ext = os.path.splitext(f)
+        if ext.lower() != ".glb" or (names and stem not in names):
+            continue
+        if any(m.name == stem for m in models):
+            continue
+        single(stem, folder + "/" + f, sway=sway)
+
+
+optional("Nature/Crops", sway=True)
+optional("Nature/Trees", names=("tree_apple", "tree_apple_fruit", "tree_pear", "tree_pear_fruit"), sway=True)
+optional("Housing/Items")
+
 # ----- 물고기 그림자 (낚시) — 수면 아래에 반투명으로 깐다. 크기 1~5
 # 원본은 보기 좋게 옆으로 늘어놓은 자리(translation)에 있어 바닥 중심으로 되돌린다
 for i in range(1, 6):

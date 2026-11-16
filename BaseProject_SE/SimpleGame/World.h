@@ -204,6 +204,9 @@ const Village& World_Village(int i);
 int World_VillageAt(float x, float y);
 int World_NearestVillage(float x, float y);
 
+// 마을의 밭 — 월드 타일 사각형 (양 끝 포함). 밭이 없는 마을이면 false
+bool World_VillageField(int v, int* x0, int* y0, int* x1, int* y1);
+
 // 어느 마을이든 짐승이 들어오지 못하는 안쪽인가
 bool World_InSafeZone(float x, float y);
 

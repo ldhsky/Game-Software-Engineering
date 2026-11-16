@@ -580,6 +580,20 @@ bool World_VillagePlace(int v, int kind, Place* out)
 	return true;
 }
 
+bool World_VillageField(int v, int* x0, int* y0, int* x1, int* y1)
+{
+	if (v < 0 || v >= VILLAGE_MAX) return false;
+
+	const VillageDef& vd = VDEF[v];
+	if (vd.field.x1 < vd.field.x0) return false;
+
+	*x0 = vd.cx + vd.field.x0;
+	*y0 = vd.cy + vd.field.y0;
+	*x1 = vd.cx + vd.field.x1;
+	*y1 = vd.cy + vd.field.y1;
+	return true;
+}
+
 int World_BuildingCount()
 {
 	BuildTables();

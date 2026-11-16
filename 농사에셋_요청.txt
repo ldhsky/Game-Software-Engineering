@@ -1,0 +1,44 @@
+﻿농사 시스템 에셋 요청 (Blender → glb)
+
+지금은 기존 풀·덤불·사과 모델로 대신 그리고 있습니다.
+아래 파일이 생기면 export_engine.py 가 자동으로 묶고, 게임은 이름으로 찾아 바꿔 씁니다.
+모두 로우폴리, 기존 팔레트, 단위 m, +Y 위, +Z 정면, 바닥 중심이 원점입니다.
+
+[1] 작물 — Nature/Crops/   (바람에 흔들림. 한 칸 = 2m 안에 들어가는 크기)
+  crop_sprout.glb           공용 새싹 (높이 약 0.15m)
+  crop_withered.glb         시든 작물 (갈색으로 쓰러진 줄기)
+  작물마다 두 단계 — _1 자라는 중, _2 다 익음
+    crop_barley_1 / _2      보리 (익으면 누런 이삭, 높이 0.8~1.0m)
+    crop_wheat_1 / _2       밀 (보리보다 굵은 황금색 이삭)
+    crop_carrot_1 / _2      당근 (익으면 주황 뿌리 윗부분이 흙 위로 보임)
+    crop_potato_1 / _2      감자 (덤불 잎 + 익으면 흙 위에 감자 몇 알)
+    crop_cabbage_1 / _2     양배추 (둥근 결구, 지름 0.5m 정도)
+    crop_pumpkin_1 / _2     호박 (덩굴 잎 + 익으면 주황 호박 하나, 지름 0.6m)
+
+[2] 과일나무 — Nature/Trees/   (바람에 흔들림. tree_oak 와 비슷한 크기)
+  tree_apple.glb            사과나무 (열매 없이)
+  tree_apple_fruit.glb      사과 열매만 — tree_apple 과 같은 원점·좌표에 가지 끝 위치로 6~10알
+  tree_pear.glb             배나무 (열매 없이)
+  tree_pear_fruit.glb       배 열매만 — 위와 같은 방식
+  ※ 열매를 따면 _fruit 만 숨깁니다. 그래서 나무와 열매를 따로 주셔야 합니다.
+
+[3] 거둔 것 — Housing/Items/   (손 위로 튀어 오르는 연출. 실제 크기)
+  item_barley  item_wheat  item_carrot  item_potato  item_cabbage  item_pumpkin
+  item_apple   item_pear
+  (곡식은 묶은 단, 나머지는 열매 하나)
+
+[4] 손에 드는 도구 — Characters/Humanoid/parts/  (weapon_fishing_rod 와 같은 방식)
+  weapon_hoe                괭이 — socket_weapon_R 에 스킨
+  weapon_watering_can       물뿌리개 — socket_weapon_R 에 스킨
+  humanoid_parts.json 의 weapon 슬롯에도 이름을 추가해 주세요.
+
+[5] 사람 애니메이션 — humanoid_rig.glb   (제자리, 30fps)
+  farm_hoe        괭이질 — 들어 올렸다 내려찍기 (약 0.6초, 한 번)
+  farm_water      물뿌리개를 앞으로 기울여 붓기 (약 0.8초, 반복 가능)
+  farm_harvest    허리를 숙여 땅에서 뽑아 올리기 (약 0.7초, 한 번)
+  pick_fruit      팔을 위로 뻗어 따기 (약 0.7초, 한 번)
+  eat             손을 입으로 가져가 먹기 (약 0.8초, 한 번)
+  humanoid_anims.json 에도 추가해 주세요 (반복 여부 포함).
+
+파일을 넣으신 뒤 알려 주시면 export_engine.py 를 돌려
+models.gpk 와 humanoid.gsk 를 다시 만들겠습니다.
