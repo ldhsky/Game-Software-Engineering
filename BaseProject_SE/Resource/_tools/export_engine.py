@@ -179,6 +179,7 @@ class Model:
         self.name = name
         self.tris = []     # [(3 × (pos, nor) Blender 공간, col, emis, slot)]
         self.sway = False  # 바람에 흔들리는가 (나무·풀)
+        self.sway_ref = None  # 바람 가중의 기준 높이를 빌려 올 모델 — 나무에 다는 열매는 그 나무
 
     def add(self, rel, loc=(0, 0, 0), rot=(0, 0, 0), scale=1.0):
         """loc 은 Blender 미터, rot 은 도 (x, y, z). 회전 → 배율 → 이동 순서"""
@@ -215,9 +216,12 @@ class Model:
         self.tris = [([((p[0] - cx, p[1] - cy, p[2]), n) for p, n in vs], c, e, s) for vs, c, e, s in self.tris]
         return self
 
-    def vertices(self):
+    def top(self):
         zs = [p[2] for vs, *_ in self.tris for p, n in vs] or [0]
-        top = max(max(zs), 0.01)
+        return max(max(zs), 0.01)
+
+    def vertices(self):
+        top = self.sway_ref.top() if self.sway_ref else self.top()
         out = []
         for vs, col, emis, slot in self.tris:
             for p, n in vs:
@@ -276,6 +280,13 @@ def optional(folder, names=None, sway=False):
 optional("Nature/Crops", sway=True)
 optional("Nature/Trees", names=("tree_apple", "tree_apple_fruit", "tree_pear", "tree_pear_fruit"), sway=True)
 optional("Housing/Items")
+
+# 열매는 나무와 같은 높이 기준으로 흔들려야 가지에 붙어 움직인다
+for t in ("tree_apple", "tree_pear"):
+    tree = next((m for m in models if m.name == t), None)
+    fruit = next((m for m in models if m.name == t + "_fruit"), None)
+    if tree and fruit:
+        fruit.sway_ref = tree
 
 # ----- 물고기 그림자 (낚시) — 수면 아래에 반투명으로 깐다. 크기 1~5
 # 원본은 보기 좋게 옆으로 늘어놓은 자리(translation)에 있어 바닥 중심으로 되돌린다

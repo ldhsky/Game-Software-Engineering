@@ -17,6 +17,8 @@
 static const float HUNGER_PER_MIN = 100.f / 1200.f;	// 배부른 뒤 스무 시간이면 바닥 — 하루 한 끼
 static const float STARVE_GRACE = 120.f;				// 바닥난 뒤 두 시간은 버틴다
 static const int MEAL_PRICE = 6;						// 여관 한 끼
+static const float CROP_VIS = 1.3f;						// 작물 모델 배율 — 사람 모델과 같이 조금 크게
+static const float POP_H = 0.24f;						// 튀어 오르는 거둔 것의 높이 (타일) — 실제 크기는 너무 작다
 
 static float Rnd01()
 {
@@ -906,7 +908,7 @@ void Game::DrawCrop(const Plot& p, float mul, float addR, float addG, float addB
 	if (p.withered)
 	{
 		int id = (m_WitherModel >= 0) ? m_WitherModel : m_Model[MD_GRASS1];
-		float s = (m_WitherModel >= 0) ? 1.f : 0.6f;
+		float s = (m_WitherModel >= 0) ? CROP_VIS : 0.6f;
 		m_R->DrawModel(id, x, y, 0.f, yaw, s, mul * 0.55f, addR + 0.10f, addG + 0.05f, addB, 1.f, swX * 0.3f, swY * 0.3f);
 		return;
 	}
@@ -925,7 +927,7 @@ void Game::DrawCrop(const Plot& p, float mul, float addR, float addG, float addB
 	if (st == 1)
 	{
 		int id = (m_SproutModel >= 0) ? m_SproutModel : m_Model[MD_GRASS1];
-		float s = (m_SproutModel >= 0) ? 1.f : 0.35f;
+		float s = (m_SproutModel >= 0) ? CROP_VIS : 0.35f;
 		m_R->DrawModel(id, x, y, 0.f, yaw, s, mul, addR, addG + 0.03f, addB, 1.f, swX * 0.4f, swY * 0.4f);
 		return;
 	}
@@ -935,7 +937,7 @@ void Game::DrawCrop(const Plot& p, float mul, float addR, float addG, float addB
 
 	if (own >= 0)
 	{
-		m_R->DrawModel(own, x, y, 0.f, yaw, 1.f, mul, addR, addG, addB, 1.f, swX, swY);
+		m_R->DrawModel(own, x, y, 0.f, yaw, CROP_VIS, mul, addR, addG, addB, 1.f, swX, swY);
 		return;
 	}
 
@@ -1058,15 +1060,16 @@ void Game::DrawFarm()
 
 		float k = f.t / 0.8f;
 		int id = m_ItemModel[f.food];
-		float s = 1.f;
 
 		if (id < 0)
 		{
 			bool grain = (f.food == CROP_BARLEY || f.food == CROP_WHEAT);
 			id = grain ? m_LoafModel : (f.food == CROP_POTATO ? m_SackModel : m_AppleModel);
-			float top = m_R->ModelTop(id);
-			s = (top > 0.001f) ? ((f.food == CROP_POTATO) ? 0.22f : 0.18f) / top : 1.f;
 		}
+
+		// 모델 높이와 상관없이 같은 크기로 보이게
+		float top = m_R->ModelTop(id);
+		float s = (top > 0.001f) ? POP_H / top : 1.f;
 
 		float sx, sy;
 		ToScreen(f.x, f.y, &sx, &sy);
