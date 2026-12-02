@@ -25,6 +25,9 @@ public:
 
 	bool IsInitialized() const { return m_Initialized; }
 
+	// 창 크기가 바뀌었다 — 장면·블룸 버퍼를 새 크기로 다시 만든다
+	void Resize(int w, int h);
+
 	void BeginFrame(float r, float g, float b);
 	void EndFrame();
 	void Flush();
@@ -171,6 +174,7 @@ private:
 
 	void Initialize();
 	bool CreateTargets();
+	void DeleteTargets();
 	bool ReadFile(const char* filename, std::string* target);
 	bool AddShader(GLuint program, const char* text, GLenum type);
 	GLuint CompileShaders(const char* vs, const char* fs);

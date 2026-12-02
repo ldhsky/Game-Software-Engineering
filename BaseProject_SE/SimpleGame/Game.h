@@ -183,6 +183,9 @@ public:
 	void OnKeyDown(unsigned char key);
 	void OnKeyUp(unsigned char key);
 
+	// 창 크기가 바뀌었다 — 화면 가운데 기준 좌표라 크기만 바꾸면 된다
+	void OnResize(int w, int h);
+
 	// 액터가 게임 데이터를 참조할 수 있도록 현재 인스턴스를 노출한다
 	static Game* Current() { return s_Current; }
 

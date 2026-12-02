@@ -88,11 +88,11 @@ int main(int argc, char** argv)
 
 	// 예전 glut 창과 같게 — 더블 버퍼 RGBA, 호환 프로필(버전 지정 없음).
 	// 장면은 렌더러의 FBO(깊이 포함)에 그리므로 기본 프레임버퍼에는 깊이·스텐실이 필요 없다.
-	// 렌더러가 창 크기를 고정으로 쓰므로 크기는 바꾸지 못하게 한다
+	// 크기 조절·최대화 가능 — 바뀌면 렌더러 버퍼와 게임 화면 크기를 맞춘다 (메인 루프)
 	glfwWindowHint(GLFW_DOUBLEBUFFER, GLFW_TRUE);
 	glfwWindowHint(GLFW_DEPTH_BITS, 0);
 	glfwWindowHint(GLFW_STENCIL_BITS, 0);
-	glfwWindowHint(GLFW_RESIZABLE, GLFW_FALSE);
+	glfwWindowHint(GLFW_RESIZABLE, GLFW_TRUE);
 	glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
 
 	// 창 제목은 UTF-8 그대로 받는다 (/utf-8 로 컴파일)
@@ -137,6 +137,7 @@ int main(int argc, char** argv)
 
 	// 한 바퀴 = 입력 처리 → 갱신 → 그리기 → 버퍼 교체 (예전 glut idle → display 순서와 같다)
 	double prev = glfwGetTime();
+	int fbW = WIN_W, fbH = WIN_H;
 
 	while (!glfwWindowShouldClose(window) && !g_Game->WantsQuit())
 	{
@@ -147,9 +148,25 @@ int main(int argc, char** argv)
 		prev = now;
 		if (dt > 0.1f) dt = 0.1f;
 
+		// 창 크기 — 최소화하면 0 이 되므로 그때는 그리지 않는다
+		int w = 0, h = 0;
+		glfwGetFramebufferSize(window, &w, &h);
+
+		if (w > 0 && h > 0 && (w != fbW || h != fbH))
+		{
+			fbW = w;
+			fbH = h;
+			g_Renderer->Resize(w, h);
+			g_Game->OnResize(w, h);
+		}
+
 		g_Game->Update(dt);
-		g_Game->Render();
-		glfwSwapBuffers(window);
+
+		if (w > 0 && h > 0)
+		{
+			g_Game->Render();
+			glfwSwapBuffers(window);
+		}
 	}
 
 	g_Game->Shutdown();

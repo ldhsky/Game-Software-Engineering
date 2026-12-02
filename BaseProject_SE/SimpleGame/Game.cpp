@@ -319,6 +319,21 @@ void Game::OnKeyDown(unsigned char key)
 	if (key == '9') StoryDebugSkip();
 }
 
+void Game::OnResize(int w, int h)
+{
+	if (w <= 0 || h <= 0) return;
+
+	m_W = w;
+	m_H = h;
+
+	// 떠다니는 먼지를 새 화면 전체에 다시 흩는다
+	for (int i = 0; i < 190; ++i)
+	{
+		m_Motes[i].x = (Frand() - 0.5f) * m_W;
+		m_Motes[i].y = (Frand() - 0.5f) * m_H;
+	}
+}
+
 void Game::OnKeyUp(unsigned char key)
 {
 	if (key >= 'A' && key <= 'Z') key = key - 'A' + 'a';

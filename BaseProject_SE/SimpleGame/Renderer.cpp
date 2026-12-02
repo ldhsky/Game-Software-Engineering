@@ -219,6 +219,29 @@ void Renderer::Initialize()
 	m_Initialized = true;
 }
 
+void Renderer::DeleteTargets()
+{
+	if (m_SceneTex) glDeleteTextures(1, &m_SceneTex);
+	if (m_BloomTex) glDeleteTextures(1, &m_BloomTex);
+	if (m_DepthRB) glDeleteRenderbuffers(1, &m_DepthRB);
+	if (m_FBO) glDeleteFramebuffers(1, &m_FBO);
+	if (m_BloomFBO) glDeleteFramebuffers(1, &m_BloomFBO);
+
+	m_SceneTex = m_BloomTex = 0;
+	m_DepthRB = 0;
+	m_FBO = m_BloomFBO = 0;
+}
+
+void Renderer::Resize(int w, int h)
+{
+	if (w <= 0 || h <= 0 || (w == m_W && h == m_H)) return;
+
+	m_W = w;
+	m_H = h;
+	DeleteTargets();
+	CreateTargets();
+}
+
 bool Renderer::CreateTargets()
 {
 	glGenTextures(1, &m_SceneTex);
