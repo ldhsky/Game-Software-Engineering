@@ -78,6 +78,11 @@ int main(int argc, char** argv)
 {
 	SetConsoleOutputCP(CP_UTF8);
 
+	// 예전 freeglut 처럼 DPI 를 모르는 앱으로 둔다 — 윈도우가 화면 배율(예 200%)만큼 창을 키워 보여 준다.
+	// GLFW 는 기본으로 고해상도 대응(Per-Monitor)을 켜는데, 그러면 1280×800 창이 실제 픽셀 크기로 작게 뜨고
+	// 최대화하면 2880×1800 을 그대로 그려 프레임이 크게 떨어진다. glfwInit 보다 먼저 정해야 GLFW 가 덮어쓰지 못한다
+	SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_UNAWARE);
+
 	glfwSetErrorCallback(ErrorCallback);
 
 	if (!glfwInit())
