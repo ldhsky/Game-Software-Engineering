@@ -103,7 +103,7 @@ void Game::Init(Renderer* renderer, int windowW, int windowH)
 		static const char* const PCLIPS[PC_COUNT] = { "spear_thrust", "fish_cast", "fish_hold",
 													  "fish_reel",	  "fish_lift", "throw_rope",
 													  "farm_hoe",	  "farm_water", "farm_harvest",
-													  "pick_fruit",	  "eat" };
+													  "pick_fruit",	  "eat",		  "cook_stir" };
 		for (int c = 0; c < PC_COUNT; ++c) m_PClip[c] = (m_HumanSet >= 0) ? m_R->FindClip(m_HumanSet, PCLIPS[c]) : -1;
 
 		// 짐승 — 늑대·여우는 개과, 사슴은 사슴과, 표범은 고양이과 리그
@@ -130,6 +130,7 @@ void Game::Init(Renderer* renderer, int windowW, int windowH)
 	}
 
 	FarmLoadModels();
+	CookInit();
 
 	m_F.Init(m_R, 17);
 	m_FB.Init(m_R, 27);
@@ -207,6 +208,13 @@ void Game::OnKeyDown(unsigned char key)
 		return;
 	}
 
+	// 요리 수첩 — W/S 고르기, E 만들기, Q·V 닫기
+	if (m_CookOpen && m_State == GS_PLAY)
+	{
+		CookPanelKey(key);
+		return;
+	}
+
 	// 감옥 — 1 형기를 채운다, 2 뒷돈, 3 탈옥
 	if (m_Jailed && m_State == GS_PLAY && key >= '1' && key <= '3')
 	{
@@ -247,6 +255,7 @@ void Game::OnKeyDown(unsigned char key)
 	}
 	if (key == 'g' && !repeat && m_State == GS_PLAY && !m_Jailed && m_FishState == FS_NONE) FarmKey();
 	if (key == 'h' && !repeat && m_State == GS_PLAY && !m_Jailed) EatKey();
+	if (key == 'v' && !repeat && m_State == GS_PLAY) CookKey();
 	if (key == 'q' && !repeat && m_State == GS_PLAY) ThrowRope();
 	if (key == 'r' && !repeat && m_State == GS_PLAY && !m_Jailed) FishKey();
 
@@ -693,9 +702,10 @@ void Game::Update(float dt)
 	FishUpdate(dt);
 	PetUpdate(dt);
 	FarmUpdate(dt);
+	CookUpdate(dt);
 
 	// 짐승지기·농부 가게가 열려 있거나 농사 동작 중이면 제자리에 선다 (W/S 는 창에서 쓴다)
-	if (!m_Jailed && m_KeeperOpen < 0 && m_ShopAgent < 0 && m_FarmT <= 0.f) UpdateMovement(dt);
+	if (!m_Jailed && m_KeeperOpen < 0 && m_ShopAgent < 0 && !m_CookOpen && m_FarmT <= 0.f) UpdateMovement(dt);
 
 	{
 		PROFILE_SCOPE(PROF_SIM_STREAM);
@@ -2426,6 +2436,7 @@ void Game::DrawHud()
 	if (m_FishOpen) DrawFishPanel();
 	if (m_FarmOpen) DrawFarmPanel();
 	if (m_ShopAgent >= 0) DrawShopPanel();
+	if (m_CookOpen) DrawCookPanel();
 	if (m_Inspect) DrawInspector();
 
 	DrawStoryPanel();
@@ -2433,7 +2444,7 @@ void Game::DrawHud()
 	m_F.DrawShadowed(-hw + 22.f, -hh + 36.f,
 					 "WASD 이동  Shift 달리기  Space 회피  J 창(누르고 있기)  Q 밧줄  F 주민 공격  E 대화  R 낚시  L 수첩  N 주민 정보  T 배속  M 모니터  Tab 장부  C 능력",
 					 0.44f, 0.48f, 0.46f);
-	m_F.DrawShadowed(-hw + 22.f, -hh + 16.f, "G 농사(일구기·심기·물 주기·거두기·열매 따기·물 긷기)  H 먹기  B 농사 수첩", 0.44f, 0.48f,
+	m_F.DrawShadowed(-hw + 22.f, -hh + 16.f, "G 농사(일구기·심기·물 주기·거두기·열매 따기·물 긷기)  H 먹기  B 농사 수첩  V 요리(모닥불·여관)", 0.44f, 0.48f,
 					 0.46f);
 
 	if (m_ToastTimer > 0.f && m_State != GS_DIALOG)
@@ -2718,6 +2729,7 @@ void Game::DrawDecalPass()
 	DrawPuffs();
 	DrawFishWater();
 	DrawFarm();
+	DrawCook();
 	DrawPets();
 	DrawStoryMarkers();
 	DrawLawMarkers();
@@ -3017,7 +3029,7 @@ void Game::UpdateCombat(float dt)
 	{
 		m_RegenT += dt;
 
-		if (m_RegenT >= 1.2f)
+		if (m_RegenT >= (m_BuffT[BUFF_REGEN] > 0.f ? 0.6f : 1.2f))	// 회복 요리를 먹었으면 두 배
 		{
 			m_RegenT = 0.f;
 			m_Stats.hp += 2;
@@ -3540,7 +3552,7 @@ void Game::UpdateMovement(float dt)
 	if (m_DashCd > 0.f) m_DashCd -= dt;
 
 	bool run = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
-	float maxSpeed = m_Stats.speed * (run ? 1.7f : 1.f);
+	float maxSpeed = m_Stats.speed * (run ? 1.7f : 1.f) * SpeedBuffK();
 
 	const float ACCEL = 42.f;
 	const float FRICTION = 18.f;
@@ -3706,7 +3718,7 @@ void Game::SpawnBullet(float dx, float dy, bool atNpc)
 		b.vx = dx * SPEED;
 		b.vy = dy * SPEED;
 		b.life = 1.1f;
-		b.dmg = m_Stats.atk + (rand() % 4) - 1;
+		b.dmg = AtkNow() + (rand() % 4) - 1;
 		if (b.dmg < 1) b.dmg = 1;
 		b.alive = true;
 		b.atNpc = atNpc;
@@ -3831,7 +3843,7 @@ void Game::SpearHit()
 		if (d > SPEAR_REACH) continue;
 		if (d > 0.3f && (dx * fx + dy * fy) / d < 0.45f) continue;
 
-		int dmg = m_Stats.atk + (rand() % 4) - 1;
+		int dmg = AtkNow() + (rand() % 4) - 1;
 		HitBeast(k, dmg < 1 ? 1 : dmg, fx, fy);
 		++hits;
 	}
@@ -3852,7 +3864,7 @@ void Game::SpearHit()
 		if (d > SPEAR_REACH) continue;
 		if (d > 0.3f && (dx * fx + dy * fy) / d < 0.45f) continue;
 
-		int dmg = m_Stats.atk + (rand() % 4) - 1;
+		int dmg = AtkNow() + (rand() % 4) - 1;
 		HitNpc(k, dmg < 1 ? 1 : dmg);
 		break;
 	}
