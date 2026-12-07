@@ -187,11 +187,10 @@ void Game::OnKeyDown(unsigned char key)
 	bool repeat = m_Keys[key];	// 누르고 있어 반복 들어온 입력
 	m_Keys[key] = true;
 
-	if (key == 27)
-	{
-		m_Quit = true;	// 메인 루프(SimpleGame.cpp)가 보고 끝낸다
-		return;
-	}
+	// Esc — 열린 창을 닫는다 (프로그램은 끄지 않는다. 끌 때는 창의 X).
+	// 가게·짐승지기 같은 창은 저마다 Q 로 닫히므로 Esc 를 Q 로 바꿔 넘긴다. 밧줄(Q)은 던지지 않는다
+	bool esc = (key == 27);
+	if (esc) key = 'q';
 
 	// 짐승지기 창 — W/S 고르기, E 사기·데려가기·맡기기, X 팔기, Q 닫기
 	if (m_KeeperOpen >= 0 && m_State == GS_PLAY)
@@ -247,6 +246,17 @@ void Game::OnKeyDown(unsigned char key)
 	}
 	if (key == 'g' && !repeat && m_State == GS_PLAY && !m_Jailed && m_FishState == FS_NONE) FarmKey();
 	if (key == 'h' && !repeat && m_State == GS_PLAY && !m_Jailed) EatKey();
+	// Q 로 닫히지 않는 창 — 수첩·능력·장부·주민 정보
+	if (esc)
+	{
+		m_FishOpen = false;
+		m_FarmOpen = false;
+		m_StatOpen = false;
+		m_LedgerOpen = false;
+		m_Inspect = false;
+		return;
+	}
+
 	if (key == 'q' && !repeat && m_State == GS_PLAY) ThrowRope();
 	if (key == 'r' && !repeat && m_State == GS_PLAY && !m_Jailed) FishKey();
 
@@ -2393,7 +2403,7 @@ void Game::DrawHud()
 					  m_Stats.vit, m_Stats.points);
 			m_F.DrawShadowed(-220.f, -20.f, buf, 1.0f, 0.98f, 0.92f);
 
-			m_F.DrawShadowed(-220.f, -64.f, "C 로 남은 포인트를 쓰고, Esc 로 종료한다.", 0.7f, 0.72f, 0.70f);
+			m_F.DrawShadowed(-220.f, -64.f, "C 로 남은 포인트를 쓰고, 창의 X 로 종료한다.", 0.7f, 0.72f, 0.70f);
 		}
 
 		if (m_ToastTimer > 0.f)
