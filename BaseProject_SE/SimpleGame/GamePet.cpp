@@ -945,7 +945,7 @@ void Game::DrawKeeperPanel()
 	{
 		const PetStock& s = m_Stock[v][i];
 		bool on = (m_KeeperSel == i);
-		if (on) m_R->Rect(0.f, y + 6.f, 660.f, 22.f, 0.20f, 0.16f, 0.08f, 0.9f);
+		if (on) m_R->Rect(0.f, y - 8.f, 660.f, 24.f, 0.20f, 0.16f, 0.08f, 0.9f);	// 글자 줄과 같은 높이에
 
 		if (s.sold)
 			sprintf_s(buf, "  (팔림)");
@@ -969,7 +969,7 @@ void Game::DrawKeeperPanel()
 	{
 		const Pet& p = m_Pets[i];
 		bool on = (m_KeeperSel == PET_STOCK + i);
-		if (on) m_R->Rect(0.f, y + 6.f, 660.f, 22.f, 0.20f, 0.16f, 0.08f, 0.9f);
+		if (on) m_R->Rect(0.f, y - 8.f, 660.f, 24.f, 0.20f, 0.16f, 0.08f, 0.9f);	// 글자 줄과 같은 높이에
 
 		const char* where = (p.home < 0) ? "데리고 다님" : (p.home == v ? "이 사육장" : World_Village(p.home).name);
 		sprintf_s(buf, "  %s   Lv %d   체력 %d/%d   공격 %d   [%s]   값 %d", p.name, p.level, p.hp, p.maxHp, p.atk, where,
