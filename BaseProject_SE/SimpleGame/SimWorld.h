@@ -300,6 +300,15 @@ public:
 	// 플레이어가 남의 것을 가져갔다. 본 사람이 있으면 true
 	bool PlayerSteal(float x, float y, int owner, const char* what);
 
+	/* 장부상인의 거래 (GameLedger.cpp 가 부른다) — 얻는 만큼 어딘가에서 같은 값이 빠진다 */
+	int RipenPlayerPlots();
+	int BlightVillage(int v);
+	void LedgerAbsolve();
+	int FrameInnocent(int village);
+	int DrainWealth(int amount);
+	void LedgerForget();
+	void SetFishDrought(int minutes) { m_FishDrought = minutes; }
+
 	/* 마을 규칙과 감옥 */
 	static const int PLAYER_TARGET = -10;	// 체포 대상이 플레이어일 때
 
@@ -518,6 +527,7 @@ private:
 	std::unordered_map<long long, int> m_PlotIdx;
 	std::unordered_map<long long, int> m_Picked;
 	int m_RainLeft = 0;		// 남은 비 (게임 분)
+	int m_FishDrought = 0;	// 장부 거래의 대가 — 남은 동안 주민 어부가 허탕을 친다 (게임 분)
 	int m_TheftFact = -1, m_TheftStamp = -100000, m_TheftVillage = -2;
 
 	float m_DoorX[MAX_DOORS], m_DoorY[MAX_DOORS];

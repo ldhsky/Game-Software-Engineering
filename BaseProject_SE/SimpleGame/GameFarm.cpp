@@ -300,6 +300,7 @@ void Game::FarmAnim(int clip, int tool, float len)
 	if (clip == PC_HOE || clip == PC_HARVEST) m_FarmFallback = m_HClip[HC_ATTACK];
 	if (clip == PC_WATER) m_FarmFallback = m_PClip[PC_HOLD];
 	if (clip == PC_PICK) m_FarmFallback = m_PClip[PC_ROPE];
+	if (clip == PC_SEAL) m_FarmFallback = m_PClip[PC_HOLD];
 
 	m_FarmTool = tool;
 	m_FarmT = len;

@@ -149,6 +149,7 @@ enum PlayerClip
 	PC_HARVEST,		// farm_harvest — 몸을 숙여 거두기
 	PC_PICK,		// pick_fruit — 팔을 뻗어 따기
 	PC_EAT,			// eat
+	PC_SEAL,		// deal_seal — 장부상인과 셈을 맺는다
 	PC_COUNT
 };
 
@@ -411,6 +412,18 @@ private:
 	int NpcFarmClip(int act) const;
 	void NpcHoldPart(HumanLook& look, int part) const;
 
+	/* 등가의 장부 — 밤의 장부상인 (GameLedger.cpp) */
+	void LedgerInit();
+	int LedgerNight() const;
+	bool MerchantPos(float* x, float* y) const;
+	bool MerchantNear(float range) const;
+	int DealOffer(int slot) const;
+	void LedgerUpdate();
+	void DealKey(unsigned char key);
+	void DrawMerchant();
+	void DrawDealPanel();
+	float FishLuckK(float weight) const;
+
 	/* 모니터 메시지 (GameMonitor.cpp) */
 	void WriteMonitorHello(JsonWriter& w);
 	void WriteMonitorSnapshot(JsonWriter& w);
@@ -467,7 +480,7 @@ private:
 
 	int m_HumanSet = -1;
 	int m_HClip[HC_COUNT];
-	int m_PClip[PC_COUNT] = { -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1 };
+	int m_PClip[PC_COUNT] = { -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1 };
 	HumanLook m_PlayerLook;
 	HumanLook m_NpcLook[SimWorld::MAX_AGENTS];
 	AnimState m_PlayerAnim;
@@ -681,6 +694,20 @@ private:
 	};
 	Splash m_Splash[48] = {};
 	int m_SplashHead = 0;
+
+	/* 장부상인 */
+	int m_StallLedger = -1, m_BookModel = -1;
+	int m_MClipWrite = -1, m_MClipOffer = -1;
+	HumanLook m_MerchantLook;
+	AnimState m_MerchantAnim;
+	bool m_DealOpen = false;
+	int m_DealSel = 0;
+	int m_DealNight = -1;					// 지금 밤 번호 — 바뀌면 거래가 새로 열린다
+	int m_DealDone = 0;						// 이 밤에 맺은 거래 (비트)
+	char m_DealLog[8][200];					// 장부에 남은 셈
+	int m_DealLogN = 0;
+	int m_LuckUntil = -1;					// 물고기 운이 끝나는 시각 (게임 분)
+	int m_MerchantToast = -1;
 
 	Light m_Lights[64];
 	int m_LightCount = 0;

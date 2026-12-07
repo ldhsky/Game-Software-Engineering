@@ -149,6 +149,7 @@ void SimWorld::WeatherHour()
 void SimWorld::FarmMinute()
 {
 	bool rain = m_RainLeft > 0;
+	if (m_FishDrought > 0) --m_FishDrought;
 
 	if (rain && --m_RainLeft == 0) LogText("비가 그쳤다.");
 

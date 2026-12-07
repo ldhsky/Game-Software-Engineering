@@ -103,7 +103,7 @@ void Game::Init(Renderer* renderer, int windowW, int windowH)
 		static const char* const PCLIPS[PC_COUNT] = { "spear_thrust", "fish_cast", "fish_hold",
 													  "fish_reel",	  "fish_lift", "throw_rope",
 													  "farm_hoe",	  "farm_water", "farm_harvest",
-													  "pick_fruit",	  "eat" };
+													  "pick_fruit",	  "eat",		  "deal_seal" };
 		for (int c = 0; c < PC_COUNT; ++c) m_PClip[c] = (m_HumanSet >= 0) ? m_R->FindClip(m_HumanSet, PCLIPS[c]) : -1;
 
 		// 짐승 — 늑대·여우는 개과, 사슴은 사슴과, 표범은 고양이과 리그
@@ -130,6 +130,7 @@ void Game::Init(Renderer* renderer, int windowW, int windowH)
 	}
 
 	FarmLoadModels();
+	LedgerInit();
 
 	m_F.Init(m_R, 17);
 	m_FB.Init(m_R, 27);
@@ -204,6 +205,13 @@ void Game::OnKeyDown(unsigned char key)
 	if (m_ShopAgent >= 0 && m_State == GS_PLAY)
 	{
 		ShopKey(key);
+		return;
+	}
+
+	// 장부상인 — W/S 고르기, E 셈을 맺는다, Q 닫기
+	if (m_DealOpen && m_State == GS_PLAY)
+	{
+		DealKey(key);
 		return;
 	}
 
@@ -361,6 +369,15 @@ void Game::TryInteract()
 
 	// 사육장 문 앞의 짐승지기
 	if (KeeperTalk()) return;
+
+	// 밤의 장부상인
+	if (MerchantNear(2.4f))
+	{
+		m_DealOpen = true;
+		m_DealSel = 0;
+		m_VX = m_VY = 0.f;
+		return;
+	}
 
 	// 수배 중이면 가까운 순찰병에게 자수한다. 덤벼 오던 순찰병이라도 말은 들어 준다
 	if (m_Mode == MODE_TUTORIAL && m_Sim.PlayerCrime() >= 0)
@@ -693,9 +710,10 @@ void Game::Update(float dt)
 	FishUpdate(dt);
 	PetUpdate(dt);
 	FarmUpdate(dt);
+	LedgerUpdate();
 
 	// 짐승지기·농부 가게가 열려 있거나 농사 동작 중이면 제자리에 선다 (W/S 는 창에서 쓴다)
-	if (!m_Jailed && m_KeeperOpen < 0 && m_ShopAgent < 0 && m_FarmT <= 0.f) UpdateMovement(dt);
+	if (!m_Jailed && m_KeeperOpen < 0 && m_ShopAgent < 0 && !m_DealOpen && m_FarmT <= 0.f) UpdateMovement(dt);
 
 	{
 		PROFILE_SCOPE(PROF_SIM_STREAM);
@@ -2426,6 +2444,7 @@ void Game::DrawHud()
 	if (m_FishOpen) DrawFishPanel();
 	if (m_FarmOpen) DrawFarmPanel();
 	if (m_ShopAgent >= 0) DrawShopPanel();
+	if (m_DealOpen) DrawDealPanel();
 	if (m_Inspect) DrawInspector();
 
 	DrawStoryPanel();
@@ -2718,6 +2737,7 @@ void Game::DrawDecalPass()
 	DrawPuffs();
 	DrawFishWater();
 	DrawFarm();
+	DrawMerchant();
 	DrawPets();
 	DrawStoryMarkers();
 	DrawLawMarkers();
