@@ -73,8 +73,9 @@ void Game::LedgerInit()
 	BuildHumanLook(&fake, st, 1313u, &m_MerchantLook);
 	NpcHoldPart(m_MerchantLook, -1);
 
-	static const char* const PARTS[3] = { "hat_ledger_hood", "back_ledger_cloak", "face_ledger_mask" };
-	for (int i = 0; i < 3; ++i)
+	// 왼손의 장부 — ledger_write 는 이 장부에 적는 동작이다 (서서 낮은 좌판에 쓰면 어색하다)
+	static const char* const PARTS[4] = { "hat_ledger_hood", "back_ledger_cloak", "face_ledger_mask", "ledger_book_hand" };
+	for (int i = 0; i < 4; ++i)
 	{
 		int p = skin ? m_R->FindSkinPart(m_HumanSet, PARTS[i]) : -1;
 		if (p >= 0 && m_MerchantLook.n < 16) m_MerchantLook.parts[m_MerchantLook.n++] = p;
@@ -331,11 +332,10 @@ void Game::DrawMerchant()
 	// 좌판은 상인 앞(화면 아래쪽)에
 	m_R->DrawModel(m_StallLedger, x + 0.5f, y + 0.5f, 0.f, 0.f, 1.f, mul, addR, addG, addB);
 
-	// 공중에 뜬 장부 — 천천히 오르내리며 돈다
-	float bob = 0.08f * sinf(m_Time * 1.3f);
+	// 공중에 뜬 장부 — 모델 원점이 바닥이고 책은 1.3m 높이. 천천히 오르내리며 돈다
+	float bob = 0.05f * sinf(m_Time * 1.3f);
 	if (m_BookModel >= 0)
-		m_R->DrawModel(m_BookModel, x + 0.3f, y + 0.9f, 0.9f + bob, m_Time * 0.4f, 1.f, mul, addR + 0.1f, addG + 0.05f,
-					   addB + 0.2f);
+		m_R->DrawModel(m_BookModel, x + 0.6f, y + 0.4f, bob, m_Time * 0.4f, 1.f, mul, addR + 0.1f, addG + 0.05f, addB + 0.2f);
 
 	float d0 = m_R->Depth();
 	m_R->SetBillboardAt(x, y);
