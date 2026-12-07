@@ -264,7 +264,7 @@ for name, v in housing["animated"].items():
 single("fence_wood", H + "Modules/fence_wood.glb")
 
 # ----- 농사 (농사에셋_요청.txt) — 파일이 있을 때만 묶는다. 없으면 게임이 대신 그린다
-def optional(folder, names=None, sway=False):
+def optional(folder, names=None, sway=False, still=()):
     d = os.path.join(RES, folder)
     if not os.path.isdir(d):
         return
@@ -274,12 +274,16 @@ def optional(folder, names=None, sway=False):
             continue
         if any(m.name == stem for m in models):
             continue
-        single(stem, folder + "/" + f, sway=sway)
+        single(stem, folder + "/" + f, sway=sway and stem not in still)
 
 
 optional("Nature/Crops", sway=True)
-optional("Nature/Trees", names=("tree_apple", "tree_apple_fruit", "tree_pear", "tree_pear_fruit"), sway=True)
+optional("Nature/Trees", sway=True)	# 과일나무·계절판 나무 (기본 넷은 위에서 이미 넣었다)
 optional("Housing/Items")
+# 추가 기능 (추가기능에셋_요청.txt — Housing/extras.json) — 목록(json)에 없는 새 파일도 폴더째 묶는다
+optional("Housing/Props")
+optional("Nature/Static")
+optional("Nature/Plants", sway=True, still=("snow_patch", "crop_frozen"))
 
 # 열매는 나무와 같은 높이 기준으로 흔들려야 가지에 붙어 움직인다
 for t in ("tree_apple", "tree_pear"):
@@ -686,7 +690,8 @@ if __name__ == "__main__":
                loops=anim_loops("Characters/Humanoid/humanoid_anims.json"))
     for fam in ("canine", "cervid", "feline"):
         p, sp = creature(fam)
-        write_skin(os.path.join(mdir, f"{fam}.gsk"), f"Creatures/{fam.capitalize()}/{fam}_rig.glb", p, sp)
+        write_skin(os.path.join(mdir, f"{fam}.gsk"), f"Creatures/{fam.capitalize()}/{fam}_rig.glb", p, sp,
+                   loops=anim_loops(f"Creatures/{fam.capitalize()}/{fam}_anims.json"))
     for style, (p, sp) in fish_sets().items():
         write_skin(os.path.join(mdir, f"fish_{style}.gsk"), f"Creatures/Fish/fish_rig_{style}.glb", p, sp,
                    loops=anim_loops("Creatures/Fish/fish_anims.json"))
