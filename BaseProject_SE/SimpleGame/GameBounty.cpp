@@ -480,10 +480,13 @@ void Game::DrawBounty()
 			if (a.alive && a.crime >= 0 && a.goal != GOAL_JAILED && a.village == v) ++wanted;
 		}
 
+		// 게시판 앞면의 자리 (Housing/extras.json poster_slots — 미터 x, 높이 z, 앞면 y -0.06) → 타일은 /2, 앞이 +y
+		static const float SLOT[6][2] = { { -0.42f, 0.95f }, { 0.f, 0.95f }, { 0.42f, 0.95f },
+										  { -0.42f, 1.3f },	 { 0.f, 1.3f },	 { 0.42f, 1.3f } };
 		if (m_PosterModel >= 0)
-			for (int k = 0; k < wanted && k < 3; ++k)
-				m_R->DrawModel(m_PosterModel, bx - 0.25f + k * 0.25f, by + 0.06f, 0.55f + (k & 1) * 0.12f, 0.f, 1.f, mul,
-							   addR, addG, addB);
+			for (int k = 0; k < wanted && k < 6; ++k)
+				m_R->DrawModel(m_PosterModel, bx + SLOT[k][0] * 0.5f, by + 0.03f, SLOT[k][1] * 0.5f, 0.f, 1.f, mul, addR, addG,
+							   addB);
 
 		if (Dist(bx, by, m_PX, m_PY) < 7.f)
 		{
