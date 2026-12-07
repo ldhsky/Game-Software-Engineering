@@ -411,6 +411,14 @@ private:
 	int NpcFarmClip(int act) const;
 	void NpcHoldPart(HumanLook& look, int part) const;
 
+	/* 폭풍·안개·웅덩이 (GameWeather.cpp) */
+	void WeatherInit();
+	void WeatherUpdate(float dt);
+	void Lightning();
+	void DrawPuddles();
+	void DrawSky();
+	const char* WeatherName() const;
+
 	/* 모니터 메시지 (GameMonitor.cpp) */
 	void WriteMonitorHello(JsonWriter& w);
 	void WriteMonitorSnapshot(JsonWriter& w);
@@ -681,6 +689,23 @@ private:
 	};
 	Splash m_Splash[48] = {};
 	int m_SplashHead = 0;
+
+	/* 폭풍·안개 */
+	float m_FogK = 0.f;						// 안개 짙기 (그리기·FogT). 서서히 바뀐다
+	bool m_FogNight = false;				// 안개 낀 밤 — 짐승이 마을 가까이 온다
+	bool m_WasStorm = false, m_WasFog = false;
+	float m_BoltT = 8.f;					// 다음 벼락까지 (실제 초)
+	float m_FlashT = 0.f;					// 번쩍임 남은 시간
+	float m_StrikeX = 0.f, m_StrikeY = 0.f, m_StrikeT = 0.f;	// 벼락 친 자리, 남은 시간
+	float m_StrikeOff[8] = {};				// 벼락 줄기의 꺾임
+	int m_FlatModel = -1, m_PuddleModel = -1;
+
+	struct Puddle
+	{
+		float x, y, r, life;
+	};
+	Puddle m_Puddles[16] = {};
+	float m_PuddleT = 0.f;
 
 	Light m_Lights[64];
 	int m_LightCount = 0;

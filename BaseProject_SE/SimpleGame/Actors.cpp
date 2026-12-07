@@ -240,7 +240,7 @@ void Beasts::Update(float dt, BlockFn blocked, void* bctx, PreyFn prey, void* pc
 
 		float tx = 0.f, ty = 0.f;
 		int id = -2;
-		bool seen = prey(pctx, b.x, b.y, b.hostile ? 11.f : 9.f, &tx, &ty, &id);
+		bool seen = prey(pctx, b.x, b.y, b.hostile ? 11.f * m_Sight : 9.f, &tx, &ty, &id);
 
 		b.prey = (seen && b.hostile) ? id : -2;
 		b.timer -= dt;

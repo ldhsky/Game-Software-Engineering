@@ -267,6 +267,14 @@ public:
 	/* 농사·날씨 (SimFarm.cpp) */
 	bool Raining() const { return m_RainLeft > 0; }
 
+	// 폭풍 — 비 가운데 일부. 작물이 쓰러지고 벼락이 친다. 안개 — 비 없는 새벽·밤
+	bool Storming() const { return m_StormLeft > 0 && m_RainLeft > 0; }
+
+	bool Foggy() const { return m_FogLeft > 0; }
+
+	// 쓰러진 작물을 일으켜 세운다
+	void RaisePlot(int i);
+
 	int PlotCount() const { return m_PlotN; }
 
 	const Plot& PlotAt(int i) const { return m_Plots[i]; }
@@ -518,6 +526,8 @@ private:
 	std::unordered_map<long long, int> m_PlotIdx;
 	std::unordered_map<long long, int> m_Picked;
 	int m_RainLeft = 0;		// 남은 비 (게임 분)
+	int m_StormLeft = 0;	// 남은 폭풍 (게임 분)
+	int m_FogLeft = 0;		// 남은 안개 (게임 분)
 	int m_TheftFact = -1, m_TheftStamp = -100000, m_TheftVillage = -2;
 
 	float m_DoorX[MAX_DOORS], m_DoorY[MAX_DOORS];

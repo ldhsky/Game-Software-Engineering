@@ -210,6 +210,8 @@ void Game::FarmUpdate(float dt)
 
 		if (p.crop >= 0 && p.withered)
 			sprintf_s(m_FarmHint, "[G] 시든 %s 걷기", FoodOf(p.crop).name);
+		else if (p.crop >= 0 && p.flat)
+			sprintf_s(m_FarmHint, "[G] 쓰러진 %s 일으키기", FoodOf(p.crop).name);
 		else if (p.crop >= 0 && p.grow >= 1.f)
 			sprintf_s(m_FarmHint, mine ? "[G] %s 거두기" : "[G] %s 서리 (남의 밭)", FoodOf(p.crop).name);
 		else if (p.crop >= 0 && p.water <= 0.f)
@@ -410,6 +412,16 @@ void Game::FarmKey()
 			sprintf_s(buf, "시든 %s%s 걷어냈다.", FoodOf(p.crop).name, Eul(FoodOf(p.crop).name));
 			m_Sim.ClearPlot(pi);
 			FarmAnim(PC_HOE, 1, 0.6f);
+			Toast(buf);
+			return;
+		}
+
+		// 폭풍에 쓰러진 작물 — 누구 밭이든 일으켜 줄 수 있다
+		if (p.crop >= 0 && p.flat)
+		{
+			m_Sim.RaisePlot(pi);
+			FarmAnim(PC_HARVEST, 3, 0.6f);
+			sprintf_s(buf, "쓰러진 %s%s 일으켜 세웠다. 다시 자란다.", FoodOf(p.crop).name, Eul(FoodOf(p.crop).name));
 			Toast(buf);
 			return;
 		}
@@ -905,6 +917,15 @@ void Game::DrawCrop(const Plot& p, float mul, float addR, float addG, float addB
 	float wind = sinf(m_Time * 0.95f + p.x * 0.7f + p.y * 0.4f);
 	float swX = wind * 0.05f, swY = -wind * 0.035f;
 
+	if (p.flat && !p.withered)
+	{
+		// 쓰러진 작물 — 모델이 없으면 낮게 깔린 풀
+		int id = (m_FlatModel >= 0) ? m_FlatModel : m_Model[MD_GRASS2];
+		float s = (m_FlatModel >= 0) ? 1.f : 0.4f;
+		m_R->DrawModel(id, x, y, 0.f, yaw, s, mul * 0.8f, addR + 0.04f, addG + 0.02f, addB, 1.f, swX * 0.2f, swY * 0.2f);
+		return;
+	}
+
 	if (p.withered)
 	{
 		int id = (m_WitherModel >= 0) ? m_WitherModel : m_Model[MD_GRASS1];
@@ -1141,7 +1162,7 @@ void Game::DrawHunger()
 	m_R->Rect(x0 + bw * k * 0.5f, -hh + 100.f, bw * k, 7.f, r, g, b, 0.98f);
 
 	const char* st = (k >= 0.7f) ? "배부름" : (k >= 0.3f ? "보통" : (k > 0.f ? "배고픔" : "굶주림!"));
-	sprintf_s(buf, "허기 · %s%s", st, (m_Mode == MODE_TUTORIAL && m_Sim.Raining()) ? "    비" : "");
+	sprintf_s(buf, "허기 · %s    %s", st, WeatherName());
 	m_F.DrawShadowed(x0, -hh + 116.f, buf, r * blink, g * blink + 0.2f, b * blink + 0.2f);
 
 	// 머리 위 안내 (짐승지기 안내와 같은 자리, 조금 위)

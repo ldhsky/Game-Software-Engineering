@@ -125,6 +125,9 @@
     <ClCompile Include="GameFarm.cpp">
       <Filter>소스 파일</Filter>
     </ClCompile>
+    <ClCompile Include="GameWeather.cpp">
+      <Filter>소스 파일</Filter>
+    </ClCompile>
     <ClCompile Include="SimFarm.cpp">
       <Filter>소스 파일</Filter>
     </ClCompile>
