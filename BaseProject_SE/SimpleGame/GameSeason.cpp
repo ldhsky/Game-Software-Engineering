@@ -356,8 +356,12 @@ void Game::DrawFestival()
 							   addG, addB);
 		}
 
-		if (m_LanternModel >= 0 && h >= 17)
-			m_R->DrawModel(m_LanternModel, p.x, p.y + r * 0.5f, 0.f, 1.5708f, 1.f, mul, addR, addG, addB);
+		// 저녁 — 초롱 줄은 기둥이 없어 만국기 기둥(양 끝 ±2m, 높이 2.45m)에 같이 건다
+		if (m_LanternModel >= 0 && m_GarlandModel >= 0 && h >= 17)
+		{
+			m_R->DrawModel(m_LanternModel, p.x - r * 0.5f, p.y, 0.f, 0.f, 1.f, mul, addR, addG, addB);
+			m_R->DrawModel(m_LanternModel, p.x + r * 0.5f, p.y, 0.f, 0.f, 1.f, mul, addR, addG, addB);
+		}
 
 		// 출품대
 		float fx, fy;
