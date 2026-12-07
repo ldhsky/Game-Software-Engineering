@@ -130,6 +130,7 @@ void Game::Init(Renderer* renderer, int windowW, int windowH)
 	}
 
 	FarmLoadModels();
+	SeasonInit();
 
 	m_F.Init(m_R, 17);
 	m_FB.Init(m_R, 27);
@@ -204,6 +205,13 @@ void Game::OnKeyDown(unsigned char key)
 	if (m_ShopAgent >= 0 && m_State == GS_PLAY)
 	{
 		ShopKey(key);
+		return;
+	}
+
+	// 축제 출품대 — 1 물고기, 2 작물, Q 닫기
+	if (m_FestOpen >= 0 && m_State == GS_PLAY && (key == '1' || key == '2' || key == 'q' || key == 9))
+	{
+		FestKey(key);
 		return;
 	}
 
@@ -361,6 +369,17 @@ void Game::TryInteract()
 
 	// 사육장 문 앞의 짐승지기
 	if (KeeperTalk()) return;
+
+	// 축제 날 광장 출품대
+	{
+		int f = FestNear(2.4f);
+		if (f >= 0)
+		{
+			m_FestOpen = (m_FestOpen == f) ? -1 : f;
+			m_VX = m_VY = 0.f;
+			return;
+		}
+	}
 
 	// 수배 중이면 가까운 순찰병에게 자수한다. 덤벼 오던 순찰병이라도 말은 들어 준다
 	if (m_Mode == MODE_TUTORIAL && m_Sim.PlayerCrime() >= 0)
@@ -579,16 +598,22 @@ void Game::Update(float dt)
 		m_Elapsed += dt;
 	if (m_ToastTimer > 0.f) m_ToastTimer -= dt;
 
-	// 장이 넘어가는 순간의 색 — 잠깐 물들었다가 원래 색으로 천천히 돌아온다
-	if (m_TintT > 0.f)
+	// 계절 색을 바탕에 깔고, 장이 넘어가는 순간의 색을 잠깐 덧입혔다가 천천히 돌아온다
 	{
-		m_TintT -= dt;
-		if (m_TintT < 0.f) m_TintT = 0.f;
+		float br, bg, bb;
+		SeasonFilter(dt, &br, &bg, &bb);
 
-		float k = m_TintT / TINT_LEN;
-		k = k * k * (3.f - 2.f * k);
-		if (m_R)
-			m_R->SetColorFilter(1.f + (m_TintR - 1.f) * k, 1.f + (m_TintG - 1.f) * k, 1.f + (m_TintB - 1.f) * k);
+		float k = 0.f;
+		if (m_TintT > 0.f)
+		{
+			m_TintT -= dt;
+			if (m_TintT < 0.f) m_TintT = 0.f;
+
+			k = m_TintT / TINT_LEN;
+			k = k * k * (3.f - 2.f * k);
+		}
+
+		if (m_R) m_R->SetColorFilter(br + (m_TintR - br) * k, bg + (m_TintG - bg) * k, bb + (m_TintB - bb) * k);
 	}
 
 	m_CamWX = Lerp(m_CamWX, m_PX, Clamp01(dt * 6.5f));
@@ -693,9 +718,10 @@ void Game::Update(float dt)
 	FishUpdate(dt);
 	PetUpdate(dt);
 	FarmUpdate(dt);
+	SeasonUpdate();
 
 	// 짐승지기·농부 가게가 열려 있거나 농사 동작 중이면 제자리에 선다 (W/S 는 창에서 쓴다)
-	if (!m_Jailed && m_KeeperOpen < 0 && m_ShopAgent < 0 && m_FarmT <= 0.f) UpdateMovement(dt);
+	if (!m_Jailed && m_KeeperOpen < 0 && m_ShopAgent < 0 && m_FestOpen < 0 && m_FarmT <= 0.f) UpdateMovement(dt);
 
 	{
 		PROFILE_SCOPE(PROF_SIM_STREAM);
@@ -1497,6 +1523,12 @@ bool Game::DrawObject3D(int tx, int ty, unsigned char o, float sx, float sy)
 			return true;
 
 		id = (r01 < 0.3f) ? m_Model[MD_BIRCH] : m_Model[MD_OAK];
+
+		// 계절 — 단풍·겨울 가지 모델이 있으면 바꾸고, 없으면 색만
+		{
+			int sid = SeasonLook((r01 < 0.3f) ? 1 : 0, &mul, &addR, &addG, &addB);
+			if (sid >= 0) id = sid;
+		}
 		if (r01 > 0.985f && World_VillageAt(x, y) < 0) id = m_Model[MD_DEAD];	// 드물게 — 발광 균류가 핀 고목
 		m_R->DrawModel(id, x + jx, y + jy, 0.f, yaw, 0.85f + (MapV(tx, ty) / 255.f) * 0.4f, mul, addR, addG, addB, 1.f,
 					   swX, swY);
@@ -1504,6 +1536,10 @@ bool Game::DrawObject3D(int tx, int ty, unsigned char o, float sx, float sy)
 
 	case O_PINE:
 		id = m_Model[MD_PINE];
+		{
+			int sid = SeasonLook(2, &mul, &addR, &addG, &addB);
+			if (sid >= 0) id = sid;
+		}
 		m_R->DrawModel(id, x + jx, y + jy, 0.f, yaw, 0.8f + (MapV(tx, ty) / 255.f) * 0.4f, mul, addR, addG, addB, 1.f,
 					   swX * 0.7f, swY * 0.7f);
 		return id >= 0;
@@ -1573,6 +1609,10 @@ bool Game::DrawObject3D(int tx, int ty, unsigned char o, float sx, float sy)
 		int k = (h % 10 < 4) ? MD_GRASS1 : (h % 10 < 7 ? MD_GRASS2 : (h % 10 < 9 ? MD_FERN : MD_BUSH));
 		if (MapG(tx, ty) == G_MARSH && h % 3 == 0) k = MD_REEDS;
 		id = m_Model[k];
+		{
+			int sid = SeasonLook(5, &mul, &addR, &addG, &addB);
+			if (sid >= 0 && (k == MD_GRASS1 || k == MD_GRASS2)) id = sid;
+		}
 		m_R->DrawModel(id, x + jx, y + jy, 0.f, yaw, 0.9f + r01 * 0.5f, mul, addR, addG, addB, 1.f, swX * 0.5f,
 					   swY * 0.5f);
 		return id >= 0;
@@ -1584,6 +1624,7 @@ bool Game::DrawObject3D(int tx, int ty, unsigned char o, float sx, float sy)
 		bool forest = World_VillageAt(x, y) < 0 && (MapO(tx + 1, ty) == O_TREE || MapO(tx, ty + 1) == O_PINE);
 		int k = forest ? ((h % 23 == 0) ? MD_MUSH_GLOW : MD_MUSH) : ((h % 5 == 0) ? MD_BERRY : MD_FLOWERS);
 		id = m_Model[k];
+		SeasonLook(6, &mul, &addR, &addG, &addB);
 		m_R->DrawModel(id, x + jx, y + jy, 0.f, yaw, 0.9f + r01 * 0.4f, mul, addR, addG, addB, 1.f, swX * 0.5f,
 					   swY * 0.5f);
 		return id >= 0;
@@ -2426,6 +2467,7 @@ void Game::DrawHud()
 	if (m_FishOpen) DrawFishPanel();
 	if (m_FarmOpen) DrawFarmPanel();
 	if (m_ShopAgent >= 0) DrawShopPanel();
+	if (m_FestOpen >= 0) DrawFestPanel();
 	if (m_Inspect) DrawInspector();
 
 	DrawStoryPanel();
@@ -2717,7 +2759,9 @@ void Game::DrawDecalPass()
 
 	DrawPuffs();
 	DrawFishWater();
+	DrawSeasonGround();
 	DrawFarm();
+	DrawFestival();
 	DrawPets();
 	DrawStoryMarkers();
 	DrawLawMarkers();

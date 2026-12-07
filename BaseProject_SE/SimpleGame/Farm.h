@@ -43,6 +43,23 @@ struct FoodDef
 
 const FoodDef& FoodOf(int kind);
 
+// 계절 — 4일마다 봄·여름·가을·겨울. 마지막 날은 축제
+static const int SEASON_DAYS = 4;
+
+enum Season
+{
+	SEASON_SPRING = 0,
+	SEASON_SUMMER,
+	SEASON_AUTUMN,
+	SEASON_WINTER,
+	SEASON_COUNT
+};
+
+const char* SeasonName(int season);
+
+// 제철이면 제 빠르기로, 아니면 절반으로 자란다. 겨울에는 밭이 얼어 아무것도 자라지 않는다
+bool CropInSeason(int crop, int season);
+
 // 밭 주인
 static const int PLOT_COMMON = -1;	   // 마을 땅 — 농부에게 빌릴 수 있다
 static const int PLOT_PLAYER = -2;	   // 플레이어가 일궜거나 빌렸다

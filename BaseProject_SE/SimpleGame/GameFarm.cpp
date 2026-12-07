@@ -485,6 +485,13 @@ void Game::FarmKey()
 			return;
 		}
 
+		// 겨울에는 언 땅이라 심을 수 없다
+		if (m_Sim.Season() == SEASON_WINTER)
+		{
+			Toast("겨울이라 땅이 얼었다. 봄이 오면 심자.");
+			return;
+		}
+
 		if (m_Seeds[m_SeedSel] <= 0)
 		{
 			// 고른 씨앗이 떨어졌으면 남은 씨앗으로 바꾼다
@@ -510,6 +517,10 @@ void Game::FarmKey()
 			sprintf_s(buf, "%s 씨앗을 심었다. 비가 와서 물은 안 줘도 된다. (남은 씨앗 %d)", nm, m_Seeds[m_SeedSel]);
 		else
 			sprintf_s(buf, "%s 씨앗을 심었다. 물을 주자. (남은 씨앗 %d)", nm, m_Seeds[m_SeedSel]);
+
+		if (!CropInSeason(m_SeedSel, m_Sim.Season()))
+			sprintf_s(buf, "%s 씨앗을 심었다 — %s에는 제철이 아니라 절반 빠르기로 자란다. (남은 씨앗 %d)", nm,
+					  SeasonName(m_Sim.Season()), m_Seeds[m_SeedSel]);
 		Toast(buf);
 		return;
 	}
@@ -859,6 +870,10 @@ bool Game::DrawFruitTree(int tx, int ty, float x, float y, float yaw, float scal
 	if (kind < 0) return false;
 
 	int id = (m_TreeModel[kind] >= 0) ? m_TreeModel[kind] : m_Model[MD_OAK];
+
+	// 겨울 — 잎 진 과일나무 (모델이 없으면 색만)
+	int sid = SeasonLook(3 + kind, &mul, &addR, &addG, &addB);
+	if (sid >= 0) id = sid;
 	if (id < 0) return false;
 
 	m_R->DrawModel(id, x, y, 0.f, yaw, scale, mul, addR, addG, addB, 1.f, swX, swY);
@@ -1018,7 +1033,16 @@ void Game::DrawFarm()
 
 		bool wet = p.water > 0.f;
 		bool mine = (p.owner == PLOT_PLAYER);
+		bool frozen = (m_Sim.Season() == SEASON_WINTER);
 		float cr = wet ? 0.15f : 0.29f, cg = wet ? 0.11f : 0.20f, cb = wet ? 0.08f : 0.12f;
+
+		// 겨울 — 서리 앉은 언 흙
+		if (frozen)
+		{
+			cr = 0.52f;
+			cg = 0.55f;
+			cb = 0.60f;
+		}
 
 		m_R->SetDepth(d0);
 
@@ -1038,7 +1062,10 @@ void Game::DrawFarm()
 					  cg * 0.55f * mul + addG, cb * 0.55f * mul + addB, 0.8f * a);
 		}
 
-		DrawCrop(p, mul, addR, addG, addB);
+		if (frozen && p.crop < 0 && m_FrozenModel >= 0)
+			m_R->DrawModel(m_FrozenModel, x, y, 0.f, 0.f, 1.f, mul, addR, addG, addB);
+		else
+			DrawCrop(p, mul, addR + (frozen ? 0.10f : 0.f), addG + (frozen ? 0.11f : 0.f), addB + (frozen ? 0.14f : 0.f));
 
 		// 다 익은 내 작물 — 가까이 오면 위에서 반짝인다
 		if (mine && p.crop >= 0 && p.grow >= 1.f && !p.withered && Dist(x, y, m_PX, m_PY) < 9.f)
@@ -1141,7 +1168,11 @@ void Game::DrawHunger()
 	m_R->Rect(x0 + bw * k * 0.5f, -hh + 100.f, bw * k, 7.f, r, g, b, 0.98f);
 
 	const char* st = (k >= 0.7f) ? "배부름" : (k >= 0.3f ? "보통" : (k > 0.f ? "배고픔" : "굶주림!"));
-	sprintf_s(buf, "허기 · %s%s", st, (m_Mode == MODE_TUTORIAL && m_Sim.Raining()) ? "    비" : "");
+	if (m_Mode == MODE_TUTORIAL)
+		sprintf_s(buf, "허기 · %s    %s %d일째%s%s", st, SeasonName(m_Sim.Season()), m_Sim.SeasonDay(),
+				  m_Sim.FestivalNow() ? " · 축제" : "", m_Sim.Raining() ? " · 비" : "");
+	else
+		sprintf_s(buf, "허기 · %s", st);
 	m_F.DrawShadowed(x0, -hh + 116.f, buf, r * blink, g * blink + 0.2f, b * blink + 0.2f);
 
 	// 머리 위 안내 (짐승지기 안내와 같은 자리, 조금 위)
@@ -1176,8 +1207,8 @@ void Game::DrawFarmPanel()
 		bool on = (m_SeedSel == k);
 		if (on) m_R->Rect(0.f, y - 8.f, 620.f, 22.f, 0.12f, 0.18f, 0.08f, 0.9f);
 
-		sprintf_s(buf, "%d  %s 씨앗  %d개      %.1f일     팔 때 %d     허기 +%d", k + 1, F.name, m_Seeds[k], F.days,
-				  F.price, F.food);
+		sprintf_s(buf, "%d  %s 씨앗  %d개      %.1f일     팔 때 %d     허기 +%d   %s", k + 1, F.name, m_Seeds[k], F.days,
+				  F.price, F.food, CropInSeason(k, m_Sim.Season()) ? "제철" : "");
 		float c = on ? 1.2f : (m_Seeds[k] > 0 ? 0.86f : 0.5f);
 		m_F.DrawShadowed(x0, y, buf, c * 0.9f, c, c * 0.8f);
 	}
