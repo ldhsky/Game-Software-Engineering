@@ -236,6 +236,14 @@ void Game::FarmUpdate(float dt)
 	}
 
 	if (m_Can < CAN_MAX && NearWaterSource()) sprintf_s(m_FarmHint, "[G] 물뿌리개 채우기 (%d/%d)", m_Can, CAN_MAX);
+
+	// 사육장 거름
+	for (int v = 0; v < VILLAGE_MAX; ++v)
+	{
+		const World::Ranch& r = m_World.RanchOf(v);
+		if (r.ok && m_RanchManure[v] > 0 && Dist((float)r.gx, (float)r.gy, m_PX, m_PY) < 2.2f)
+			sprintf_s(m_FarmHint, "[G] 거름 모으기 (%d)", m_RanchManure[v]);
+	}
 }
 
 void Game::HungerTick(float minutes)
@@ -505,11 +513,20 @@ void Game::FarmKey()
 		--m_Seeds[m_SeedSel];
 		FarmAnim(PC_HOE, 1, 0.6f);
 
+		// 거름이 있으면 하나 쓴다
+		bool fert = m_Manure > 0;
+		if (fert)
+		{
+			m_Sim.FertilizePlot(pi);
+			--m_Manure;
+		}
+
 		const char* nm = FoodOf(m_SeedSel).name;
 		if (m_Sim.Raining())
-			sprintf_s(buf, "%s 씨앗을 심었다. 비가 와서 물은 안 줘도 된다. (남은 씨앗 %d)", nm, m_Seeds[m_SeedSel]);
+			sprintf_s(buf, "%s 씨앗을 심었다%s. 비가 와서 물은 안 줘도 된다. (남은 씨앗 %d)", nm, fert ? " — 거름도 줬다" : "",
+					  m_Seeds[m_SeedSel]);
 		else
-			sprintf_s(buf, "%s 씨앗을 심었다. 물을 주자. (남은 씨앗 %d)", nm, m_Seeds[m_SeedSel]);
+			sprintf_s(buf, "%s 씨앗을 심었다%s. 물을 주자. (남은 씨앗 %d)", nm, fert ? " — 거름도 줬다" : "", m_Seeds[m_SeedSel]);
 		Toast(buf);
 		return;
 	}
@@ -562,6 +579,9 @@ void Game::FarmKey()
 		AddText((float)bx, (float)by, buf, 0.9f, 1.3f, 0.6f);
 		return;
 	}
+
+	/* 사육장 거름 */
+	if (TakeManure()) return;
 
 	/* 물 긷기 */
 	if (m_Can < CAN_MAX && NearWaterSource())
@@ -1163,8 +1183,8 @@ void Game::DrawFarmPanel()
 	m_R->Rect(0.f, top - 26.f, 660.f, 2.f, 0.46f, 0.62f, 0.26f, 1.f);
 
 	m_FB.DrawShadowed(x0, top, "농사 수첩", 0.84f, 1.0f, 0.62f);
-	sprintf_s(buf, "허기 %d / 100     물뿌리개 %d / %d", (int)m_Hunger, m_Can, CAN_MAX);
-	m_F.DrawShadowed(60.f, top + 4.f, buf, 1.0f, 0.86f, 0.55f);
+	sprintf_s(buf, "허기 %d / 100     물뿌리개 %d / %d     거름 %d", (int)m_Hunger, m_Can, CAN_MAX, m_Manure);
+	m_F.DrawShadowed(-110.f, top + 4.f, buf, 1.0f, 0.86f, 0.55f);
 
 	float y = top - 56.f;
 	m_F.DrawShadowed(x0, y, "씨앗 — 1~6 으로 심을 것을 고른다", 0.62f, 0.66f, 0.62f);

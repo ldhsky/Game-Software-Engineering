@@ -267,6 +267,18 @@ public:
 	/* 농사·날씨 (SimFarm.cpp) */
 	bool Raining() const { return m_RainLeft > 0; }
 
+	// 사육장 짐승의 거름이 마을 밭을 북돋는다 — 그 마을 밭이 자라는 빠르기 배율 (GamePetWork.cpp 가 정한다)
+	void SetFieldBoost(int v, float k)
+	{
+		if (v >= 0 && v < VILLAGE_MAX) m_FieldBoost[v] = k;
+	}
+
+	// 거름을 주고 심었다
+	void FertilizePlot(int i)
+	{
+		if (i >= 0 && i < m_PlotN) m_Plots[i].fert = true;
+	}
+
 	int PlotCount() const { return m_PlotN; }
 
 	const Plot& PlotAt(int i) const { return m_Plots[i]; }
@@ -518,6 +530,7 @@ private:
 	std::unordered_map<long long, int> m_PlotIdx;
 	std::unordered_map<long long, int> m_Picked;
 	int m_RainLeft = 0;		// 남은 비 (게임 분)
+	float m_FieldBoost[VILLAGE_MAX] = { 1.f, 1.f, 1.f, 1.f, 1.f };
 	int m_TheftFact = -1, m_TheftStamp = -100000, m_TheftVillage = -2;
 
 	float m_DoorX[MAX_DOORS], m_DoorY[MAX_DOORS];

@@ -108,6 +108,7 @@ void SimWorld::FarmInit()
 				p.water = 0.f;
 				p.dry = 0.f;
 				p.withered = false;
+				p.fert = false;
 
 				// 농부의 밭은 이미 무언가 자라고 있다
 				if (p.owner >= 0 && Rnd() < 0.8f)
@@ -176,7 +177,9 @@ void SimWorld::FarmMinute()
 
 			if (p.grow < 1.f)
 			{
-				p.grow += 1.f / (FOODS[p.crop].days * 1440.f);
+				// 거름과, 사육장 짐승이 북돋운 마을 밭
+				float k = (p.fert ? 1.5f : 1.f) * ((p.village >= 0) ? m_FieldBoost[p.village] : 1.f);
+				p.grow += k / (FOODS[p.crop].days * 1440.f);
 				if (p.grow > 1.f) p.grow = 1.f;
 			}
 		}
@@ -255,6 +258,7 @@ void SimWorld::ClearPlot(int i)
 	p.grow = 0.f;
 	p.dry = 0.f;
 	p.withered = false;
+	p.fert = false;
 }
 
 int SimWorld::HarvestPlot(int i, int* crop, bool* seen)
@@ -517,6 +521,7 @@ void SimWorld::FarmerAct(Agent& a, Plot& p)
 	{
 		p.crop = -1;
 		p.withered = false;
+		p.fert = false;
 		if (Rnd() < 0.4f) Say(a, "물을 못 줬더니 다 말라 버렸군.");
 		return;
 	}
@@ -539,6 +544,7 @@ void SimWorld::FarmerAct(Agent& a, Plot& p)
 
 		p.crop = -1;
 		p.grow = 0.f;
+		p.fert = false;
 		return;
 	}
 

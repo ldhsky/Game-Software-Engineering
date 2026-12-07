@@ -497,7 +497,7 @@ void Game::FishLand()
 
 	char buf[160];
 
-	if (m_BagN < FISH_BAG_MAX)
+	if (m_BagN < FishBagCap())
 		m_Bag[m_BagN++] = m_Landed;
 	else
 		Toast("가방이 가득 차서 놓아 주었다. L 로 수첩을 열어 정리하자.");
@@ -1222,7 +1222,7 @@ void Game::FishLoadModels()
 // 가방에 물고기 한 마리 — 크기는 그 종류 범위 안에서. 자리가 없으면 false
 bool Game::FishGive(int kind)
 {
-	if (kind < 0 || kind >= FISH_KIND_COUNT || m_BagN >= FISH_BAG_MAX) return false;
+	if (kind < 0 || kind >= FISH_KIND_COUNT || m_BagN >= FishBagCap()) return false;
 
 	const FishKind& K = KINDS[kind];
 	m_Bag[m_BagN].kind = kind;
@@ -1449,7 +1449,7 @@ void Game::DrawFishPanel()
 
 	// 가방
 	float x1 = 70.f;
-	sprintf_s(buf, "가방  %d / %d", m_BagN, FISH_BAG_MAX);
+	sprintf_s(buf, "가방  %d / %d", m_BagN, FishBagCap());
 	m_F.DrawShadowed(x1, top - 54.f, buf, 0.80f, 0.84f, 0.80f);
 
 	int cnt[FISH_KIND_COUNT] = { 0 };

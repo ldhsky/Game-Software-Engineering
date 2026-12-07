@@ -84,6 +84,7 @@ enum FishClip
 static const int FISH_KIND_COUNT = 14;
 static const int FISH_STYLE_COUNT = 3;	 // 일반형·뱀장어형·장부어
 static const int FISH_SHADOW_MAX = 8;
-static const int FISH_BAG_MAX = 20;
+static const int FISH_BAG_MAX = 32;	// 사슴이 짐을 질 때. 혼자면 FISH_BAG_BASE
+static const int FISH_BAG_BASE = 20;
 
 const FishKind& FishKindAt(int i);

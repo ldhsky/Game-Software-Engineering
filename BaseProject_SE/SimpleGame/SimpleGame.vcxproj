@@ -201,6 +201,7 @@
     <ClCompile Include="GameFish.cpp" />
     <ClCompile Include="GamePet.cpp" />
     <ClCompile Include="GameFarm.cpp" />
+    <ClCompile Include="GamePetWork.cpp" />
     <ClCompile Include="SimFarm.cpp" />
     <ClCompile Include="SceneActors.cpp" />
     <ClCompile Include="Char.cpp" />
