@@ -145,6 +145,7 @@ void Game::Init(Renderer* renderer, int windowW, int windowH)
 
 	BuildNpcStyles();
 	FarmInitPlayer();
+	BountyInit();
 
 	m_CamWX = m_PX;
 	m_CamWY = m_PY;
@@ -204,6 +205,13 @@ void Game::OnKeyDown(unsigned char key)
 	if (m_ShopAgent >= 0 && m_State == GS_PLAY)
 	{
 		ShopKey(key);
+		return;
+	}
+
+	// 현상금 게시판 — Q·E 닫기
+	if (m_BoardOpen >= 0 && m_State == GS_PLAY)
+	{
+		BoardKey(key);
 		return;
 	}
 
@@ -361,6 +369,20 @@ void Game::TryInteract()
 
 	// 사육장 문 앞의 짐승지기
 	if (KeeperTalk()) return;
+
+	// 묶어 온 수배자를 순찰병에게 넘긴다
+	if (DeliverToGuard()) return;
+
+	// 광장의 현상금 게시판
+	{
+		int b = BoardNear(2.2f);
+		if (b >= 0)
+		{
+			m_BoardOpen = b;
+			m_VX = m_VY = 0.f;
+			return;
+		}
+	}
 
 	// 수배 중이면 가까운 순찰병에게 자수한다. 덤벼 오던 순찰병이라도 말은 들어 준다
 	if (m_Mode == MODE_TUTORIAL && m_Sim.PlayerCrime() >= 0)
@@ -693,9 +715,10 @@ void Game::Update(float dt)
 	FishUpdate(dt);
 	PetUpdate(dt);
 	FarmUpdate(dt);
+	BountyUpdate(dt);
 
 	// 짐승지기·농부 가게가 열려 있거나 농사 동작 중이면 제자리에 선다 (W/S 는 창에서 쓴다)
-	if (!m_Jailed && m_KeeperOpen < 0 && m_ShopAgent < 0 && m_FarmT <= 0.f) UpdateMovement(dt);
+	if (!m_Jailed && m_KeeperOpen < 0 && m_ShopAgent < 0 && m_BoardOpen < 0 && m_FarmT <= 0.f) UpdateMovement(dt);
 
 	{
 		PROFILE_SCOPE(PROF_SIM_STREAM);
@@ -1771,6 +1794,13 @@ void Game::DrawNpc(int i)
 		}
 
 		// 밭일 — 괭이·물뿌리개를 들고 그 동작으로
+		// 묶여 끌려가는 수배자 — 손에 든 것을 빼고, 서 있으면 묶인 자세로
+		if (a.bound)
+		{
+			NpcHoldPart(look, -1);
+			if (!a.moving) m_NpcAnim[i].force = m_HClipBound;
+		}
+
 		int farmAct = fishing ? 0 : m_Sim.FarmingAt(i);
 		if (farmAct > 0)
 		{
@@ -1945,6 +1975,8 @@ void Game::DrawPlayer()
 		m_PlayerAnim.force = m_PClip[PC_ROPE];
 	else if (m_FarmT > 0.f)
 		m_PlayerAnim.force = (m_FarmClip >= 0) ? m_FarmClip : m_FarmFallback;
+	else if (m_Moving && m_HClipDrag >= 0 && m_Mode == MODE_TUTORIAL && m_Sim.BoundCount() > 0)
+		m_PlayerAnim.force = m_HClipDrag;	// 묶은 사람을 끌고 걷는다
 	else if (m_ThrustT > 0.f && m_PClip[PC_SPEAR] >= 0)
 	{
 		m_PlayerAnim.force = m_PClip[PC_SPEAR];
@@ -2426,6 +2458,7 @@ void Game::DrawHud()
 	if (m_FishOpen) DrawFishPanel();
 	if (m_FarmOpen) DrawFarmPanel();
 	if (m_ShopAgent >= 0) DrawShopPanel();
+	if (m_BoardOpen >= 0) DrawBoardPanel();
 	if (m_Inspect) DrawInspector();
 
 	DrawStoryPanel();
@@ -2718,6 +2751,7 @@ void Game::DrawDecalPass()
 	DrawPuffs();
 	DrawFishWater();
 	DrawFarm();
+	DrawBounty();
 	DrawPets();
 	DrawStoryMarkers();
 	DrawLawMarkers();
@@ -3838,6 +3872,13 @@ void Game::SpearHit()
 
 	if (m_Mode != MODE_TUTORIAL) return;
 
+	// 현상금 사냥꾼
+	if (HunterInReach(fx, fy))
+	{
+		int dmg = m_Stats.atk + (rand() % 4) - 1;
+		HunterHit(dmg < 1 ? 1 : dmg);
+	}
+
 	// 주민 — 일부러 찌른 것(F)이거나, 덤벼 오는 사람일 때만
 	for (int k = 0; k < m_Sim.Count(); ++k)
 	{
@@ -4429,6 +4470,9 @@ void Game::AttackNpc()
 void Game::PlayerDown()
 {
 	m_Stats.hp = m_Stats.maxHp;
+
+	// 끌고 다니던 수배자는 달아난다
+	if (m_Mode == MODE_TUTORIAL) m_Sim.ReleaseBound();
 
 	// 굶어 쓰러졌으면 누군가 먹여 살렸다
 	if (m_Hunger < 40.f) m_Hunger = 40.f;

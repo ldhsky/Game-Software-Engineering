@@ -247,6 +247,9 @@ void Game::ThrowRope()
 
 	if (k < 0)
 	{
+		// 짐승이 없으면 수배자를 묶는다
+		if (BindWanted()) return;
+
 		Toast("밧줄이 닿을 만한 짐승이 없다.");
 		return;
 	}

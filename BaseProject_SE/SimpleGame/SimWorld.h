@@ -130,6 +130,9 @@ struct Agent
 	int farmAct;
 	float farmT;
 
+	// 현상금 — 플레이어가 밧줄로 묶어 끌고 다니는 중이면 1
+	int bound;
+
 	// 연출
 	char say[80];
 	float sayT;
@@ -299,6 +302,28 @@ public:
 
 	// 플레이어가 남의 것을 가져갔다. 본 사람이 있으면 true
 	bool PlayerSteal(float x, float y, int owner, const char* what);
+
+	/* 현상금 (GameBounty.cpp 가 부른다) */
+	// 지친 수배자를 묶는다 — 체력이 6할 아래이거나 쓰러져 있어야 한다. 0 성공, 1 수배자 아님, 2 아직 힘이 남음
+	int PlayerBind(int i);
+
+	// 묶어 온 수배자를 순찰병에게 넘긴다 — 받은 현상금
+	int DeliverBound(int guard);
+	int BoundCount() const;
+	void ReleaseBound();
+
+	// 수배된 주민의 현상금 (벌금 ×2 + 5)
+	int VillagerBounty(int i) const;
+
+	// 플레이어에게 걸린 현상금 — 수배된 마을마다 벌금 ×3 + 그 마을 악명
+	int PlayerBounty() const;
+	int PlayerBountyVillage() const;
+
+	// 현상금 사냥꾼에게 붙잡혔다 — 그 마을 감옥으로
+	void SetPlayerVillage(int v)
+	{
+		if (v >= 0 && v < VILLAGE_MAX) m_PV = v;
+	}
 
 	/* 마을 규칙과 감옥 */
 	static const int PLAYER_TARGET = -10;	// 체포 대상이 플레이어일 때

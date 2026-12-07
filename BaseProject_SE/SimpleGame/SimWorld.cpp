@@ -1037,6 +1037,21 @@ void SimWorld::Update(float realDt, Beasts& beasts, float px, float py)
 		if (a.alarmCd > 0.f) a.alarmCd -= dt;
 		if (a.repath > 0.f) a.repath -= dt;
 
+		// 묶인 수배자 — 플레이어 뒤를 끌려 따라온다
+		if (a.bound)
+		{
+			float d = Dist(a.x, a.y, px, py);
+			if (d > 1.4f)
+				DirectMove(a, px, py, d > 4.f ? 7.f : 4.2f);
+			else
+				a.moving = false;
+
+			a.moving = d > 1.4f;
+			int v = World_VillageAt(a.x, a.y);
+			if (v >= 0) a.at = v;
+			continue;
+		}
+
 		if (a.held || a.state == ST_DOWNED || a.state == ST_INSIDE)
 		{
 			a.moving = false;
@@ -1107,6 +1122,7 @@ void SimWorld::MinuteTick()
 		if (!a.alive) continue;
 
 		NeedsTick(a);
+		if (a.bound) continue;
 
 		for (int g = 0; g < GOAL_COUNT; ++g)
 		{
@@ -1367,7 +1383,7 @@ float SimWorld::Score(const Agent& a, int goal) const
 
 void SimWorld::Decide(Agent& a, bool force)
 {
-	if (!a.alive || a.held || a.state == ST_DOWNED || a.goal == GOAL_JAILED) return;
+	if (!a.alive || a.held || a.bound || a.state == ST_DOWNED || a.goal == GOAL_JAILED) return;
 
 	// 여정 중에는 다른 일을 고르지 않는다. 떠나 있는 동안 다른 일을 마쳤으면 집으로 돌아간다
 	if (a.goal == GOAL_JOURNEY && a.state != ST_IDLE) return;
@@ -1721,6 +1737,7 @@ void SimWorld::SetHobbies(Agent& a)
 	a.plot = -1;
 	a.farmAct = 0;
 	a.farmT = 0.f;
+	a.bound = 0;
 }
 
 // 낚시 자리 — 셋을 뽑아 집에서 가장 가까운 것. 다른 사람이 쓰고 있는 자리는 피한다
@@ -3237,8 +3254,8 @@ bool SimWorld::PlayerHit(int i, float dmg)
 
 	Agent& v = m_A[i];
 
-	// 먼저 덤빈 사람을 친 것은 정당방위에 가깝다 — 대가가 작다
-	bool selfDefense = (v.goal == GOAL_CONFRONT);
+	// 먼저 덤빈 사람을 친 것은 정당방위에 가깝다 — 대가가 작다. 수배된 사람을 잡으려 친 것도 같다
+	bool selfDefense = (v.goal == GOAL_CONFRONT) || v.crime >= 0;
 
 	// 갑옷 — 순찰병과 간수는 피해를 절반만 받는다
 	if (v.role == ROLE_GUARD || v.role == ROLE_JAILER) dmg *= 0.5f;
@@ -3622,7 +3639,7 @@ int SimWorld::PickWanted(const Agent& g) const
 	for (int j = 0; j < m_Count; ++j)
 	{
 		const Agent& c = m_A[j];
-		if (j == g.id || !Targetable(j) || c.crime < 0 || c.goal == GOAL_JAILED || c.at != g.at) continue;
+		if (j == g.id || !Targetable(j) || c.crime < 0 || c.goal == GOAL_JAILED || c.bound || c.at != g.at) continue;
 
 		float d = Dist(g.x, g.y, c.x, c.y);
 
@@ -3800,6 +3817,130 @@ void SimWorld::Arrest(Agent& g, Agent& c)
 	g.target = -1;
 	g.goalLeft = 120.f;
 	if (!TravelTo(g, m_JailX[v], m_JailY[v])) g.state = ST_IDLE;
+}
+
+/* ---------- 현상금 ---------- */
+
+int SimWorld::VillagerBounty(int i) const
+{
+	if (i < 0 || i >= m_Count || m_A[i].crime < 0) return 0;
+
+	return LawOf(m_A[i].crime).fine * 2 + 5;
+}
+
+int SimWorld::PlayerBind(int i)
+{
+	if (i < 0 || i >= m_Count) return 1;
+
+	Agent& a = m_A[i];
+	if (!a.alive || a.crime < 0 || a.goal == GOAL_JAILED || a.bound) return 1;
+	if (a.state != ST_DOWNED && a.hp > a.maxHp * 0.6f) return 2;
+
+	a.bound = 1;
+	a.goal = GOAL_IDLE;
+	a.state = ST_IDLE;
+	a.path.clear();
+	a.held = false;
+	a.target = -1;
+	a.provoked = 0.f;
+	a.carry = 0;
+	if (a.hp < a.maxHp * 0.2f) a.hp = a.maxHp * 0.2f;
+
+	Say(a, (a.age == AGE_CHILD) ? "놔 줘요…" : (a.trait[TR_COURAGE] > 60.f ? "두고 보자…" : "제발 봐주시오…"));
+
+	char buf[128];
+	sprintf_s(buf, "현상금을 노린 길손에게 %s 혐의로 묶였다", LawOf(a.crime).name);
+	Log(a, buf);
+	return 0;
+}
+
+int SimWorld::BoundCount() const
+{
+	int n = 0;
+	for (int i = 0; i < m_Count; ++i)
+		if (m_A[i].alive && m_A[i].bound) ++n;
+
+	return n;
+}
+
+void SimWorld::ReleaseBound()
+{
+	for (int i = 0; i < m_Count; ++i)
+	{
+		Agent& a = m_A[i];
+		if (!a.bound) continue;
+
+		a.bound = 0;
+		a.state = ST_IDLE;
+		Say(a, "이때다!");
+	}
+}
+
+// 순찰병 곁 — 끌고 온 사람을 모두 넘기고 현상금을 받는다. 순찰병이 감옥까지 데려간다
+int SimWorld::DeliverBound(int guard)
+{
+	if (guard < 0 || guard >= m_Count || !m_A[guard].alive) return 0;
+
+	Agent& g = m_A[guard];
+	int total = 0, n = 0;
+
+	for (int i = 0; i < m_Count; ++i)
+	{
+		Agent& c = m_A[i];
+		if (!c.alive || !c.bound || Dist(c.x, c.y, m_Px, m_Py) > 5.f) continue;
+
+		total += VillagerBounty(i);
+		++n;
+		c.bound = 0;
+		c.state = ST_IDLE;
+		if (c.at < 0) c.at = HereOf(g);
+		Arrest(g, c);
+	}
+
+	if (n == 0) return 0;
+
+	// 순찰병은 한 사람만 데려갈 수 있다 — 나머지는 감옥으로 곧장 걸어간다 (Arrest 가 길을 낸다)
+	m_Player.karma = Clampf(m_Player.karma + 2.f * n, -100.f, 100.f);
+	ApplyFactionDelta(FACTION_VILLAGE, 1.5f * n);
+	m_PlayerBond[guard] = Clampf(m_PlayerBond[guard] + 6.f, -100.f, 100.f);
+
+	char buf[128];
+	sprintf_s(buf, "이름 모를 길손이 수배자 %d명을 붙잡아 순찰병에게 넘겼다", n);
+	PlayerDeed(buf);
+	Say(g, (n > 1) ? "대단하군. 현상금은 여기 있소." : "수고했소. 현상금이오.");
+	return total;
+}
+
+int SimWorld::PlayerBounty() const
+{
+	int total = 0;
+
+	for (int v = 0; v < VILLAGE_MAX; ++v)
+	{
+		int c = PlayerCrimeIn(v);
+		if (c >= 0) total += LawOf(c).fine * 3 + (int)m_InfamyV[v];
+	}
+
+	return total;
+}
+
+// 현상금이 가장 큰 마을 — 사냥꾼이 플레이어를 끌고 갈 곳
+int SimWorld::PlayerBountyVillage() const
+{
+	int best = -1, bv = 0;
+
+	for (int v = 0; v < VILLAGE_MAX; ++v)
+	{
+		int c = PlayerCrimeIn(v);
+		int b = (c >= 0) ? LawOf(c).fine * 3 + (int)m_InfamyV[v] : 0;
+		if (b > bv)
+		{
+			bv = b;
+			best = v;
+		}
+	}
+
+	return best;
 }
 
 void SimWorld::ArrestTick(Agent& g)
