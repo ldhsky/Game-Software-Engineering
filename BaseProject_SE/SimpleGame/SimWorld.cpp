@@ -1279,6 +1279,9 @@ float SimWorld::Score(const Agent& a, int goal) const
 
 	case GOAL_SOCIALIZE:
 		s = Curve(a.need[ND_BELONGING], 52.f, 10.f) * (0.45f + 0.6f * comp) + ((h >= 17 && h < 21) ? 0.15f : 0.f);
+
+		// 축제 날에는 순찰병·간수 말고 다들 광장으로 모인다
+		if (FestivalNow() && a.role != ROLE_GUARD && a.role != ROLE_JAILER) s += 0.75f;
 		break;
 
 	case GOAL_TRADE_GOODS:
@@ -2282,9 +2285,14 @@ void SimWorld::BeginGoal(Agent& a, int goal)
 		break;
 
 	case GOAL_SOCIALIZE:
-		a.target = PickPartner(a);
+		a.target = FestivalNow() ? -1 : PickPartner(a);
 
-		if (a.target >= 0)
+		if (FestivalNow())
+		{
+			PlaceOf(a, PL_PLAZA, &gx, &gy);
+			dur = 40.f + Rnd() * 30.f;
+		}
+		else if (a.target >= 0)
 		{
 			gx = m_A[a.target].x;
 			gy = m_A[a.target].y;

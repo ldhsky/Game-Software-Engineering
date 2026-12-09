@@ -462,6 +462,19 @@ private:
 	float SpeedBuffK() const;
 	void DrawCook();
 	void DrawCookPanel();
+	/* 계절과 축제 (GameSeason.cpp) */
+	void SeasonInit();
+	void SeasonFilter(float dt, float* r, float* g, float* b);
+	int SeasonLook(int kind, float* mul, float* addR, float* addG, float* addB) const;
+	void DrawSeasonGround();
+	bool FestPodium(int v, float* x, float* y) const;
+	int FestNear(float range) const;
+	int FestFishRecord(int v) const;
+	void SeasonUpdate();
+	void FestKey(unsigned char key);
+	void DrawFestival();
+	void DrawFestPanel();
+	float FishSeasonK(int kind) const;
 
 	/* 모니터 메시지 (GameMonitor.cpp) */
 	void WriteMonitorHello(JsonWriter& w);
@@ -791,6 +804,15 @@ private:
 	bool m_CookOpen = false;
 	int m_CookSel = 0;
 	float m_BuffT[BUFF_COUNT] = {};						// 버프마다 남은 시간 (실제 초)
+	/* 계절과 축제 */
+	int m_SeasonTree[5][SEASON_COUNT];		// [참나무·자작나무·소나무·사과나무·배나무][계절] 모델. 없으면 -1
+	int m_SnowModel = -1, m_GrassAutumn = -1, m_FrozenModel = -1;
+	int m_StallModel = -1, m_GarlandModel = -1, m_PodiumModel = -1, m_BonfireModel = -1, m_LanternModel = -1,
+		m_BannerModel = -1;
+	float m_SeasonR = 1.f, m_SeasonG = 1.f, m_SeasonB = 1.f;	// 화면 계절 색 — 서서히 바뀐다
+	int m_FestOpen = -1;					// 열린 축제 출품대의 마을. -1 닫힘
+	int m_FestFishDay = -1, m_FestCropDay = -1, m_FestToastDay = -1;	// 이미 낸 날, 알린 날
+	int m_Ribbons = 0;						// 축제 리본
 
 	Light m_Lights[64];
 	int m_LightCount = 0;

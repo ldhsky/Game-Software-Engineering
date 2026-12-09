@@ -206,6 +206,7 @@
     <ClCompile Include="GamePetWork.cpp" />
     <ClCompile Include="GameWeather.cpp" />
     <ClCompile Include="GameCook.cpp" />
+    <ClCompile Include="GameSeason.cpp" />
     <ClCompile Include="SimFarm.cpp" />
     <ClCompile Include="SceneActors.cpp" />
     <ClCompile Include="Char.cpp" />

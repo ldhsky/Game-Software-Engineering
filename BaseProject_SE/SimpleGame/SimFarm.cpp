@@ -19,6 +19,28 @@ static const FoodDef FOODS[FOOD_COUNT] = {
 	{ "pear", "배", 0.f, 0, 8, 18, 7, 2, 3 },
 };
 
+// 제철 — 비트: 1 봄 2 여름 4 가을
+static const int CROP_SEASONS[CROP_COUNT] = { 1 | 4, 2 | 4, 1 | 4, 1 | 2, 1 | 4, 2 | 4 };
+
+bool CropInSeason(int crop, int season)
+{
+	if (crop < 0 || crop >= CROP_COUNT || season == SEASON_WINTER) return false;
+
+	return (CROP_SEASONS[crop] & (1 << season)) != 0;
+}
+
+const char* SeasonName(int season)
+{
+	static const char* const N[SEASON_COUNT] = { "봄", "여름", "가을", "겨울" };
+	return N[(season >= 0 && season < SEASON_COUNT) ? season : 0];
+}
+
+bool SimWorld::FestivalNow() const
+{
+	int h = m_Clock.Hour();
+	return SeasonDay() == SEASON_DAYS && h >= 10 && h < 20;
+}
+
 const FoodDef& FoodOf(int kind)
 {
 	if (kind < 0 || kind >= FOOD_COUNT) kind = 0;
@@ -196,6 +218,17 @@ void SimWorld::FarmMinute()
 	if (rain && --m_RainLeft == 0) LogText("비가 그쳤다.");
 
 	int now = NowStamp();
+	int season = Season();
+
+	// 철이 바뀌는 첫 순간
+	if (m_Clock.minute == 0 && SeasonDay() == 1)
+	{
+		char buf[64];
+		sprintf_s(buf, "%s이 왔다.", SeasonName(season));
+		if (season == SEASON_SUMMER) sprintf_s(buf, "여름이 왔다.");
+		if (season == SEASON_WINTER) sprintf_s(buf, "겨울이 왔다. 밭이 언다.");
+		LogText(buf);
+	}
 
 	for (int i = 0; i < m_PlotN; ++i)
 	{
@@ -212,6 +245,9 @@ void SimWorld::FarmMinute()
 
 		if (p.crop < 0 || p.withered) continue;
 
+		// 겨울 — 언 밭에서는 자라지도 마르지도 않는다
+		if (season == SEASON_WINTER) continue;
+
 		// 쓰러진 작물은 자라지 않는다 — 오래 두면 시든다
 		if (p.flat)
 		{
@@ -227,8 +263,9 @@ void SimWorld::FarmMinute()
 
 			if (p.grow < 1.f)
 			{
-				// 거름과, 사육장 짐승이 북돋운 마을 밭
-				float k = (p.fert ? 1.5f : 1.f) * ((p.village >= 0) ? m_FieldBoost[p.village] : 1.f);
+				// 거름과, 사육장 짐승이 북돋운 마을 밭, 제철 (아니면 절반)
+				float k = (p.fert ? 1.5f : 1.f) * ((p.village >= 0) ? m_FieldBoost[p.village] : 1.f) *
+						  (CropInSeason(p.crop, season) ? 1.f : 0.5f);
 				p.grow += k / (FOODS[p.crop].days * 1440.f);
 				if (p.grow > 1.f) p.grow = 1.f;
 			}
@@ -413,6 +450,9 @@ int SimWorld::FruitTreeAt(int x, int y) const
 
 bool SimWorld::FruitReady(int x, int y) const
 {
+	// 겨울에는 열매가 열리지 않는다
+	if (Season() == SEASON_WINTER) return false;
+
 	auto it = m_Picked.find(TileKey(x, y));
 	return it == m_Picked.end() || NowStamp() - it->second >= FRUIT_REGROW;
 }
@@ -507,8 +547,17 @@ bool SimWorld::PlayerSteal(float x, float y, int owner, const char* what)
 
 /* ---------- 농부의 일 ---------- */
 
-// 마을 생업 따라 — 보리밭 마을은 곡식 위주
+// 마을 생업 따라 — 보리밭 마을은 곡식 위주. 제철인 것으로 몇 번 다시 고른다
 int SimWorld::FarmerCrop(const Agent& a)
+{
+	int season = Season();
+	int c = FarmerCropRoll(a);
+	for (int t = 0; t < 6 && !CropInSeason(c, season); ++t) c = FarmerCropRoll(a);
+
+	return c;
+}
+
+int SimWorld::FarmerCropRoll(const Agent& a)
 {
 	float r = Rnd();
 
@@ -547,7 +596,7 @@ int SimWorld::PickPlot(const Agent& a) const
 		int rank = 0;
 		if (p.crop >= 0 && (p.withered || p.flat || p.grow >= 1.f))
 			rank = 3;
-		else if (p.crop < 0)
+		else if (p.crop < 0 && Season() != SEASON_WINTER)	// 겨울에는 심지 않는다
 			rank = 2;
 		else if (p.water <= 60.f && !rain)
 			rank = 1;

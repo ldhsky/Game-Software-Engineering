@@ -288,6 +288,13 @@ public:
 
 	// 쓰러진 작물을 일으켜 세운다
 	void RaisePlot(int i);
+	// 계절 (SimFarm.cpp) — 1일부터 4일씩
+	int Season() const { return ((m_Clock.day - 1) / SEASON_DAYS) % SEASON_COUNT; }
+
+	int SeasonDay() const { return (m_Clock.day - 1) % SEASON_DAYS + 1; }
+
+	// 계절의 마지막 날 10시~20시 — 마을마다 광장에서 축제
+	bool FestivalNow() const;
 
 	int PlotCount() const { return m_PlotN; }
 
@@ -497,6 +504,7 @@ private:
 	void FarmTick(Agent& a);
 	void FarmerAct(Agent& a, Plot& p);
 	int FarmerCrop(const Agent& a);
+	int FarmerCropRoll(const Agent& a);
 
 	int HereOf(const Agent& a) const { return a.at >= 0 ? a.at : a.village; }
 	bool JailerOnDutyIn(int v) const;
