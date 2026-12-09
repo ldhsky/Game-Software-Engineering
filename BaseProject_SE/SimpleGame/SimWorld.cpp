@@ -1041,6 +1041,15 @@ void SimWorld::Update(float realDt, Beasts& beasts, float px, float py)
 		if (a.bound)
 		{
 			float d = Dist(a.x, a.y, px, py);
+
+			// 너무 떨어졌으면 (달려서 따돌렸거나 막혔다) 뒤로 끌려온다 — 밧줄은 끊기지 않는다
+			if (d > 10.f)
+			{
+				a.x = px + (a.x - px) / d * 1.5f;
+				a.y = py + (a.y - py) / d * 1.5f;
+				d = 1.5f;
+			}
+
 			if (d > 1.4f)
 				DirectMove(a, px, py, d > 4.f ? 7.f : 4.2f);
 			else
