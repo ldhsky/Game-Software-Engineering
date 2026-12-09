@@ -95,6 +95,9 @@
     </ClInclude>
   </ItemGroup>
   <ItemGroup>
+    <ClCompile Include="GameWeather.cpp">
+      <Filter>소스 파일</Filter>
+    </ClCompile>
     <ClCompile Include="Rpg.cpp">
       <Filter>소스 파일</Filter>
     </ClCompile>

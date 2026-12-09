@@ -109,6 +109,7 @@ void SimWorld::FarmInit()
 				p.dry = 0.f;
 				p.withered = false;
 				p.fert = false;
+				p.flat = false;
 
 				// 농부의 밭은 이미 무언가 자라고 있다
 				if (p.owner >= 0 && Rnd() < 0.8f)
@@ -137,20 +138,61 @@ void SimWorld::FarmInit()
 
 void SimWorld::WeatherHour()
 {
+	int h = m_Clock.Hour();
+
+	// 안개 — 비 없는 새벽(4~6시)에 자주, 밤에 가끔. 두세 시간 낀다
+	if (m_FogLeft <= 0 && m_RainLeft <= 0)
+	{
+		float p = (h >= 4 && h <= 6) ? 0.22f : ((h >= 20 || h < 4) ? 0.04f : 0.f);
+		if (Rnd() < p)
+		{
+			m_FogLeft = 120 + (int)(Rnd() * 150.f);
+			LogText("안개가 끼었다.");
+		}
+	}
+
+	// 폭풍이 부는 동안 매시 — 자라는 작물 일부가 쓰러진다
+	if (Storming())
+	{
+		for (int i = 0; i < m_PlotN; ++i)
+		{
+			Plot& p = m_Plots[i];
+			if (p.crop >= 0 && !p.withered && !p.flat && p.grow >= 0.25f && p.grow < 1.f && Rnd() < 0.07f) p.flat = true;
+		}
+	}
+
 	if (m_RainLeft > 0) return;
 
-	// 한 시간마다 3.5% — 하루에 한 번 남짓. 한두 시간에서 네 시간까지 내린다
+	// 한 시간마다 3.5% — 하루에 한 번 남짓. 한두 시간에서 네 시간까지 내린다. 넷에 하나는 폭풍
 	if (Rnd() < 0.035f)
 	{
 		m_RainLeft = 60 + (int)(Rnd() * 180.f);
-		LogText("비가 내리기 시작했다.");
+
+		if (Rnd() < 0.25f)
+		{
+			m_StormLeft = 60 + (int)(Rnd() * 120.f);
+			if (m_StormLeft > m_RainLeft) m_StormLeft = m_RainLeft;
+			LogText("폭풍이 몰아친다.");
+		}
+		else
+			LogText("비가 내리기 시작했다.");
 	}
+}
+
+void SimWorld::RaisePlot(int i)
+{
+	if (i < 0 || i >= m_PlotN) return;
+
+	m_Plots[i].flat = false;
+	m_Plots[i].dry = 0.f;
 }
 
 void SimWorld::FarmMinute()
 {
 	bool rain = m_RainLeft > 0;
 
+	if (m_StormLeft > 0 && --m_StormLeft == 0) LogText("폭풍이 지나갔다.");
+	if (m_FogLeft > 0 && --m_FogLeft == 0) LogText("안개가 걷혔다.");
 	if (rain && --m_RainLeft == 0) LogText("비가 그쳤다.");
 
 	int now = NowStamp();
@@ -169,6 +211,14 @@ void SimWorld::FarmMinute()
 		if (rain) p.water = WATER_LAST;
 
 		if (p.crop < 0 || p.withered) continue;
+
+		// 쓰러진 작물은 자라지 않는다 — 오래 두면 시든다
+		if (p.flat)
+		{
+			p.dry += 1.f;
+			if (p.dry >= WITHER_AFTER) p.withered = true;
+			continue;
+		}
 
 		if (p.water > 0.f)
 		{
@@ -259,6 +309,7 @@ void SimWorld::ClearPlot(int i)
 	p.dry = 0.f;
 	p.withered = false;
 	p.fert = false;
+	p.flat = false;
 }
 
 int SimWorld::HarvestPlot(int i, int* crop, bool* seen)
@@ -494,7 +545,7 @@ int SimWorld::PickPlot(const Agent& a) const
 		if (p.owner != a.id) continue;
 
 		int rank = 0;
-		if (p.crop >= 0 && (p.withered || p.grow >= 1.f))
+		if (p.crop >= 0 && (p.withered || p.flat || p.grow >= 1.f))
 			rank = 3;
 		else if (p.crop < 0)
 			rank = 2;
@@ -517,11 +568,20 @@ int SimWorld::PickPlot(const Agent& a) const
 
 void SimWorld::FarmerAct(Agent& a, Plot& p)
 {
+	if (p.crop >= 0 && p.flat && !p.withered)
+	{
+		p.flat = false;
+		p.dry = 0.f;
+		if (Rnd() < 0.4f) Say(a, "바람에 다 쓰러졌네…");
+		return;
+	}
+
 	if (p.crop >= 0 && p.withered)
 	{
 		p.crop = -1;
 		p.withered = false;
 		p.fert = false;
+		p.flat = false;
 		if (Rnd() < 0.4f) Say(a, "물을 못 줬더니 다 말라 버렸군.");
 		return;
 	}
@@ -595,7 +655,7 @@ void SimWorld::FarmTick(Agent& a)
 		a.dirY = dy / d;
 	}
 
-	a.farmAct = (p.crop >= 0 && (p.withered || p.grow >= 1.f)) ? 3 : (p.crop < 0 ? 1 : 2);
+	a.farmAct = (p.crop >= 0 && (p.withered || p.flat || p.grow >= 1.f)) ? 3 : (p.crop < 0 ? 1 : 2);
 	a.farmT += 1.f;
 
 	// 부지런한 사람일수록 손이 빠르다

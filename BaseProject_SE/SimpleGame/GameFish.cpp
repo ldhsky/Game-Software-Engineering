@@ -290,13 +290,15 @@ void Game::FishShadows(float dt)
 	// 플레이어 둘레 물에 그림자를 채운다
 	m_FishSpawnT -= dt;
 	if (m_FishSpawnT > 0.f) return;
-	m_FishSpawnT = 1.2f;
+	// 폭풍이 치면 물고기가 들떠 더 많이, 더 자주 올라온다
+	bool storm = (m_Mode == MODE_TUTORIAL) && m_Sim.Storming();
+	m_FishSpawnT = storm ? 0.6f : 1.2f;
 
 	int n = 0;
 	for (int i = 0; i < FISH_SHADOW_MAX; ++i)
 		if (m_FishSh[i].alive && !m_FishSh[i].flee) ++n;
 
-	if (n < 6) FishSpawnShadow(m_PX, m_PY, 4.f, 13.f);
+	if (n < (storm ? 9 : 6)) FishSpawnShadow(m_PX, m_PY, 4.f, 13.f);
 }
 
 // 찌 둘레의 그림자 하나가 관심을 보인다. 없으면 가끔 새로 다가온다

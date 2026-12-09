@@ -203,6 +203,7 @@
     <ClCompile Include="GameFarm.cpp" />
     <ClCompile Include="GameBounty.cpp" />
     <ClCompile Include="GamePetWork.cpp" />
+    <ClCompile Include="GameWeather.cpp" />
     <ClCompile Include="SimFarm.cpp" />
     <ClCompile Include="SceneActors.cpp" />
     <ClCompile Include="Char.cpp" />

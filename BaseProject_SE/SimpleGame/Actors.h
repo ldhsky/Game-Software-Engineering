@@ -47,6 +47,9 @@ public:
 	void Recycle(World& w, float px, float py, float dt);
 
 	// 이 반경 밖의 짐승은 움직이지 않는다 (마을 모드). 아무도 보지 않는 곳까지 굴릴 까닭이 없다
+	// 안개 낀 밤 — 사나운 짐승이 더 멀리서 알아채고 대든다 (배율)
+	void SetSight(float k) { m_Sight = k; }
+
 	void SetFocus(float x, float y, float radius)
 	{
 		m_FX = x;
@@ -75,6 +78,7 @@ private:
 	Beast m_B[MAX_BEASTS];
 	int m_N = 0;
 	float m_FX = 0.f, m_FY = 0.f, m_FR = 0.f;
+	float m_Sight = 1.f;
 	unsigned int m_Seed = 20260909u;
 	bool m_Roam = true;
 	float m_KeepOut = 0.f;	 // 먹잇감이 없을 때 들어가지 않는 반지름. 마을 울타리

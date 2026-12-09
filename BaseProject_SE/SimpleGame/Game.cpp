@@ -131,6 +131,7 @@ void Game::Init(Renderer* renderer, int windowW, int windowH)
 
 	FarmLoadModels();
 	PetWorkInit();
+	WeatherInit();
 
 	m_F.Init(m_R, 17);
 	m_FB.Init(m_R, 27);
@@ -727,6 +728,7 @@ void Game::Update(float dt)
 	PetUpdate(dt);
 	FarmUpdate(dt);
 	BountyUpdate(dt);
+	WeatherUpdate(dt);
 
 	// 짐승지기·농부 가게가 열려 있거나 농사 동작 중이면 제자리에 선다 (W/S 는 창에서 쓴다)
 	if (!m_Jailed && m_KeeperOpen < 0 && m_ShopAgent < 0 && m_BoardOpen < 0 && m_FarmT <= 0.f) UpdateMovement(dt);
@@ -745,9 +747,11 @@ float Game::FogT(float wx, float wy)
 {
 	float dx = wx - m_PX, dy = wy - m_PY;
 
-	// 가까운 곳은 거의 건드리지 않고 먼 곳만 가라앉힌다 — 화면 전체가 뽀얘지지 않도록
-	float k = Clamp01((sqrtf(dx * dx + dy * dy) - 7.f) / 27.f);
-	return k * k * 0.58f;
+	// 가까운 곳은 거의 건드리지 않고 먼 곳만 가라앉힌다 — 화면 전체가 뽀얘지지 않도록.
+	// 안개가 끼면 가라앉는 거리가 가까워지고 더 짙어진다
+	float f = m_FogK;
+	float k = Clamp01((sqrtf(dx * dx + dy * dy) - 7.f + 3.f * f) / (27.f - 16.f * f));
+	return k * k * (0.58f + 0.32f * f);
 }
 
 void Game::LightAt(float sx, float sy, float* lr, float* lg, float* lb)
@@ -2391,6 +2395,7 @@ void Game::DrawMotes()
 				  0.72f, 0.70f, m_Motes[i].a);
 
 	DrawRain();
+	DrawSky();
 }
 
 /* ---------- HUD ---------- */
@@ -2761,6 +2766,7 @@ void Game::DrawDecalPass()
 
 	DrawPuffs();
 	DrawFishWater();
+	DrawPuddles();
 	DrawFarm();
 	DrawBounty();
 	DrawPets();
@@ -4201,6 +4207,16 @@ void Game::BuildNpcStyles()
 bool Game::VillageBlockedCb(void* ctx, int x, int y)
 {
 	Game* g = (Game*)ctx;
+
+	// 안개 낀 밤에는 짐승이 광장 가까이까지 들어온다 — 마을 한가운데(7칸)만 막는다
+	if (g->m_FogNight)
+	{
+		const Village& v = World_Village(World_NearestVillage((float)x, (float)y));
+		float dx = x - v.x, dy = y - v.y;
+		if (dx * dx + dy * dy < 49.f) return true;
+		return g->m_World.Blocked(x, y);
+	}
+
 	if (World_InSafeZone((float)x, (float)y)) return true;
 
 	return g->m_World.Blocked(x, y);
