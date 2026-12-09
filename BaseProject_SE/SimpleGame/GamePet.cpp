@@ -441,9 +441,13 @@ void Game::PetFollow(int i, float dt)
 		{
 			p.target = -1;
 
-			if (m_AimTarget >= 0 && m_AimTarget < m_Beasts.Count() && m_Beasts.At(m_AimTarget).alive)
+			// 여우는 심부름꾼 — 플레이어가 찌르고 있는 짐승만 거든다. 스스로 싸움을 찾지 않는다
+			bool fox = (p.kind == BK_FOX);
+
+			if (m_AimTarget >= 0 && m_AimTarget < m_Beasts.Count() && m_Beasts.At(m_AimTarget).alive &&
+				(!fox || m_ThrustT > 0.f))
 				p.target = m_AimTarget;
-			else
+			else if (!fox)
 			{
 				float bd = 6.f;
 				for (int k = 0; k < m_Beasts.Count(); ++k)
