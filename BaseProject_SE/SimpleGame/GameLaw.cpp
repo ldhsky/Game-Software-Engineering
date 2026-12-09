@@ -132,6 +132,7 @@ void Game::GoToJail()
 
 	m_Jailed = true;
 	m_JailServe = false;
+	m_Sim.ReleaseBound();
 	m_JailT = m_Sim.PlayerSentence();
 	if (m_JailT < 60.f) m_JailT = 60.f;
 	m_JailClock = SimMinutes();
@@ -404,5 +405,13 @@ void Game::DrawLawHud()
 		int hours = (int)(m_Sim.PlayerSentence() / 60.f + 0.5f);
 		sprintf_s(buf, "수배 중 — %s · 형기 %d시간 · 순찰병에게 말을 걸면 자수", LawOf(crime).name, hours);
 		m_F.DrawShadowed(-hw + 22.f, hh - 140.f, buf, 1.3f, 0.42f, 0.36f);
+	}
+
+	// 내게 걸린 현상금과 사냥꾼
+	int bounty = m_Sim.PlayerBounty();
+	if (bounty > 0)
+	{
+		sprintf_s(buf, "현상금 %d%s", bounty, m_Hunter.on ? " — 현상금 사냥꾼이 쫓고 있다!" : "");
+		m_F.DrawShadowed(-hw + 22.f, hh - 164.f, buf, 1.3f, 0.62f, 0.36f);
 	}
 }

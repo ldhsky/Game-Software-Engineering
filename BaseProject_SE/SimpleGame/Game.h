@@ -411,6 +411,22 @@ private:
 	int NpcFarmClip(int act) const;
 	void NpcHoldPart(HumanLook& look, int part) const;
 
+	/* 현상금 — 게시판, 수배자 묶기·넘기기, 현상금 사냥꾼 (GameBounty.cpp) */
+	void BountyInit();
+	void BountyUpdate(float dt);
+	bool BoardPos(int v, float* x, float* y) const;
+	int BoardNear(float range) const;
+	bool BindWanted();
+	bool DeliverToGuard();
+	int BindCandidate() const;
+	void HunterSpawn();
+	void HunterUpdate(float dt);
+	void HunterHit(int dmg);
+	bool HunterInReach(float fx, float fy) const;
+	void BoardKey(unsigned char key);
+	void DrawBounty();
+	void DrawBoardPanel();
+
 	/* 모니터 메시지 (GameMonitor.cpp) */
 	void WriteMonitorHello(JsonWriter& w);
 	void WriteMonitorSnapshot(JsonWriter& w);
@@ -681,6 +697,34 @@ private:
 	};
 	Splash m_Splash[48] = {};
 	int m_SplashHead = 0;
+
+	/* 현상금 */
+	int m_BoardOpen = -1;					// 열린 현상금 게시판의 마을. -1 닫힘
+	int m_BoardModel = -1, m_PosterModel = -1;
+	int m_CrossbowPart = -1, m_HunterHatPart = -1;
+	int m_HClipAim = -1, m_HClipFire = -1, m_HClipBound = -1, m_HClipDrag = -1;
+
+	struct Hunter
+	{
+		bool on;
+		float x, y, dirX, dirY;
+		int hp, maxHp, level;
+		float aimT, shootCd, hurt, lost;	// 겨눈 시간, 다음 발사까지, 맞은 번쩍임, 놓친 시간
+		int village;						// 현상금을 건 마을 — 붙잡히면 여기 감옥으로
+	};
+	Hunter m_Hunter = {};
+	int m_HunterN = 0;						// 지금까지 나타난 사냥꾼 수 — 갈수록 세다
+	float m_HunterCd = 90.f;				// 다음 사냥꾼까지 (실제 초)
+	HumanLook m_HunterLook;
+	AnimState m_HunterAnim;
+
+	struct Bolt
+	{
+		bool on;
+		float x, y, vx, vy, life;
+		int dmg;
+	};
+	Bolt m_Bolts[8] = {};
 
 	Light m_Lights[64];
 	int m_LightCount = 0;
