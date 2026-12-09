@@ -123,6 +123,8 @@ int Game::PetAdd(int kind, int level, int home, float x, float y)
 	p.hp = p.maxHp;
 	p.atk = PET_ATK[kind] + ((PET_ATK[kind] > 0) ? (level - 1) : 0);
 	p.target = -1;
+	p.lastTarget = -1;
+	p.jobCd = 30.f;
 	sprintf_s(p.name, "%s %d", BeastName(kind), ++m_PetSerial[kind]);
 
 	m_PetAnim[m_PetN] = AnimState();
@@ -327,6 +329,7 @@ void Game::PetUpdate(float dt)
 	if (m_Mode != MODE_TUTORIAL) return;
 
 	PetRestock();
+	RanchTick();
 
 	if (m_RopeCd > 0.f) m_RopeCd -= dt;
 
@@ -370,6 +373,19 @@ void Game::PetUpdate(float dt)
 			{
 				p.x += dx / d * 0.8f * dt;
 				p.y += dy / d * 0.8f * dt;
+				p.pose = 0;
+			}
+			else if (p.poseT <= 0.f && Rnd01() < 0.004f)
+			{
+				// 멈춰 선 김에 땅을 판다 — 거름을 고르는 듯이
+				p.pose = 1;
+				p.poseT = 2.f;
+			}
+
+			if (p.poseT > 0.f)
+			{
+				p.poseT -= dt;
+				if (p.poseT <= 0.f) p.pose = 0;
 			}
 			continue;
 		}
@@ -397,9 +413,12 @@ void Game::PetFollow(int i, float dt)
 
 	float dp = Dist(p.x, p.y, m_PX, m_PY);
 
-	// 너무 멀어졌거나 감옥에 갔다 오면 곁으로 데려온다
-	if (dp > 14.f)
+	// 너무 멀어졌거나 감옥에 갔다 오면 곁으로 데려온다 (심부름 중이면 더 멀리까지 둔다)
+	if (dp > (p.task ? 40.f : 14.f))
 	{
+		p.task = 0;
+		p.pose = 0;
+		p.carryN = 0;
 		p.x = m_PX - m_FaceX * 1.2f;
 		p.y = m_PY - m_FaceY * 1.2f;
 		p.target = -1;
@@ -443,6 +462,9 @@ void Game::PetFollow(int i, float dt)
 		}
 	}
 
+	// 일 — 열매 물어 오기·씨앗 찾기·냄새 맡기 (GamePetWork.cpp)
+	if (PetWork(i, dt)) return;
+
 	float gx, gy, speed, stop;
 
 	if (p.target >= 0)
@@ -482,6 +504,15 @@ void Game::PetFollow(int i, float dt)
 	Beast* b = m_Beasts.Mutable(p.target);
 	int dmg = p.atk + (rand() % 3) - 1;
 	if (dmg < 1) dmg = 1;
+
+	// 표범 — 새 상대는 덮쳐서 두 배로
+	if (p.kind == BK_PANTHER && p.target != p.lastTarget)
+	{
+		dmg *= 2;
+		p.pose = 4;
+		p.poseT = 0.7f;
+	}
+	p.lastTarget = p.target;
 
 	float fx = dx / (d + 0.001f), fy = dy / (d + 0.001f);
 	HitBeast(p.target, dmg, fx, fy);
@@ -738,7 +769,7 @@ void Game::DrawNpcPet(int i)
 /* ---------- 그리기 ---------- */
 
 // 짐승 모양 3D — 펫과 사육장 짐승. 숲의 짐승과 같은 종 모델을 쓴다
-bool Game::DrawCreature3D(int kind, float x, float y, float vx, float vy, AnimState& an, float hurt)
+bool Game::DrawCreature3D(int kind, float x, float y, float vx, float vy, AnimState& an, float hurt, int extraPart)
 {
 	int k = (kind >= 0 && kind < BK_COUNT) ? kind : 0;
 	int set = m_BeastSet[k];
@@ -754,6 +785,7 @@ bool Game::DrawCreature3D(int kind, float x, float y, float vx, float vy, AnimSt
 
 	d.partN = sp->partN;
 	for (int p = 0; p < sp->partN; ++p) d.parts[p] = sp->parts[p];
+	if (extraPart >= 0 && d.partN < 16) d.parts[d.partN++] = extraPart;
 	for (int t = 0; t < 10; ++t)
 		for (int c = 0; c < 4; ++c) d.tint[t][c] = sp->tint[t][c];
 
@@ -777,6 +809,8 @@ void Game::DrawPets()
 {
 	if (m_Mode != MODE_TUTORIAL) return;
 
+	DrawManure();
+
 	char buf[64];
 	float d0 = m_R->Depth();
 
@@ -792,8 +826,25 @@ void Game::DrawPets()
 		float vx = (p.home >= 0) ? (p.tx - p.x) : p.vx;
 		float vy = (p.home >= 0) ? (p.ty - p.y) : p.vy;
 
-		if (!DrawCreature3D(p.kind, p.x, p.y, vx, vy, m_PetAnim[i], p.hurt))
+		// 일하는 자세, 짐을 진 사슴
+		m_PetAnim[i].force = PetPoseClip(p);
+		int extra = (p.kind == BK_DEER && p.home < 0) ? m_PackPart : -1;
+
+		if (!DrawCreature3D(p.kind, p.x, p.y, vx, vy, m_PetAnim[i], p.hurt, extra))
 			m_R->Ellipse(sx, sy + 8.f, 9.f, 6.f, 10, 0.4f, 0.32f, 0.22f, 1.f);
+
+		// 물고 오는 열매 — 입 언저리
+		if (p.carryN > 0)
+		{
+			float vl = sqrtf(p.vx * p.vx + p.vy * p.vy) + 0.001f;
+			float ux = p.vx / vl, uy = p.vy / vl;
+			int id = (m_ItemModel[p.carryKind] >= 0) ? m_ItemModel[p.carryKind] : m_AppleModel;
+			float top = m_R->ModelTop(id);
+			float mul, addR, addG, addB;
+			MeshTint(p.x, p.y, sx, sy, &mul, &addR, &addG, &addB);
+			m_R->DrawModel(id, p.x + ux * 0.32f, p.y + uy * 0.32f, 0.42f, 0.f, (top > 0.001f) ? 0.14f / top : 1.f, mul,
+						   addR, addG, addB);
+		}
 
 		if (p.home < 0)
 		{
@@ -916,7 +967,7 @@ void Game::DrawPetHud()
 		float k = p.maxHp > 0 ? (float)p.hp / p.maxHp : 0.f;
 		const float bw = 160.f;
 
-		sprintf_s(buf, "%s  Lv %d", p.name, p.level);
+		sprintf_s(buf, "%s  Lv %d · %s", p.name, p.level, PetSkill(p.kind));
 		m_F.DrawShadowed(-hw + 24.f, -hh + 116.f, buf, 0.70f, 1.0f, 0.74f);
 		m_R->Rect(-hw + 24.f + bw * 0.5f, -hh + 100.f, bw + 4.f, 10.f, 0.02f, 0.03f, 0.03f, 0.80f);
 		m_R->Rect(-hw + 24.f + bw * k * 0.5f, -hh + 100.f, bw * k, 7.f, 0.26f, 0.70f, 0.36f, 0.98f);

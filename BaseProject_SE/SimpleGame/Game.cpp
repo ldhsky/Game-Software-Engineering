@@ -130,6 +130,7 @@ void Game::Init(Renderer* renderer, int windowW, int windowH)
 	}
 
 	FarmLoadModels();
+	PetWorkInit();
 
 	m_F.Init(m_R, 17);
 	m_FB.Init(m_R, 27);
@@ -3584,7 +3585,7 @@ void Game::UpdateMovement(float dt)
 	if (m_DashCd > 0.f) m_DashCd -= dt;
 
 	bool run = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
-	float maxSpeed = m_Stats.speed * (run ? 1.7f : 1.f);
+	float maxSpeed = m_Stats.speed * (run ? 1.7f : 1.f) * (DeerActive() ? 1.08f : 1.f);	// 짐을 진 사슴이 곁에 있으면 조금 가볍다
 
 	const float ACCEL = 42.f;
 	const float FRICTION = 18.f;

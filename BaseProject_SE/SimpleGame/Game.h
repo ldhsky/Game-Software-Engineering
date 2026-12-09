@@ -379,10 +379,23 @@ private:
 	bool KeeperTalk();
 	int KeeperRows() const;
 	void KeeperKey(unsigned char key);
-	bool DrawCreature3D(int kind, float x, float y, float vx, float vy, AnimState& an, float hurt);
+	bool DrawCreature3D(int kind, float x, float y, float vx, float vy, AnimState& an, float hurt, int extraPart = -1);
 	void DrawPets();
 	void DrawPetHud();
 	void DrawKeeperPanel();
+
+	/* 펫의 일과 사육장 거름 (GamePetWork.cpp) */
+	void PetWorkInit();
+	bool PetWork(int i, float dt);
+	void PetMoveTo(Pet& p, float gx, float gy, float speed, float dt);
+	void RanchTick();
+	int PetPoseClip(const Pet& p) const;
+	bool DeerActive() const;
+	int FishBagCap() const;
+	const char* PetSkill(int kind) const;
+	bool ManurePos(int v, float* x, float* y) const;
+	bool TakeManure();
+	void DrawManure();
 
 	/* 농사·허기·비 (GameFarm.cpp) */
 	void FarmInitPlayer();
@@ -650,6 +663,12 @@ private:
 	float m_RopeT = 0.f, m_RopeCd = 0.f;	// 밧줄 — 날아가는 남은 시간, 놓친 뒤 대기
 	int m_RopeTarget = -1;
 	int m_CaptureHint = -1;					// 붙잡을 수 있는 짐승 (머리 위 안내)
+	int m_PetClip[3][4];					// 과별 (개과·사슴과·고양이과) — dig, sniff, fetch_carry, pounce
+	int m_PackPart = -1;					// 사슴 짐 안장
+	int m_ManureModel = -1;
+	int m_Manure = 0;						// 가진 거름
+	int m_RanchManure[VILLAGE_MAX] = {};	// 사육장마다 쌓인 거름
+	int m_ManureHour = -1;
 
 	/* 농사 */
 	int m_Seeds[CROP_COUNT] = {};
