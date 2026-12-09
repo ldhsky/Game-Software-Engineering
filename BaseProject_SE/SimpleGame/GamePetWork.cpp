@@ -233,9 +233,13 @@ bool Game::PetWork(int i, float dt)
 	switch (p.task)
 	{
 	case 1:	// 과일나무로
+	{
+		// 나무 칸은 막혀 있다 — 다가오는 쪽에서 한 칸 앞에 선다
 		p.pose = 0;
-		PetMoveTo(p, p.gx, p.gy + 0.6f, 5.5f, dt);
-		if (Dist(p.x, p.y, p.gx, p.gy) < 1.2f)
+		float dx = p.x - p.gx, dy = p.y - p.gy, dl = sqrtf(dx * dx + dy * dy) + 0.001f;
+		PetMoveTo(p, p.gx + dx / dl, p.gy + dy / dl, 5.5f, dt);
+	}
+		if (Dist(p.x, p.y, p.gx, p.gy) < 1.8f)
 		{
 			p.task = 2;
 			p.taskT = 1.6f;
