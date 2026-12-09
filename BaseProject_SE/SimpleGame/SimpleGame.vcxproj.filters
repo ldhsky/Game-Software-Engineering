@@ -21,6 +21,9 @@
     <Text Include="ReadMe.txt" />
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="Cook.h">
+      <Filter>헤더 파일</Filter>
+    </ClInclude>
     <ClInclude Include="Rpg.h">
       <Filter>헤더 파일</Filter>
     </ClInclude>
@@ -95,6 +98,9 @@
     </ClInclude>
   </ItemGroup>
   <ItemGroup>
+    <ClCompile Include="GameCook.cpp">
+      <Filter>소스 파일</Filter>
+    </ClCompile>
     <ClCompile Include="GameWeather.cpp">
       <Filter>소스 파일</Filter>
     </ClCompile>

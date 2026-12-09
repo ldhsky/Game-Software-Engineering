@@ -250,7 +250,8 @@ void Game::FarmUpdate(float dt)
 
 void Game::HungerTick(float minutes)
 {
-	m_Hunger -= minutes * HUNGER_PER_MIN;
+	// 과일 파이를 먹었으면 허기가 절반만 닳는다
+	m_Hunger -= minutes * HUNGER_PER_MIN * (m_BuffT[BUFF_FULL] > 0.f ? 0.5f : 1.f);
 	if (m_Hunger < 0.f) m_Hunger = 0.f;
 
 	if (m_Hunger > 0.f)
@@ -310,6 +311,7 @@ void Game::FarmAnim(int clip, int tool, float len)
 	if (clip == PC_HOE || clip == PC_HARVEST) m_FarmFallback = m_HClip[HC_ATTACK];
 	if (clip == PC_WATER) m_FarmFallback = m_PClip[PC_HOLD];
 	if (clip == PC_PICK) m_FarmFallback = m_PClip[PC_ROPE];
+	if (clip == PC_COOK) m_FarmFallback = (m_PClip[PC_HARVEST] >= 0) ? m_PClip[PC_HARVEST] : m_PClip[PC_HOLD];
 
 	m_FarmTool = tool;
 	m_FarmT = len;
@@ -682,6 +684,27 @@ void Game::EatKey()
 			gap = g;
 			pick = f;
 		}
+	}
+
+	// 요리가 있으면 요리 먼저 — 같은 셈으로 가장 알맞은 것
+	int dish = -1;
+	float dgap = 1e9f;
+	for (int d = 0; d < DISH_COUNT; ++d)
+	{
+		if (m_Dish[d] <= 0) continue;
+
+		float g = fabsf(DishOf(d).food - need);
+		if (g < dgap)
+		{
+			dgap = g;
+			dish = d;
+		}
+	}
+
+	if (dish >= 0)
+	{
+		EatDish(dish);
+		return;
 	}
 
 	if (pick >= 0)
@@ -1182,6 +1205,13 @@ void Game::DrawHunger()
 	m_R->Rect(x0 + bw * k * 0.5f, -hh + 100.f, bw * k, 7.f, r, g, b, 0.98f);
 
 	const char* st = (k >= 0.7f) ? "배부름" : (k >= 0.3f ? "보통" : (k > 0.f ? "배고픔" : "굶주림!"));
+
+	// 먹은 요리의 힘 — 남은 초
+	char bufB[96] = { 0 };
+	size_t bl = 0;
+	for (int b = 0; b < BUFF_COUNT; ++b)
+		if (m_BuffT[b] > 0.f) bl += sprintf_s(bufB + bl, sizeof(bufB) - bl, "   %s %d초", BuffName(b), (int)m_BuffT[b]);
+	if (bl > 0) m_F.DrawShadowed(x0, -hh + 136.f, bufB, 0.9f, 1.2f, 0.7f);
 	sprintf_s(buf, "허기 · %s    %s", st, WeatherName());
 	m_F.DrawShadowed(x0, -hh + 116.f, buf, r * blink, g * blink + 0.2f, b * blink + 0.2f);
 
@@ -1243,6 +1273,26 @@ void Game::DrawFarmPanel()
 			y -= 22.f;
 		}
 	}
+
+	// 요리
+	bool anyDish = false;
+	cx = x0;
+	y -= 26.f;
+	for (int d = 0; d < DISH_COUNT; ++d)
+	{
+		if (m_Dish[d] <= 0) continue;
+
+		anyDish = true;
+		sprintf_s(buf, "%s %d", DishOf(d).name, m_Dish[d]);
+		m_F.DrawShadowed(cx, y, buf, 1.05f, 0.92f, 0.70f);
+		cx += m_F.Measure(buf) + 26.f;
+		if (cx > 260.f)
+		{
+			cx = x0;
+			y -= 22.f;
+		}
+	}
+	if (!anyDish) m_F.DrawShadowed(x0, y, "  요리 없음 — V 로 모닥불을 피우거나 여관에서 요리한다", 0.46f, 0.48f, 0.46f);
 
 	y -= 34.f;
 	int left = 0;

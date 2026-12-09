@@ -174,6 +174,7 @@
     <ClInclude Include="Fish.h" />
     <ClInclude Include="Pet.h" />
     <ClInclude Include="Farm.h" />
+    <ClInclude Include="Cook.h" />
     <ClInclude Include="SceneActors.h" />
     <ClInclude Include="Char.h" />
     <ClInclude Include="Game.h" />
@@ -204,6 +205,7 @@
     <ClCompile Include="GameBounty.cpp" />
     <ClCompile Include="GamePetWork.cpp" />
     <ClCompile Include="GameWeather.cpp" />
+    <ClCompile Include="GameCook.cpp" />
     <ClCompile Include="SimFarm.cpp" />
     <ClCompile Include="SceneActors.cpp" />
     <ClCompile Include="Char.cpp" />

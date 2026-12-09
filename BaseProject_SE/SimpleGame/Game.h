@@ -4,6 +4,7 @@
 
 #include "Actors.h"
 #include "Char.h"
+#include "Cook.h"
 #include "Fish.h"
 #include "Pet.h"
 #include "Level.h"
@@ -149,6 +150,7 @@ enum PlayerClip
 	PC_HARVEST,		// farm_harvest — 몸을 숙여 거두기
 	PC_PICK,		// pick_fruit — 팔을 뻗어 따기
 	PC_EAT,			// eat
+	PC_COOK,		// cook_stir — 쪼그려 앉아 냄비 젓기
 	PC_COUNT
 };
 
@@ -446,6 +448,20 @@ private:
 	void DrawPuddles();
 	void DrawSky();
 	const char* WeatherName() const;
+	/* 요리와 버프 (GameCook.cpp) */
+	void CookInit();
+	void CookUpdate(float dt);
+	bool CookNear() const;
+	int FishCount() const;
+	bool CanCook(int d) const;
+	void CookDish(int d);
+	bool EatDish(int d);
+	void CookKey();
+	void CookPanelKey(unsigned char key);
+	int AtkNow() const;
+	float SpeedBuffK() const;
+	void DrawCook();
+	void DrawCookPanel();
 
 	/* 모니터 메시지 (GameMonitor.cpp) */
 	void WriteMonitorHello(JsonWriter& w);
@@ -503,7 +519,7 @@ private:
 
 	int m_HumanSet = -1;
 	int m_HClip[HC_COUNT];
-	int m_PClip[PC_COUNT] = { -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1 };
+	int m_PClip[PC_COUNT] = { -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1 };
 	HumanLook m_PlayerLook;
 	HumanLook m_NpcLook[SimWorld::MAX_AGENTS];
 	AnimState m_PlayerAnim;
@@ -767,6 +783,14 @@ private:
 	};
 	Puddle m_Puddles[16] = {};
 	float m_PuddleT = 0.f;
+	/* 요리 */
+	int m_Dish[DISH_COUNT] = {};
+	int m_DishModel[DISH_COUNT];
+	int m_FireModel = -1, m_LogModel = -1;
+	float m_FireX = 0.f, m_FireY = 0.f, m_FireT = 0.f;	// 내가 피운 모닥불 — 남은 시간 (실제 초)
+	bool m_CookOpen = false;
+	int m_CookSel = 0;
+	float m_BuffT[BUFF_COUNT] = {};						// 버프마다 남은 시간 (실제 초)
 
 	Light m_Lights[64];
 	int m_LightCount = 0;
