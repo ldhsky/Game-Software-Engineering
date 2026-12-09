@@ -350,6 +350,14 @@ public:
 	{
 		if (v >= 0 && v < VILLAGE_MAX) m_PV = v;
 	}
+	/* 장부상인의 거래 (GameLedger.cpp 가 부른다) — 얻는 만큼 어딘가에서 같은 값이 빠진다 */
+	int RipenPlayerPlots();
+	int BlightVillage(int v);
+	void LedgerAbsolve();
+	int FrameInnocent(int village);
+	int DrainWealth(int amount);
+	void LedgerForget();
+	void SetFishDrought(int minutes) { m_FishDrought = minutes; }
 
 	/* 마을 규칙과 감옥 */
 	static const int PLAYER_TARGET = -10;	// 체포 대상이 플레이어일 때
@@ -573,6 +581,7 @@ private:
 	float m_FieldBoost[VILLAGE_MAX] = { 1.f, 1.f, 1.f, 1.f, 1.f };
 	int m_StormLeft = 0;	// 남은 폭풍 (게임 분)
 	int m_FogLeft = 0;		// 남은 안개 (게임 분)
+	int m_FishDrought = 0;	// 장부 거래의 대가 — 남은 동안 주민 어부가 허탕을 친다 (게임 분)
 	int m_TheftFact = -1, m_TheftStamp = -100000, m_TheftVillage = -2;
 
 	float m_DoorX[MAX_DOORS], m_DoorY[MAX_DOORS];

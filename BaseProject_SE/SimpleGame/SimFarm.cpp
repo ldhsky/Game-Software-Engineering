@@ -212,6 +212,7 @@ void SimWorld::RaisePlot(int i)
 void SimWorld::FarmMinute()
 {
 	bool rain = m_RainLeft > 0;
+	if (m_FishDrought > 0) --m_FishDrought;
 
 	if (m_StormLeft > 0 && --m_StormLeft == 0) LogText("폭풍이 지나갔다.");
 	if (m_FogLeft > 0 && --m_FogLeft == 0) LogText("안개가 걷혔다.");

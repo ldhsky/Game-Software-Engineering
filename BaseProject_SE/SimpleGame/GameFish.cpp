@@ -157,7 +157,8 @@ int Game::FishRoll(int habitat)
 	float sum = 0.f;
 
 	for (int k = 0; k < FISH_KIND_COUNT; ++k)
-		if ((KINDS[k].habitat & habitat) && (KINDS[k].time & tb)) sum += KINDS[k].weight * FishSeasonK(k);
+		if ((KINDS[k].habitat & habitat) && (KINDS[k].time & tb))
+			sum += KINDS[k].weight * FishSeasonK(k) * FishLuckK(KINDS[k].weight);
 
 	if (sum <= 0.f) return 0;
 
@@ -167,7 +168,7 @@ int Game::FishRoll(int habitat)
 	{
 		if (!(KINDS[k].habitat & habitat) || !(KINDS[k].time & tb)) continue;
 
-		r -= KINDS[k].weight * FishSeasonK(k);
+		r -= KINDS[k].weight * FishSeasonK(k) * FishLuckK(KINDS[k].weight);
 		if (r <= 0.f) return k;
 	}
 

@@ -1780,6 +1780,7 @@ int SimWorld::PickFishSpot(const Agent& a)
 void SimWorld::FishTick(Agent& a)
 {
 	if (a.carry) return;
+	if (m_FishDrought > 0) return;	// 장부 거래의 대가 — 물고기가 물지 않는다
 
 	int v = HereOf(a);
 	if (a.fishSpot < 0 || a.fishSpot >= m_SpotN[v]) return;
@@ -4656,6 +4657,122 @@ void SimWorld::StoryKarma(float karma, float infamy)
 	m_Player.karma = Clampf(m_Player.karma + karma, -100.f, 100.f);
 	m_InfamyV[m_PV] = Clampf(m_InfamyV[m_PV] + infamy, 0.f, 100.f);
 	m_Player.infamy = m_InfamyV[m_PV];
+}
+
+/* ---------- 장부상인의 거래 ---------- */
+
+int SimWorld::RipenPlayerPlots()
+{
+	int n = 0;
+	for (int i = 0; i < m_PlotN; ++i)
+	{
+		Plot& p = m_Plots[i];
+		if (p.owner != PLOT_PLAYER || p.crop < 0) continue;
+
+		p.grow = 1.f;
+		p.withered = false;
+		p.dry = 0.f;
+		++n;
+	}
+
+	return n;
+}
+
+// 그 마을 밭의 자라는 작물이 모두 시든다 — 흉작 소문
+int SimWorld::BlightVillage(int v)
+{
+	int n = 0;
+	for (int i = 0; i < m_PlotN; ++i)
+	{
+		Plot& p = m_Plots[i];
+		if (p.village != v || p.owner == PLOT_PLAYER || p.crop < 0 || p.withered) continue;
+
+		p.withered = true;
+		++n;
+	}
+
+	if (n > 0)
+	{
+		char buf[128];
+		sprintf_s(buf, "%s의 밭이 하룻밤 사이에 모두 시들었다", World_Village(v).name);
+		int f = NewFact(FK_BEAST, v, -1, -1, 0.f, buf);
+		VillageLearns(v, f);
+		LogText(buf, v);
+	}
+
+	return n;
+}
+
+// 모든 마을에서 플레이어의 죄를 지운다
+void SimWorld::LedgerAbsolve()
+{
+	for (int f = 0; f < FACT_CAP; ++f)
+	{
+		Fact& ft = m_Facts[f];
+		if (ft.used && ft.kind == FK_PLAYER && ft.crime >= 0) ft.resolved = true;
+	}
+
+	m_SentenceExtra = 0.f;
+	m_ArrestReq = -1;
+}
+
+// 죄 없는 주민 하나에게 도둑 누명 — 순찰병이 잡으러 간다. 그 사람 번호, 없으면 -1
+int SimWorld::FrameInnocent(int village)
+{
+	int cand[MAX_AGENTS], n = 0;
+	for (int i = 0; i < m_Count; ++i)
+	{
+		const Agent& a = m_A[i];
+		if (!a.alive || a.crime >= 0 || a.authored >= 0 || a.role == ROLE_GUARD || a.role == ROLE_JAILER) continue;
+		if (village >= 0 && a.village != village) continue;
+		cand[n++] = i;
+	}
+
+	if (n == 0) return -1;
+
+	Agent& a = m_A[cand[(int)(Rnd() * n) % n]];
+	a.crime = CR_THEFT;
+
+	char buf[128];
+	sprintf_s(buf, "%s%s 남의 돈을 훔쳤다는 말이 돈다", a.name, SubjParticle(a.name));
+	int f = NewFact(FK_THEFT, HereOf(a), a.id, CR_THEFT, 0.f, buf);
+	VillageLearns(HereOf(a), f);
+	Log(a, "영문도 모른 채 도둑으로 몰렸다");
+	Say(a, "내가 뭘 했다고…?");
+	return a.id;
+}
+
+// 주민들의 돈주머니에서 조금씩 — 가진 사람부터
+int SimWorld::DrainWealth(int amount)
+{
+	int taken = 0;
+	for (int pass = 0; pass < 6 && taken < amount; ++pass)
+	{
+		for (int i = 0; i < m_Count && taken < amount; ++i)
+		{
+			Agent& a = m_A[i];
+			if (!a.alive || a.wealth <= 2) continue;
+
+			int t = a.wealth / 4 + 1;
+			if (t > amount - taken) t = amount - taken;
+			a.wealth -= t;
+			a.need[ND_MONEY] = Clampf(a.need[ND_MONEY] + 15.f, 0.f, 100.f);
+			taken += t;
+		}
+	}
+
+	if (taken > 0) LogText("마을 사람들의 돈주머니가 까닭 없이 가벼워졌다");
+	return taken;
+}
+
+// 모두가 플레이어를 잊는다 — 악명도, 쌓은 정도
+void SimWorld::LedgerForget()
+{
+	for (int v = 0; v < VILLAGE_MAX; ++v) m_InfamyV[v] = 0.f;
+	for (int i = 0; i < m_Count; ++i) m_PlayerBond[i] = 0.f;
+
+	m_Player.infamy = 0.f;
+	LogText("사람들이 그 길손의 얼굴을 떠올리지 못한다");
 }
 
 void SimWorld::SetDeficit(int i, bool on)
