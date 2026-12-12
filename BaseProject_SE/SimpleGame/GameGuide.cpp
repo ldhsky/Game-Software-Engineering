@@ -266,7 +266,7 @@ void Game::DrawGuideArrow()
 
 	if (fabsf(ux) < mx && fabsf(uy) < my)
 	{
-		float y = uy + 100.f * m_Zoom + p * 8.f;
+		float y = uy + 64.f * m_Zoom + p * 8.f;
 		m_R->Tri(ux - 12.f, y + 18.f, ux + 12.f, y + 18.f, ux, y, 1.0f, 0.78f, 0.32f, 0.95f);
 		return;
 	}

@@ -33,6 +33,7 @@ Renderer::Renderer(int windowSizeX, int windowSizeY)
 	{
 		m_GTex[i] = 0;
 		m_GV[i].reserve(8 * 2048);
+		m_GVW[i].reserve(8 * 2048);
 	}
 
 	Initialize();
@@ -551,28 +552,28 @@ void Renderer::FlushTerrain(int q)
 	m_TV.clear();
 }
 
-void Renderer::FlushGlyph(int slot)
+void Renderer::FlushGlyph(int slot, bool world)
 {
-	if (m_GV[slot].empty() || m_GTex[slot] == 0) return;
+	std::vector<float>& V = world ? m_GVW[slot] : m_GV[slot];
+	if (V.empty() || m_GTex[slot] == 0) return;
 
 	glDisable(GL_DEPTH_TEST);
 
-	m_VertsLastFrame += (int)(m_GV[slot].size() / 8);
+	m_VertsLastFrame += (int)(V.size() / 8);
 
 	glBindVertexArray(m_GlyphVAO);
 	glBindBuffer(GL_ARRAY_BUFFER, m_GlyphVBO);
-	glBufferData(GL_ARRAY_BUFFER, m_GV[slot].size() * sizeof(float), m_GV[slot].data(),
-				 GL_STREAM_DRAW);
+	glBufferData(GL_ARRAY_BUFFER, V.size() * sizeof(float), V.data(), GL_STREAM_DRAW);
 	glUseProgram(m_GlyphProg);
 	glUniform2f(m_uGlyphVP, m_W * 0.5f, m_H * 0.5f);
 	glActiveTexture(GL_TEXTURE0);
 	glBindTexture(GL_TEXTURE_2D, m_GTex[slot]);
 	glUniform1i(m_uTex, 0);
-	glDrawArrays(GL_TRIANGLES, 0, (GLsizei)(m_GV[slot].size() / 8));
+	glDrawArrays(GL_TRIANGLES, 0, (GLsizei)(V.size() / 8));
 	++m_DrawCalls;
-	Profiler::Get().AddCount(CNT_GLYPH_QUADS, (double)(m_GV[slot].size() / 48));
+	Profiler::Get().AddCount(CNT_GLYPH_QUADS, (double)(V.size() / 48));
 
-	m_GV[slot].clear();
+	V.clear();
 }
 
 // 큐 순서대로 한 번씩만 내보낸다. 제출 도중에는 배치를 비우지 않는다.
@@ -589,13 +590,25 @@ void Renderer::Flush()
 			m_SR[q].clear();
 		}
 
-		for (int i = 0; i < GLYPH_SLOTS; ++i) m_GV[i].clear();
+		for (int i = 0; i < GLYPH_SLOTS; ++i)
+		{
+			m_GV[i].clear();
+			m_GVW[i].clear();
+		}
 		m_TV.clear();
 		return;
 	}
 
 	for (int q = 0; q < RQ_COUNT; ++q)
 	{
+		// 월드 글자(이름표·말풍선)는 HUD 도형보다 먼저 — HUD 창이 그 위를 덮는다
+		if (q == RQ_UI)
+		{
+			glDisable(GL_DEPTH_TEST);
+			glDepthMask(GL_FALSE);
+			for (int i = 0; i < GLYPH_SLOTS; ++i) FlushGlyph(i, true);
+		}
+
 		DepthFor(q);
 		FlushTerrain(q);
 		FlushModels(q);
@@ -607,7 +620,7 @@ void Renderer::Flush()
 	glDisable(GL_DEPTH_TEST);
 	glDepthMask(GL_FALSE);
 
-	for (int i = 0; i < GLYPH_SLOTS; ++i) FlushGlyph(i);
+	for (int i = 0; i < GLYPH_SLOTS; ++i) FlushGlyph(i, false);
 
 	glBindVertexArray(0);
 }
@@ -1418,7 +1431,8 @@ void Renderer::SetGlyphAtlas(GLuint tex)
 	}
 
 	// 칸이 모자라면 첫 칸을 비우고 재사용한다
-	FlushGlyph(0);
+	FlushGlyph(0, true);
+	FlushGlyph(0, false);
 	m_GTex[0] = tex;
 	m_GSlot = 0;
 }
@@ -1426,7 +1440,7 @@ void Renderer::SetGlyphAtlas(GLuint tex)
 void Renderer::GlyphQuad(float x, float y, float w, float h, float u0, float v0, float u1, float v1,
 						 float r, float g, float b, float a)
 {
-	std::vector<float>& G = m_GV[m_GSlot];
+	std::vector<float>& G = (m_Q == RQ_UI) ? m_GV[m_GSlot] : m_GVW[m_GSlot];
 
 	// 글자는 큐와 상관없이 마지막에 한 번에 그린다 — 월드에 붙은 글자는 여기서 확대해 둔다
 	if (m_Q != RQ_UI)

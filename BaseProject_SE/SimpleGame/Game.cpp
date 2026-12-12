@@ -176,7 +176,7 @@ void Game::Init(Renderer* renderer, int windowW, int windowH)
 
 	m_Monitor.Start(&Game::MonitorHelloCb, &Game::MonitorSnapshotCb, this);
 
-	Toast("촌장에게 말을 걸어라.   [E]");
+	// 첫 안내는 길잡이(GameGuide.cpp)가 한다 — 예전 "촌장에게 말을 걸어라" 알림은 서장 목표와 어긋났다
 }
 
 void Game::Shutdown()
