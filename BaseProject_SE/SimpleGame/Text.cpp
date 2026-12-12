@@ -75,8 +75,16 @@ void TextRenderer::Shutdown()
 
 const TextRenderer::Glyph* TextRenderer::Get(wchar_t c)
 {
-	std::unordered_map<unsigned int, Glyph>::iterator it = m_Map.find((unsigned int)c);
-	if (it != m_Map.end()) return &it->second;
+	unsigned int code = (unsigned int)c;
+	if (m_Fast.empty()) m_Fast.assign(0x10000, 0);
+	if (code < 0x10000 && m_Fast[code]) return m_Fast[code];
+
+	std::unordered_map<unsigned int, Glyph>::iterator it = m_Map.find(code);
+	if (it != m_Map.end())
+	{
+		if (code < 0x10000) m_Fast[code] = &it->second;
+		return &it->second;
+	}
 	if (!m_DC) return 0;
 
 	HDC dc = (HDC)m_DC;
@@ -131,6 +139,7 @@ const TextRenderer::Glyph* TextRenderer::Get(wchar_t c)
 			m_PenY = 1;
 			m_RowH = 0;
 			m_Map.clear();
+			m_Fast.assign(0x10000, 0);
 		}
 
 		// 잘라낸 영역을 연속 버퍼로 모아 업로드
@@ -152,8 +161,10 @@ const TextRenderer::Glyph* TextRenderer::Get(wchar_t c)
 		if (gh > m_RowH) m_RowH = gh;
 	}
 
-	m_Map[(unsigned int)c] = g;
-	return &m_Map[(unsigned int)c];
+	m_Map[code] = g;
+	const Glyph* p = &m_Map[code];
+	if (code < 0x10000) m_Fast[code] = p;
+	return p;
 }
 
 static int ToWide(const char* utf8, wchar_t* out, int cap)

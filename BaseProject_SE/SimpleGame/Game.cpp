@@ -1074,6 +1074,16 @@ unsigned char Game::Underlay(int tx, int ty)
 	return best;
 }
 
+// 3x3 이웃에 물이 있는가 (DrawGroundLayer(GLY_WATER) 가 그릴 것이 있는가)
+bool Game::NearWater(int tx, int ty)
+{
+	for (int dy = -1; dy <= 1; ++dy)
+		for (int dx = -1; dx <= 1; ++dx)
+			if (GridG(tx + dx, ty + dy) == G_WATER) return true;
+
+	return false;
+}
+
 // 층 하나 — 길, 물가 모래, 물. 타일 경계가 아니라 부드러운 등고선을 따라 그린다.
 void Game::DrawGroundLayer(int layer, int tx, int ty, float sx, float sy, float lr, float lg, float lb)
 {
@@ -2767,6 +2777,9 @@ void Game::DrawTerrainPass()
 			float sx, sy;
 			ToScreen((float)tx, (float)ty, &sx, &sy);
 			if (sx < -m_CullX || sx > m_CullX || sy < -m_CullY || sy > m_CullY) continue;
+
+			// 셰이더 땅에서는 물 둘레만 따로 그린다 — 물이 없는 칸은 빛 계산도 건너뛴다
+			if (shader && !NearWater(tx, ty)) continue;
 
 			float lr, lg, lb;
 			LightAt(sx, sy, &lr, &lg, &lb);

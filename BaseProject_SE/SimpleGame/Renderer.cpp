@@ -516,12 +516,8 @@ void Renderer::TerrainTypes(const unsigned char* g, int x0, int y0, int w, int h
 
 void Renderer::TerrainVertex(float wx, float wy, float lr, float lg, float lb, float fog)
 {
-	m_TV.push_back(wx);
-	m_TV.push_back(wy);
-	m_TV.push_back(lr);
-	m_TV.push_back(lg);
-	m_TV.push_back(lb);
-	m_TV.push_back(fog);
+	const float v[6] = { wx, wy, lr, lg, lb, fog };
+	m_TV.insert(m_TV.end(), v, v + 6);
 }
 
 void Renderer::FlushTerrain(int q)
@@ -1442,15 +1438,19 @@ void Renderer::GlyphQuad(float x, float y, float w, float h, float u0, float v0,
 	const float vu[6] = { u0, u0, u1, u0, u1, u1 };
 	const float vv[6] = { v1, v0, v0, v1, v0, v1 };
 
+	// 한 번에 붙인다 — push_back 48번은 디버그 빌드에서 꽤 무겁다
+	float v[48];
 	for (int i = 0; i < 6; ++i)
 	{
-		G.push_back(vx[i]);
-		G.push_back(vy[i]);
-		G.push_back(vu[i]);
-		G.push_back(vv[i]);
-		G.push_back(r);
-		G.push_back(g);
-		G.push_back(b);
-		G.push_back(a);
+		float* p = v + i * 8;
+		p[0] = vx[i];
+		p[1] = vy[i];
+		p[2] = vu[i];
+		p[3] = vv[i];
+		p[4] = r;
+		p[5] = g;
+		p[6] = b;
+		p[7] = a;
 	}
+	G.insert(G.end(), v, v + 48);
 }

@@ -269,6 +269,7 @@ private:
 	/* 지면 경계를 둥글게 — 길, 물가 모래, 물을 등고선으로 그린다 */
 	void CacheGround();
 	unsigned char GridG(int x, int y);
+	bool NearWater(int tx, int ty);
 	float LayerField(int layer, int hx, int hy);
 	void GroundCorners(unsigned char g, int tx, int ty, float lr, float lg, float lb, float* c);
 	unsigned char Underlay(int tx, int ty);
