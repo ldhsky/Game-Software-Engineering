@@ -1240,11 +1240,8 @@ void Game::DrawHunger()
 	for (int b = 0; b < BUFF_COUNT; ++b)
 		if (m_BuffT[b] > 0.f) bl += sprintf_s(bufB + bl, sizeof(bufB) - bl, "   %s %d초", BuffName(b), (int)m_BuffT[b]);
 	if (bl > 0) m_F.DrawShadowed(x0, -hh + 136.f, bufB, 0.9f, 1.2f, 0.7f);
-	if (m_Mode == MODE_TUTORIAL)
-		sprintf_s(buf, "허기 · %s    %s %d일째%s%s%s", st, SeasonName(m_Sim.Season()), m_Sim.SeasonDay(),
-				  m_Sim.FestivalNow() ? " · 축제" : "", WeatherName()[0] ? " · " : "", WeatherName());
-	else
-		sprintf_s(buf, "허기 · %s", st);
+	// 계절·날씨는 왼쪽 위 장소 카드에
+	sprintf_s(buf, "허기 · %s", st);
 	m_F.DrawShadowed(x0, -hh + 116.f, buf, r * blink, g * blink + 0.2f, b * blink + 0.2f);
 
 	// 머리 위 안내 (짐승지기 안내와 같은 자리, 조금 위)
