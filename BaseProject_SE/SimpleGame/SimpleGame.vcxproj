@@ -208,6 +208,7 @@
     <ClCompile Include="GameCook.cpp" />
     <ClCompile Include="GameSeason.cpp" />
     <ClCompile Include="GameLedger.cpp" />
+    <ClCompile Include="GameGuide.cpp" />
     <ClCompile Include="SimFarm.cpp" />
     <ClCompile Include="SceneActors.cpp" />
     <ClCompile Include="Char.cpp" />

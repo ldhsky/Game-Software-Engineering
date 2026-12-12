@@ -176,7 +176,7 @@ void Game::Init(Renderer* renderer, int windowW, int windowH)
 
 	m_Monitor.Start(&Game::MonitorHelloCb, &Game::MonitorSnapshotCb, this);
 
-	Toast("촌장에게 말을 걸어라.   [E]");
+	// 첫 안내는 길잡이(GameGuide.cpp)가 한다 — 예전 "촌장에게 말을 걸어라" 알림은 서장 목표와 어긋났다
 }
 
 void Game::Shutdown()
@@ -196,6 +196,25 @@ void Game::OnKeyDown(unsigned char key)
 
 	// Esc — 열린 창을 닫는다 (프로그램은 끄지 않는다. 끌 때는 창의 X).
 	// 가게·짐승지기 같은 창은 저마다 Q 로 닫히므로 Esc 를 Q 로 바꿔 넘긴다. 밧줄(Q)은 던지지 않는다
+	// F1 조작법 · F3 개발 정보 — 어느 창에서나
+	if (key == 0xF1)
+	{
+		m_ShowKeys = !m_ShowKeys;
+		return;
+	}
+
+	if (key == 0xF3)
+	{
+		m_ShowDebug = !m_ShowDebug;
+		return;
+	}
+
+	if (key == 27 && m_ShowKeys)
+	{
+		m_ShowKeys = false;
+		return;
+	}
+
 	bool esc = (key == 27);
 	if (esc) key = 'q';
 
@@ -784,6 +803,7 @@ void Game::Update(float dt)
 	CookUpdate(dt);
 	SeasonUpdate();
 	LedgerUpdate();
+	GuideUpdate(dt);
 
 	// 창(짐승지기·농부 가게·게시판·요리·축제·장부상인)이 열려 있거나 농사 동작 중이면 제자리에 선다 (W/S 는 창에서 쓴다)
 	if (!m_Jailed && m_KeeperOpen < 0 && m_ShopAgent < 0 && m_BoardOpen < 0 && !m_CookOpen && m_FestOpen < 0 &&
@@ -2500,9 +2520,7 @@ void Game::DrawHud()
 				  m_Beasts.AliveCount(), m_Stats.kills, m_Fps, m_R->DrawCalls());
 		m_F.DrawShadowed(-hw + 22.f, hh - 22.f, buf, 0.78f, 0.74f, 0.66f);
 
-		m_F.DrawShadowed(-hw + 22.f, -hh + 30.f,
-						 "WASD 이동   Shift 달리기   Space 회피   J 창(누르고 있기)   E 상호작용   C 능력   R 낚시   L 수첩   [ ] 확대", 0.44f,
-						 0.48f, 0.46f);
+		DrawKeyHelp();
 
 		DrawStoryPanel();
 
@@ -2540,13 +2558,8 @@ void Game::DrawHud()
 		return;
 	}
 
-	m_R->Rect(-hw + 176.f, hh - 58.f, 340.f, 92.f, 0.026f, 0.034f, 0.038f, 0.60f);
-	m_R->Rect(-hw + 176.f, hh - 104.f, 340.f, 1.4f, 0.44f, 0.16f, 0.12f, 0.85f);
-	sprintf_s(buf, "%s", StoryChapterName());
-	m_F.DrawShadowed(-hw + 22.f, hh - 20.f, buf, 0.88f, 0.82f, 0.72f);
-	sprintf_s(buf, "장부 조각 %d        %02d:%02d        %.0f FPS", m_Fragments, (int)m_Elapsed / 60,
-			  (int)m_Elapsed % 60, m_Fps);
-	m_F.DrawShadowed(-hw + 22.f, hh - 46.f, buf, 0.56f, 0.58f, 0.55f);
+	// 왼쪽 위는 장소·시간·가진 것만. 인구·분위기·FPS 같은 개발 정보는 F3
+	DrawPlaceCard();
 	DrawVillageInfo();
 	DrawLawHud();
 
@@ -2566,20 +2579,19 @@ void Game::DrawHud()
 	if (m_Inspect) DrawInspector();
 
 	DrawStoryPanel();
+	DrawGuide();
 
-	m_F.DrawShadowed(-hw + 22.f, -hh + 36.f,
-					 "WASD 이동  Shift 달리기  Space 회피  J 창(누르고 있기)  Q 밧줄  F 주민 공격  E 대화  R 낚시  L 수첩  N 주민 정보  T 배속  M 모니터  Tab 장부  C 능력",
-					 0.44f, 0.48f, 0.46f);
-	m_F.DrawShadowed(-hw + 22.f, -hh + 16.f, "G 농사(일구기·심기·물 주기·거두기·열매 따기·물 긷기)  H 먹기  B 농사 수첩  V 요리(모닥불·여관)", 0.44f, 0.48f,
-					 0.46f);
+	// 조작법은 F1 을 눌렀을 때만 — 평소에는 화면 아래를 비워 둔다
+	if (m_State != GS_DIALOG) DrawKeyHelp();
 
 	if (m_ToastTimer > 0.f && m_State != GS_DIALOG)
 	{
 		float a = m_ToastTimer > 1.f ? 1.f : m_ToastTimer;
 		float w = m_F.Measure(m_Toast);
-		m_R->Rect(0.f, hh - 98.f, w + 44.f, 40.f, 0.026f, 0.034f, 0.038f, 0.82f * a);
-		m_R->Rect(0.f, hh - 118.f, w + 44.f, 1.4f, 0.46f, 0.16f, 0.12f, a);
-		m_F.DrawShadowed(-w * 0.5f, hh - 88.f, m_Toast, 0.86f, 0.80f, 0.70f, a);
+		// 아래 가운데 — 왼쪽 위 카드·오른쪽 위 목표와 겹치지 않는다
+		m_R->Rect(0.f, -hh + 190.f, w + 44.f, 40.f, 0.026f, 0.034f, 0.038f, 0.82f * a);
+		m_R->Rect(0.f, -hh + 170.f, w + 44.f, 1.4f, 0.46f, 0.16f, 0.12f, a);
+		m_F.DrawShadowed(-w * 0.5f, -hh + 200.f, m_Toast, 0.86f, 0.80f, 0.70f, a);
 	}
 
 	if (m_State == GS_DIALOG)
@@ -4372,29 +4384,34 @@ void Game::DrawVillageInfo()
 	float hw = m_W * 0.5f, hh = m_H * 0.5f;
 	char buf[192];
 
-	const WorldClock& c = m_Sim.Clock();
 	int outside = m_Sim.Count() - m_Sim.CountState(ST_INSIDE);
 
-	sprintf_s(buf, "%d일차 %02d:%02d  ×%d     주민 %d (밖 %d · 길 위 %d)     짐승 %d (사나운 %d)", c.day, c.minute / 60,
-			  c.minute % 60, m_Sim.Speed(), m_Sim.Count(), outside, m_Sim.TravelerCount(), m_Beasts.AliveCount(),
-			  m_Beasts.HostileAlive());
-	m_F.DrawShadowed(-hw + 22.f, hh - 72.f, buf, 0.66f, 0.64f, 0.56f);
-
-	// 지금 있는 마을과 그 분위기. 울타리 밖이면 가장 가까운 마을
 	int pv = m_Sim.PlayerVillage();
-	VillageMood md;
-	m_Sim.Mood(pv, &md);
 
-	bool inside = World_VillageAt(m_PX, m_PY) >= 0;
-	sprintf_s(buf, "%s%s · 분위기 %s   행복 %.0f  불안 %.0f  치안 %.0f   악명 %.0f%s", inside ? "" : "길 위 — 가까운 마을 ",
-			  World_Village(pv).name, md.label, md.happiness, md.fear, md.order, md.infamy,
-			  md.playerCrime >= 0 ? "   · 수배 중" : "");
-	m_F.DrawShadowed(-hw + 22.f, hh - 94.f, buf, 0.62f, 0.60f, 0.50f);
-
-	if (m_Monitor.Running())
+	// F3 — 개발 정보. 수배·현상금 줄(hh-140, hh-164) 아래에 둔다
+	if (m_ShowDebug)
 	{
-		sprintf_s(buf, "모니터 127.0.0.1:%d   구독 %d   [M] 열기", m_Monitor.Port(), m_Monitor.StreamClients());
-		m_F.DrawShadowed(-hw + 22.f, hh - 116.f, buf, 0.46f, 0.50f, 0.48f);
+		float y = hh - 196.f;
+		m_R->Rect(-hw + 14.f + 330.f, y - 44.f, 660.f, 110.f, 0.02f, 0.025f, 0.03f, 0.55f);
+
+		sprintf_s(buf, "%.0f FPS   드로우콜 %d   %s", m_Fps, m_R->DrawCalls(), StoryChapterName());
+		m_F.DrawShadowed(-hw + 22.f, y, buf, 0.66f, 0.64f, 0.56f);
+
+		sprintf_s(buf, "주민 %d (밖 %d · 길 위 %d)     짐승 %d (사나운 %d)", m_Sim.Count(), outside, m_Sim.TravelerCount(),
+				  m_Beasts.AliveCount(), m_Beasts.HostileAlive());
+		m_F.DrawShadowed(-hw + 22.f, y - 22.f, buf, 0.66f, 0.64f, 0.56f);
+
+		VillageMood md;
+		m_Sim.Mood(pv, &md);
+		sprintf_s(buf, "%s · 분위기 %s   행복 %.0f  불안 %.0f  치안 %.0f   악명 %.0f", World_Village(pv).name, md.label,
+				  md.happiness, md.fear, md.order, md.infamy);
+		m_F.DrawShadowed(-hw + 22.f, y - 44.f, buf, 0.62f, 0.60f, 0.50f);
+
+		if (m_Monitor.Running())
+		{
+			sprintf_s(buf, "모니터 127.0.0.1:%d   구독 %d   [M] 열기", m_Monitor.Port(), m_Monitor.StreamClients());
+			m_F.DrawShadowed(-hw + 22.f, y - 66.f, buf, 0.46f, 0.50f, 0.48f);
+		}
 	}
 
 	// 최근 사건 — 오른쪽 아래, 오래된 것일수록 흐리게. 대화창과 겹치므로 대화 중에는 숨긴다.
@@ -4403,7 +4420,7 @@ void Game::DrawVillageInfo()
 
 	int shown = 0;
 
-	for (int k = 0; k < m_Sim.EventCount() && shown < 6; ++k)
+	for (int k = 0; k < m_Sim.EventCount() && shown < 4; ++k)
 	{
 		const SimEvent& e = m_Sim.EventAt(k);
 		if (e.village >= 0 && e.village != pv) continue;

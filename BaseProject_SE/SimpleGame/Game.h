@@ -423,6 +423,19 @@ private:
 	void DrawFarm();
 	void DrawRain();
 	void DrawHunger();
+
+	// 길잡이 — 지금 할 일과 화살표, 장소 카드, F1 조작법 (GameGuide.cpp)
+	void GuideUpdate(float dt);
+	void GuideSet(const char* title, const char* how, bool target, float tx, float ty);
+	bool GuideHasFood() const;
+	bool GuideFruitTree(float* tx, float* ty);
+	int GuideNearestRole(int role);
+	int GuideStoryNpc(bool elder);
+	bool GuidePanelOpen() const;
+	void DrawGuide();
+	void DrawGuideArrow();
+	void DrawPlaceCard();
+	void DrawKeyHelp();
 	void DrawFarmPanel();
 	void DrawShopPanel();
 	int NpcFarmClip(int act) const;
@@ -595,6 +608,18 @@ private:
 	int m_Fragments = 0;
 	bool m_FoundFragment[FIELD_RECORD_COUNT] = { false };
 	bool m_Reported = false;
+
+	char m_GuideTitle[96] = { 0 };			// 지금 할 일 — 비어 있으면 숨긴다
+	char m_GuideHow[192] = { 0 };			// 하는 법 한 줄
+	bool m_GuideHasTarget = false;			// 화살표로 가리킬 곳이 있는가
+	float m_GuideTX = 0.f, m_GuideTY = 0.f;
+	float m_GuideT = 0.f;					// 다시 고를 때까지
+	float m_GuideWalked = 0.f;				// 처음 안내 — 걸은 거리
+	float m_GuideLastX = 0.f, m_GuideLastY = 0.f;
+	char m_StoryNext[192] = { 0 };			// 이야기 창의 첫 미완료 항목
+	float m_StoryPanelBottom = 0.f;			// 이야기 창 아래 끝 — 길잡이가 그 밑에 붙는다
+	bool m_ShowKeys = false;				// F1 조작법
+	bool m_ShowDebug = false;				// F3 개발 정보 (FPS·인구·분위기·모니터)
 	float m_EndTimer = 0.f;
 
 	/* 첫 레벨 */

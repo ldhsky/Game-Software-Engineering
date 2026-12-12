@@ -193,7 +193,7 @@ private:
 	void FlushSkins(int q);
 	void SamplePose(int set, int clip, float t, float* out) const;
 	void DepthFor(int q);
-	void FlushGlyph(int slot);
+	void FlushGlyph(int slot, bool world);
 
 	inline void PushV(int q, float x, float y, float r, float g, float b, float a)
 	{
@@ -327,7 +327,8 @@ private:
 
 	// 글자는 아틀라스별로 따로 모은다 (본문과 제목이 서로 다른 아틀라스를 쓴다)
 	GLuint m_GTex[GLYPH_SLOTS];
-	std::vector<float> m_GV[GLYPH_SLOTS];
+	std::vector<float> m_GV[GLYPH_SLOTS];	// HUD 글자 — 맨 마지막
+	std::vector<float> m_GVW[GLYPH_SLOTS];	// 월드에 붙은 글자(이름표 등) — HUD 도형보다 먼저 그려 창에 가려지게
 	int m_GSlot = 0;
 
 	float m_FR = 1.f, m_FG = 1.f, m_FB = 1.f;

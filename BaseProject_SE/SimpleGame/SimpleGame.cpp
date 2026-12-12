@@ -51,6 +51,8 @@ static int MapKey(int key)
 	case GLFW_KEY_APOSTROPHE: return '\'';
 	case GLFW_KEY_GRAVE_ACCENT: return '`';
 	case GLFW_KEY_BACKSLASH: return '\\';
+	case GLFW_KEY_F1: return 0xF1;
+	case GLFW_KEY_F3: return 0xF3;
 	default: return -1;
 	}
 }

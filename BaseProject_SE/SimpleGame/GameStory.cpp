@@ -4,6 +4,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 
 // 챕터 진행. 규칙은 docs/CHAPTERS.md, 바탕은 docs/STORY.md.
 //
@@ -968,6 +969,7 @@ void Game::StoryDebugSkip()
 // 목표 목록 — 오른쪽 위
 void Game::DrawStoryPanel()
 {
+	m_StoryPanelBottom = m_H * 0.5f - 14.f;
 	if (m_State == GS_END) return;
 
 	char line[6][192];
@@ -1039,6 +1041,16 @@ void Game::DrawStoryPanel()
 		break;
 	}
 
+	// 길잡이가 "다음 목표" 로 쓰는 첫 미완료 항목
+	m_StoryNext[0] = 0;
+	for (int i = 0; i < n; ++i)
+	{
+		if (done[i] || line[i][0] == ' ') continue;
+
+		strcpy_s(m_StoryNext, line[i]);
+		break;
+	}
+
 	float hw = m_W * 0.5f, hh = m_H * 0.5f;
 	const float W = 430.f;
 	float h = 46.f + n * 22.f;
@@ -1046,6 +1058,7 @@ void Game::DrawStoryPanel()
 
 	// N 정보 창이 오른쪽 위를 쓰고 있으면 그 아래로
 	if (m_Inspect && m_Mode == MODE_TUTORIAL) top -= 488.f;
+	m_StoryPanelBottom = top - h;
 
 	float cx = hw - 18.f - W * 0.5f;
 	m_R->Rect(cx, top - h * 0.5f, W, h, 0.024f, 0.032f, 0.036f, 0.72f);
