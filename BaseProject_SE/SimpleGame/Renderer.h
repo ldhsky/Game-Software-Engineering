@@ -54,6 +54,8 @@ public:
 	bool HasTerrain() const { return m_TerrainProg != 0; }
 	void TerrainTypes(const unsigned char* g, int x0, int y0, int w, int h, float fogR, float fogG, float fogB);
 	void TerrainVertex(float wx, float wy, float lr, float lg, float lb, float fog);
+	// 타일 하나(삼각형 둘, 정점 6 × 6float) 를 한 번에 — 정점마다 push_back 하는 것보다 훨씬 싸다
+	void TerrainQuad(const float* v36);
 
 	// 화면 확대 — 지면·본 큐만 커진다. HUD(RQ_UI) 는 그대로
 	void SetZoom(float z) { m_Zoom = z; }

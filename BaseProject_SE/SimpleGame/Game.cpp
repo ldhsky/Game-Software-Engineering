@@ -1204,19 +1204,23 @@ void Game::DrawTerrainShader()
 	int cw = m_MaxX - m_MinX + 2, ch = m_MaxY - m_MinY + 2;
 	m_CornerL.resize((size_t)cw * ch * 4);
 
-	for (int j = 0; j < ch; ++j)
-	{
-		for (int i = 0; i < cw; ++i)
-		{
-			float wx = m_MinX + i - 0.5f, wy = m_MinY + j - 0.5f;
-			float sx, sy;
-			ToScreen(wx, wy, &sx, &sy);
+	// 꼭짓점 빛은 화면에 보이는 타일의 꼭짓점만 — 범위 사각형의 2/3 는 화면 밖이다
+	m_CornerOk.assign((size_t)cw * ch, 0);
 
-			float* c = &m_CornerL[((size_t)j * cw + i) * 4];
-			LightAt(sx, sy, &c[0], &c[1], &c[2]);
-			c[3] = FogT(wx, wy);
-		}
-	}
+	auto corner = [&](int i, int j) -> const float*
+	{
+		size_t k = (size_t)j * cw + i;
+		float* c = &m_CornerL[k * 4];
+		if (m_CornerOk[k]) return c;
+
+		float wx = m_MinX + i - 0.5f, wy = m_MinY + j - 0.5f;
+		float sx, sy;
+		ToScreen(wx, wy, &sx, &sy);
+		LightAt(sx, sy, &c[0], &c[1], &c[2]);
+		c[3] = FogT(wx, wy);
+		m_CornerOk[k] = 1;
+		return c;
+	};
 
 	for (int ty = m_MinY; ty <= m_MaxY; ++ty)
 	{
@@ -1227,19 +1231,18 @@ void Game::DrawTerrainShader()
 			if (sx < -m_CullX || sx > m_CullX || sy < -m_CullY || sy > m_CullY) continue;
 
 			int i = tx - m_MinX, j = ty - m_MinY;
-			const float* a = &m_CornerL[((size_t)j * cw + i) * 4];
-			const float* b = &m_CornerL[((size_t)j * cw + i + 1) * 4];
-			const float* c = &m_CornerL[((size_t)(j + 1) * cw + i + 1) * 4];
-			const float* d = &m_CornerL[((size_t)(j + 1) * cw + i) * 4];
+			const float* a = corner(i, j);
+			const float* b = corner(i + 1, j);
+			const float* c = corner(i + 1, j + 1);
+			const float* d = corner(i, j + 1);
 
 			float x0 = tx - 0.5f, y0 = ty - 0.5f, x1 = tx + 0.5f, y1 = ty + 0.5f;
 
-			m_R->TerrainVertex(x0, y0, a[0], a[1], a[2], a[3]);
-			m_R->TerrainVertex(x1, y0, b[0], b[1], b[2], b[3]);
-			m_R->TerrainVertex(x1, y1, c[0], c[1], c[2], c[3]);
-			m_R->TerrainVertex(x0, y0, a[0], a[1], a[2], a[3]);
-			m_R->TerrainVertex(x1, y1, c[0], c[1], c[2], c[3]);
-			m_R->TerrainVertex(x0, y1, d[0], d[1], d[2], d[3]);
+			// 삼각형 둘 (a b c, a c d) 을 한 번에 넘긴다
+			const float q[36] = { x0, y0, a[0], a[1], a[2], a[3], x1, y0, b[0], b[1], b[2], b[3],
+								  x1, y1, c[0], c[1], c[2], c[3], x0, y0, a[0], a[1], a[2], a[3],
+								  x1, y1, c[0], c[1], c[2], c[3], x0, y1, d[0], d[1], d[2], d[3] };
+			m_R->TerrainQuad(q);
 		}
 	}
 }

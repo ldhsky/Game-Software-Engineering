@@ -520,6 +520,13 @@ void Renderer::TerrainVertex(float wx, float wy, float lr, float lg, float lb, f
 	m_TV.insert(m_TV.end(), v, v + 6);
 }
 
+void Renderer::TerrainQuad(const float* v36)
+{
+	size_t n = m_TV.size();
+	m_TV.resize(n + 36);
+	memcpy(&m_TV[n], v36, 36 * sizeof(float));
+}
+
 void Renderer::FlushTerrain(int q)
 {
 	if (q != RQ_GROUND || m_TV.empty() || !m_TerrainProg) return;
@@ -1452,5 +1459,7 @@ void Renderer::GlyphQuad(float x, float y, float w, float h, float u0, float v0,
 		p[6] = b;
 		p[7] = a;
 	}
-	G.insert(G.end(), v, v + 48);
+	size_t n = G.size();
+	G.resize(n + 48);
+	memcpy(&G[n], v, 48 * sizeof(float));
 }

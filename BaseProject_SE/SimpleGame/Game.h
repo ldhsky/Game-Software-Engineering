@@ -652,6 +652,7 @@ private:
 
 	std::vector<unsigned char> m_GridG;	  // 화면 범위 지면 종류 (프레임마다)
 	std::vector<float> m_CornerL;		  // 타일 꼭짓점의 빛 rgb·안개 (지면 셰이더용)
+	std::vector<unsigned char> m_CornerOk;	// 그 꼭짓점 빛을 이번 프레임에 셈했는가
 	int m_GX0 = 0, m_GY0 = 0, m_GW = 0, m_GH = 0;
 	float m_CullX = 0.f, m_CullY = 0.f;
 	bool m_LogDraw = true;   // P 키로 콘솔 출력을 끈다
