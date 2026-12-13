@@ -2588,10 +2588,12 @@ void Game::DrawHud()
 	{
 		float a = m_ToastTimer > 1.f ? 1.f : m_ToastTimer;
 		float w = m_F.Measure(m_Toast);
-		// 아래 가운데 — 왼쪽 위 카드·오른쪽 위 목표와 겹치지 않는다
-		m_R->Rect(0.f, -hh + 190.f, w + 44.f, 40.f, 0.026f, 0.034f, 0.038f, 0.82f * a);
-		m_R->Rect(0.f, -hh + 170.f, w + 44.f, 1.4f, 0.46f, 0.16f, 0.12f, a);
-		m_F.DrawShadowed(-w * 0.5f, -hh + 200.f, m_Toast, 0.86f, 0.80f, 0.70f, a);
+		// 평소에는 아래 가운데. 요리·거래 같은 창이 열려 있으면 창 아래쪽을 가리지 않게 맨 위로.
+		// (글자는 HUD 도형보다 나중에 그려져서, 창 뒤에 두면 창을 뚫고 보인다)
+		float cy = GuidePanelOpen() ? hh - 36.f : -hh + 190.f;
+		m_R->Rect(0.f, cy, w + 44.f, 40.f, 0.026f, 0.034f, 0.038f, 0.92f * a);
+		m_R->Rect(0.f, cy - 20.f, w + 44.f, 1.4f, 0.46f, 0.16f, 0.12f, a);
+		m_F.DrawShadowed(-w * 0.5f, cy + 10.f, m_Toast, 0.86f, 0.80f, 0.70f, a);
 	}
 
 	if (m_State == GS_DIALOG)
