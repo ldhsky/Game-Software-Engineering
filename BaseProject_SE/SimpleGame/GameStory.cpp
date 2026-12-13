@@ -1168,8 +1168,8 @@ void Game::DrawStoryOverlay()
 		}
 	}
 
-	// 챕터 제목 카드
-	if (m_Story.titleT > 0.f)
+	// 챕터 제목 카드 — 창이 열려 있으면 창 글자와 겹치므로 미룬다 (시간은 그대로 흐른다)
+	if (m_Story.titleT > 0.f && !GuidePanelOpen())
 	{
 		float t = m_Story.titleT;
 		float a = Clamp01((4.f - t) * 1.6f) * Clamp01(t * 1.2f);

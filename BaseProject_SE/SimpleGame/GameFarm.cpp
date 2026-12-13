@@ -1245,7 +1245,7 @@ void Game::DrawHunger()
 	m_F.DrawShadowed(x0, -hh + 116.f, buf, r * blink, g * blink + 0.2f, b * blink + 0.2f);
 
 	// 머리 위 안내 (짐승지기 안내와 같은 자리, 조금 위)
-	if (m_FarmHint[0] && m_State == GS_PLAY && m_ShopAgent < 0 && m_KeeperOpen < 0)
+	if (m_FarmHint[0] && m_State == GS_PLAY && !GuidePanelOpen())
 	{
 		float sx, sy;
 		ToScreen(m_PX, m_PY, &sx, &sy);
