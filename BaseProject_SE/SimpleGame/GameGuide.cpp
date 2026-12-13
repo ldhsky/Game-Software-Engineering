@@ -319,7 +319,7 @@ void Game::DrawPlaceCard()
 	const float H = 88.f;
 	float cx = -hw + 14.f + w * 0.5f;
 
-	m_R->Rect(cx, hh - 12.f - H * 0.5f, w, H, 0.026f, 0.034f, 0.038f, 0.62f);
+	m_R->Rect(cx, hh - 12.f - H * 0.5f, w, H, 0.026f, 0.034f, 0.038f, 0.86f);	// 진하게 — 뒤의 이름표가 비치지 않도록
 	m_R->Rect(cx, hh - 12.f - H, w, 1.4f, 0.44f, 0.16f, 0.12f, 0.85f);
 
 	m_FB.DrawShadowed(-hw + 30.f, hh - 20.f, l1, 0.92f, 0.84f, 0.70f);

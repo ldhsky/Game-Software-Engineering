@@ -1061,7 +1061,7 @@ void Game::DrawStoryPanel()
 	m_StoryPanelBottom = top - h;
 
 	float cx = hw - 18.f - W * 0.5f;
-	m_R->Rect(cx, top - h * 0.5f, W, h, 0.024f, 0.032f, 0.036f, 0.72f);
+	m_R->Rect(cx, top - h * 0.5f, W, h, 0.024f, 0.032f, 0.036f, 0.86f);
 	m_R->Rect(cx, top - 32.f, W, 1.2f, 0.50f, 0.17f, 0.12f, 0.9f);
 
 	float x0 = cx - W * 0.5f + 14.f;
