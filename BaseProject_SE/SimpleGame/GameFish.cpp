@@ -1355,7 +1355,7 @@ void Game::DrawFishHud()
 
 	if (m_FishState == FS_NONE)
 	{
-		if (m_CanFish && m_State == GS_PLAY && !m_FishOpen)
+		if (m_CanFish && m_State == GS_PLAY && !GuidePanelOpen())	// 창이 열려 있으면 숨긴다
 		{
 			const char* s = "[R] 낚시";
 			m_F.DrawShadowed(zx - m_F.Measure(s) * 0.5f, head + 10.f, s, 0.62f, 0.78f, 0.86f, 0.75f);
