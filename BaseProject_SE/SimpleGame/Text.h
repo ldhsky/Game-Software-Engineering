@@ -1,7 +1,8 @@
 ﻿#pragma once
 
 #include <unordered_map>
-#include "Dependencies\glew.h"
+#include <vector>
+#include <GL/glew.h>
 
 class Renderer;
 
@@ -17,10 +18,16 @@ public:
 	void Draw(float x, float y, const char* utf8, float cr, float cg, float cb, float ca = 1.f);
 	void DrawShadowed(float x, float y, const char* utf8, float cr, float cg, float cb, float ca = 1.f);
 	float Measure(const char* utf8);
+
 	int LineHeight() const { return m_Line; }
 
 private:
-	struct Glyph { float u0, v0, u1, v1; int w, h, bx, by, adv; };
+	struct Glyph
+	{
+		float u0, v0, u1, v1;
+		int w, h, bx, by, adv;
+	};
+
 	const Glyph* Get(wchar_t c);
 
 	Renderer* m_R = 0;
@@ -31,6 +38,7 @@ private:
 	int m_CellW = 0, m_CellH = 0;
 
 	std::unordered_map<unsigned int, Glyph> m_Map;
+	std::vector<const Glyph*> m_Fast;	// 글자 코드 → 글리프. 매번 해시를 찾지 않도록 (디버그 빌드에서 특히 느리다)
 
 	void* m_DC = 0;
 	void* m_Bmp = 0;

@@ -1,4 +1,4 @@
-# 겜소공 프로젝트 — 개발 지침
+﻿# 겜소공 프로젝트 — 개발 지침
 
 이 파일은 이 저장소에서 작업하는 Claude 세션이 매번 읽는 프로젝트 지침이다.
 새 세션은 이 파일만 읽고도 맥락을 잡을 수 있어야 한다.
@@ -10,7 +10,7 @@
 - **과목**: 게임소프트웨어공학 (3학년 2학기), 한국공학대
 - **목표물**: 쿼터뷰(아이소메트릭) 2.5D 실시간 렌더링 오픈월드 RPG
 - **기반**: KPU 이택희 교수 `SimpleGame` 베이스 프로젝트
-- **기술 스택**: C++ / OpenGL 3.3 / freeglut / GLEW / Visual Studio 2022 (v143, x64)
+- **기술 스택**: C++ / OpenGL 3.3 / GLFW 3.4 / GLEW 2.2 (둘 다 소스에서 정적 링크) / Visual Studio (기본 도구 집합)
 - **원격 저장소**: https://github.com/ldhsky/Game-Software-Engineering
 
 ### 디렉터리
@@ -19,11 +19,20 @@
 BaseProject_SE/
   SimpleGame.sln
   SimpleGame/
-    SimpleGame.cpp        진입점, GLUT 콜백 등록
+    SimpleGame.cpp        진입점 — GLFW 창, 키 콜백, 메인 루프
     Renderer.h / .cpp     셰이더 컴파일, VBO, DrawSolidRect
+    SimTypes.h            직책·성향·욕구·목표 열거형 (docs/WORLD.md 와 짝)
+    SimNav.h / .cpp       마을 통행 격자와 A* 길찾기
+    SimWorld.h / .cpp     주민 시뮬레이션 — 시계, 욕구, 효용 결정, 행동, 평판
+    Monitor.h / .cpp      내장 HTTP/SSE 서버와 JSON 작성기 (127.0.0.1:8787~)
+    GameMonitor.cpp       모니터로 나가는 hello·snapshot 메시지 작성
+    Story.h               챕터·단서·선택·결말 정의
+    GameStory.cpp         챕터 진행, 이야기 대사, 유적 출입, 결말 화면
+    GameLaw.cpp           마을 규칙 — 체포 대화, 감옥, 뒷돈, 탈옥, 게시판
+    Monitor/monitor.html  로컬 모니터 페이지. 게임이 / 로 내보낸다
     Shaders/              SolidRect.vs, SolidRect.fs
-    Dependencies/         glew, freeglut 헤더와 lib
-  Debug/ Release/         런타임 DLL (추적 대상 — 지우지 말 것)
+    Dependencies/         glfw·glew 소스와 ThirdParty.vcxproj (정적 라이브러리 — DLL 없음)
+  Debug/ Release/         Win32 빌드 산출물 (무시 대상)
 ```
 
 ---
@@ -43,12 +52,17 @@ BaseProject_SE/
 
 ## 3. 저장소 규칙
 
+- **브랜치 규칙 — 반드시 지킨다.**
+  - `Release` 가 제출본이다. 제출은 `git checkout Release` 상태로 한다.
+  - 새 기능·수정은 `Release` 에서 브랜치를 따서(`iss01_…` 처럼) 그 브랜치에서 개발·커밋한다.
+    `Release` 에 직접 커밋하지 않는다.
+  - 다른 사람에게 공개되어도 될 만큼 완성됐을 때만 `Release` 로 합친다.
 - **`.gitignore`는 저장소 루트의 것만 유효하다.** `BaseProject_SE/gitignore`(점 없는 파일)는
   과거의 잔재이며 아무 효력이 없다. 무시 규칙을 추가할 일이 있으면 루트 `.gitignore`를 고친다.
 - git 패턴에서 **후행 공백은 패턴의 일부**다. 절대 넣지 말 것.
-- `Debug/`, `Release/` 아래의 `freeglut.dll`, `glew32.dll`은 **의도적으로 추적 중**이다.
-  새로 클론한 사람이 바로 실행할 수 있어야 하므로 무시 목록에 넣지 않는다.
-  반면 `x64/` 아래 산출물은 전부 무시 대상이다.
+- 런타임 DLL은 없다. GLFW·GLEW는 `Dependencies/ThirdParty.vcxproj`가 소스에서 정적 라이브러리로 빌드하고
+  SimpleGame이 프로젝트 참조로 링크한다 (`GLEW_STATIC`). 새로 클론해도 솔루션만 빌드하면 실행된다.
+  `x64/`, `Debug/`, `Release/` 아래 산출물과 `*.lib`는 전부 무시 대상이다.
 - **커밋은 Claude가 만들어도 되지만, 푸시는 사용자가 한다.** 작업 환경에 GitHub 자격 증명이
   없어서 `git push`가 인증 실패한다. 커밋만 만들고 사용자에게 알린다.
 - 저장소가 **OneDrive 동기화 폴더 안에 있다.** OneDrive가 `.git` 내부를 동기화하다 인덱스를
@@ -91,6 +105,139 @@ depth   = (worldX + worldY)
 
 **하단 중앙**을 기준점으로 한다. 현재 `DrawSolidRect`는 중심 기준이다.
 쿼터뷰에서 캐릭터가 타일 위에 서려면 발밑이 기준이어야 한다.
+
+---
+
+## 4-1. 코드 컨벤션
+
+저장소 루트가 아닌 `BaseProject_SE/SimpleGame/.clang-format` 에 규칙이 들어 있다.
+Visual Studio 2022 는 이 파일을 자동으로 인식한다. **Ctrl+K, Ctrl+D** 로 문서 전체를 정렬할 수 있다.
+코드를 수정한 뒤에는 이 서식에 맞춰 둘 것.
+
+### 서식
+
+- **들여쓰기는 탭 4칸.** 공백 들여쓰기를 섞지 않는다.
+- **중괄호는 항상 다음 줄에** (Allman). 한 줄짜리 접근자와 이른 반환은 예외로 붙여 쓸 수 있다.
+- 한 줄은 **110자**를 넘기지 않는다.
+- 포인터와 참조는 타입 쪽에 붙인다 — `float* p`, `const Npc& n`.
+- 줄 끝 주석 앞에는 공백 3칸.
+- 파일 인코딩은 **UTF-8 with BOM**, 줄바꿈은 **CRLF**.
+
+### 빈 줄 (중요)
+
+읽는 사람이 덩어리를 눈으로 구분할 수 있어야 한다.
+
+- **함수 정의 사이에는 반드시 빈 줄**을 둔다 (`SeparateDefinitionBlocks: Always`).
+- 함수 안에서는 **논리 단계마다** 빈 줄로 끊는다 — 입력 처리 / 계산 / 그리기 같은 단위.
+- 빈 줄은 **한 줄까지만**. 두 줄 이상 연속으로 비우지 않는다.
+- 블록 시작 직후에는 빈 줄을 두지 않는다.
+- 파일 안의 큰 단락은 구분 주석으로 나눈다 — `/* ---------- 렌더 ---------- */`
+
+### 이름
+
+| 대상 | 규칙 | 예 |
+|---|---|---|
+| 클래스·구조체 | PascalCase | `Renderer`, `CharStyle` |
+| 함수·메서드 | PascalCase | `DrawGround`, `EnsureAround` |
+| 멤버 변수 | `m_` + PascalCase | `m_LightCount`, `m_CamSX` |
+| 지역 변수·매개변수 | camelCase 또는 짧은 소문자 | `tileX`, `sx`, `dt` |
+| 상수·열거자 | 대문자 스네이크 / 접두사 | `MAP_W`, `G_WATER`, `O_LAMP` |
+| 파일 스코프 함수 | `static` + PascalCase | `static float Lerp(...)` |
+
+### 주석
+
+- 주석은 **한국어**로, 무엇을 하는지가 아니라 **왜 그렇게 했는지**를 쓴다.
+  (예: "GLuint는 부호 없음 — 실패는 반드시 0을 반환한다")
+- 자명한 코드에는 주석을 달지 않는다.
+
+---
+
+## 4-2. Actor 와 Scene Graph
+
+**화면에 놓이는 모든 것은 `Actor` 다.** 직접 `Renderer` 를 불러 무언가를 그리는 코드를
+새로 만들지 말 것 — 액터를 만들어 씬에 붙인다.
+
+### 구조
+
+```
+Scene (뿌리)
+ ├─ TerrainActor    LAYER_TERRAIN  지면 전체 (한 액터가 보이는 타일을 다 칠한다)
+ ├─ DecalActor      LAYER_DECAL    접지 그림자, 발자국
+ ├─ OverlayActor    LAYER_OVERLAY  부유 입자
+ ├─ props (그룹)
+ │   ├─ chunk (그룹)          튜토리얼 — 청크 단위로 붙었다 떨어진다
+ │   │   ├─ PropActor         나무·바위·집 …
+ │   │   └─ PropActor(등불)
+ │   │       ├─ EffectActor   빛무리 (자식)
+ │   │       └─ EffectActor   불꽃  (자식)
+ │   └─ MeshActor(모닥불/출구 문) + 자식 EffectActor
+ ├─ CharacterActor  NPC / 적 / 플레이어
+ └─ ItemActor       바닥의 아이템
+```
+
+### 규칙
+
+- **부모의 변환이 자식에 누적된다.** 등불을 옮기면 불꽃도 따라간다.
+  배율도 누적되므로 부모를 키우면 무리 전체가 커진다.
+- **그리기 순서는 층(layer)으로 먼저 가른다.** `LAYER_OBJECT` 만 깊이(`WorldX+WorldY`)로
+  정렬한다. 지면이 평면인데 같이 정렬되면 앞 타일이 인물을 덮는다 — 그래서 층을 나눴다.
+- 같은 칸에서 앞뒤를 고정하려면 `depthBias` 를 쓴다.
+- **그룹 액터는 `layer = -1`** 로 둔다. 그리지 않고 묶기만 한다.
+- `Kill()` 은 자신과 자식 전부를 다음 정리 때 지운다. 청크가 멀어지면 그룹만 죽이면 된다.
+- 지면을 타일마다 액터로 두지 않는다. 한 화면에 1000칸이 넘어 감당이 안 된다.
+  타일 위의 **소품**만 액터다.
+- 위치의 주인은 게임 로직이다. `CharacterActor` 와 `ItemActor` 는 `OnUpdate` 에서
+  게임 데이터를 읽어 자기 자리를 맞춘다.
+
+### 액터가 쓰는 Game 의 공개 함수
+
+`DrawTerrainPass` · `DrawDecalPass` · `DrawObjectAt` · `DrawItemAt` · `DrawNpc` ·
+`DrawEnemy` · `DrawPlayer` · `DrawMotes` · `FogAt` · `MeshTintAt` ·
+`PlayerPos` / `NpcPos` / `EnemyPos` / `EnemyVisible` / `ItemPos`
+
+`Game::Current()` 로 현재 인스턴스를 얻는다.
+
+---
+
+## 4-3. 프로파일링
+
+성능 문제는 추측하지 말고 계측한다. `Profiler` 가 프레임마다 구간 시간과 카운터를 모은다.
+
+### 조작
+
+| 키 | 동작 |
+|---|---|
+| (상시) | 콘솔 한 줄에 CPU/GPU ms, 드로우콜, 액터 수, 삼각형, FPS |
+| `I` | 전체 보고서를 콘솔에 출력 — **이걸 그대로 복사해 분석에 넘긴다** |
+| `O` | `profile.csv` 에 프레임마다 기록 시작/중지 |
+| `P` | 라이브 한 줄 출력 토글 |
+
+### 출력 규칙
+
+사람이 아니라 분석하는 쪽이 읽기 좋게 맞췄다.
+
+- 키는 점으로 구분된 고정 이름: `section.render.terrain.ms`, `counter.draw_calls`
+- 값에는 단위가 붙는다: `_ms`, `_pct`, `_count`
+- 구간마다 `last` / `avg` / `max` / `share_pct` 를 함께 낸다 — 한 프레임의 튐에 속지 않도록
+- `hint.*` 로 결론을 같이 적는다: `hint.bound=cpu|gpu|balanced`, `hint.top_section`,
+  `hint.over_budget`
+- `schema=gsw.profile.v1` — 형식을 바꾸면 버전을 올린다
+
+### 계측 구간
+
+`sim.*` — beasts / combat / items / world_stream / chunk_props / scene_update
+`render.*` — visible_range / scene_collect / scene_sort / terrain / decals / objects /
+overlay / hud / submit / post
+
+### GPU 시간
+
+`GL_TIME_ELAPSED` 타이머 쿼리를 두 개로 번갈아 쓴다. 직전 프레임 결과만 읽으므로
+파이프라인이 멈추지 않는다. **CPU 병목인지 GPU 병목인지 가르는 유일한 근거**다.
+
+### 새 코드를 넣을 때
+
+무거울 수 있는 일을 추가하면 `PROFILE_SCOPE(PROF_...)` 를 함께 넣는다.
+계측되지 않는 구간은 나중에 병목이 되어도 보이지 않는다.
 
 ---
 
@@ -151,6 +298,24 @@ depth   = (worldX + worldY)
 - 세계관 설정: https://claude.ai/code/artifact/4e055c6a-53e4-49d1-bbae-d7e6aa0b9473
 - 메인 퀘스트 트리: https://claude.ai/code/artifact/00adda7c-c7e8-439d-b69c-48a03845a291
 
+### 문서
+
+- [docs/WORLD.md](docs/WORLD.md) — 세계관을 **시뮬레이션 입력**으로 정리한 데이터 명세
+  (세력·직책·성향·욕구·결손 표, 초기 월드 상태)
+- [docs/SIMULATION.md](docs/SIMULATION.md) — 오픈월드 시뮬레이션 설계
+  (월드 시계, 효용 기반 결정, LOD 틱, 장부·결손 연쇄, 소문 전파, 구현 순서)
+- [docs/REPUTATION.md](docs/REPUTATION.md) — 카르마·악명·세력 친화도
+  (스탯 블록, 유효 친화도 계산, 태도 판정과 히스테리시스, 파급, 초기 상태, 구현 순서)
+- [docs/MONITOR.md](docs/MONITOR.md) — 로컬 모니터와 JSON 메시지 형식 gsw.monitor.v1
+  (전송, hello/snapshot 필드, 버전 규칙, 다른 월드를 붙이는 법)
+- [docs/LAW.md](docs/LAW.md) — 마을 규칙, 도둑질·통금·체포·감옥·뒷돈
+- [docs/CHAPTERS.md](docs/CHAPTERS.md) — 서장~종장 단서형 챕터, 선택, 대체 경로
+- [docs/STORY.md](docs/STORY.md) — 이야기를 초기 조건·규칙·종료 조건으로 적은 명세
+  (셈꾼의 구현 제약, 플레이어 장부 항목, 씨앗 5건, 국면 파생, 계시, 결말 5종)
+
+아티팩트(세계관 초안, 퀘스트 트리)는 참고용이다. **퀘스트 트리의 3막 구조는
+고정 줄거리가 아니라 가능한 전개의 예시로만 본다** — 실제 진행은 시뮬레이션이 만든다.
+
 ### 요약
 
 중세 판타지, 다크한 분위기에 건조한 관료주의 유머. 핵심 주제는 **생명의 신비와 죽음의 의미**이며,
@@ -164,6 +329,13 @@ depth   = (worldX + worldY)
 - **환산 길드** — 값을 미리 계산해준다고 주장하는 관료 조직. 유머의 유일한 원천.
 - 3막 반전: 최초로 되살려진 것은 사람이 아니라 **세계 자체**. 결손은 분할 납부이며
   셈꾼은 추심원이었다.
+
+### 스토리 방침 — 정해진 미래 없음
+
+시작 시 월드 상태와 각 인물의 성향·직책은 **고정**이다. 플레이가 시작되면 NPC들은
+월드 시간에 따라 스스로 판단해 움직이고, 플레이어의 개입은 결과를 바꿀 수도 바꾸지
+않을 수도 있다. 예약된 사건이나 플레이어 전용 분기 플래그를 두지 않는다.
+상세는 [docs/SIMULATION.md](docs/SIMULATION.md).
 
 ### 톤 규칙
 
@@ -190,3 +362,60 @@ depth   = (worldX + worldY)
 세계관·시스템·톤을 전부 보여줄 수 있다. 학기말에 전체를 못 채워도 프로젝트는 성립한다.
 
 범위를 늘리는 제안을 받으면, 이 안전선을 먼저 짚어줄 것.
+
+---
+
+## 6-1. 첫 레벨 (Level 1)
+
+`Level` 은 튜토리얼의 무한 청크와 달리 **116x116 유한 맵**이며, 씨앗으로 매번 새로 만든다.
+
+- 지형 생성 후 **연결성 보정**을 반드시 거친다 (`Level::EnsureConnected`).
+  BFS 로 연결 성분을 세고, 큰 조각은 본체까지 통로를 뚫고, 10칸 미만의 자잘한 조각은
+  바위로 덮어 아예 없앤다. 걸어서 닿지 못하는 영역을 남기지 않는 것이 규칙이다.
+- 진입은 촌장 보고 시 자동, 또는 개발 중에는 숫자 `9` 키.
+
+### 모델 캐시
+
+`MeshLibrary` 가 `Cache/models.bin` 에 정점을 굳혀 저장한다.
+모델 모양을 바꾸면 `Mesh.cpp` 의 `CACHE_VERSION` 을 올려야 옛 캐시가 버려진다.
+캐시를 지우고 다시 실행하면 새로 만들어진다.
+
+### 낚시
+
+`GameFish.cpp` · `Fish.h`. R 로 던지고, 물속 그림자가 찌를 툭툭 건드리다 덥석 물면 R(챔질).
+힘(`fight`) 0.3 이상은 릴 감기 — R 누르면 감기고 긴장이 오른다, 날뛸 때 놓아 준다.
+L 수첩: 도감 14종(연못·호수·늪 × 낮·밤), 가방 20칸에서 1 먹기 · 2 팔기(어부·여관·행상) · 3 선물(호감).
+귀한 물고기(가중치 2 이하)는 `SimWorld::PlayerDeed` 로 소문이 된다.
+
+### 전투와 펫
+
+J 를 누르고 있는 동안 창으로 찌른다 (`Game::SpearUpdate`, 사거리 2.1타일, 짐승 둘까지 관통). 총알은 쓰지 않는다.
+`GamePet.cpp` · `Pet.h` — 체력 3할 이하로 지친 짐승에게 Q(밧줄)로 포획. 한 마리 동행, 나머지는 마을 사육장(최대 12).
+사육장은 `World::PlaceRanches` 가 마을마다 빈 땅을 찾아 울타리를 두른다. 문 앞 짐승지기(E)에게 사고·팔고·데려가고·맡긴다.
+사람 리그에 spear_thrust · fish_cast · fish_hold · fish_reel · fish_lift · throw_rope 클립이 있으면 자동으로 쓴다 (없으면 attack·idle).
+
+### 주민의 낚시·사냥
+
+`SimWorld` 의 GOAL_FISH · GOAL_HUNT. 주민마다 fishLike/fishSkill, huntLike/huntSkill (0..1, `SetHobbies`) —
+like 0 이면 하지 않는다. 낚시는 규율, 사냥은 용기가 높을수록 즐기고 잘한다. 어부·사냥꾼은 일로 한다.
+낚시 자리는 `FindFishSpots` 가 마을 격자 안 물가에서 미리 찾는다. 잡은 물고기는 들고 집으로 가져가 내려놓는다(돈·허기).
+들고 가는 동안 플레이어가 치면 반쯤, 죽이면 모두 빼앗는다(`RobFish`). 도둑 주민도 물고기를 노린다.
+길들인 짐승(pet)은 주인을 따라다니고 싸울 때 피해를 보탠다.
+
+### 3D 모델
+
+`Resource/` 의 glb 를 `Resource/_tools/export_engine.py` 가 `SimpleGame/Models/models.gpk` 하나로 굳힌다
+(표준 파이썬만, `python export_engine.py`). 리소스를 고치면 이 스크립트를 다시 돌린다.
+1타일 = 2m. `Renderer::DrawModel` 은 월드 좌표를 받아 셰이더(`Model.vs`)가 같은 쿼터뷰 식으로 투영한다.
+앞뒤는 지금처럼 액터 정렬이 정하고, 깊이 버퍼는 액터마다 한 칸(`BeginSlice`)씩 받아 모델 안의 가림만 푼다.
+파일이 없으면 예전 2D 도형으로 그린다.
+
+### 셰이더 효과
+
+불꽃·물결·빛무리는 `Shaders/Fx.fs` 의 프래그먼트 셰이더가 그린다.
+`Renderer::FxQuad(mode, ...)` 의 mode 는 0 불꽃 / 1 물결 / 2 빛무리.
+물은 UV 로 **월드 좌표**를 넘겨 타일 경계가 드러나지 않게 한다.
+
+### 조작 (레벨 1)
+
+WASD 이동 · Shift 달리기 · Space 공격 · E 상호작용 · C 능력창 · 1/2/3 스탯 분배 · Tab 장부

@@ -1,0 +1,53 @@
+# 겜소공 프로젝트 코드 컨벤션
+Language:        Cpp
+Standard:        c++17
+
+# 들여쓰기 — 탭 4칸 (Visual Studio 기본)
+UseTab:          Always
+TabWidth:        4
+IndentWidth:     4
+ContinuationIndentWidth: 4
+AccessModifierOffset: -4
+NamespaceIndentation: All
+IndentCaseLabels: false
+
+# 중괄호는 항상 다음 줄에 (Allman)
+BreakBeforeBraces: Allman
+
+ColumnLimit:     110
+
+# 정의 블록 사이에 빈 줄을 강제 — 함수와 함수가 붙지 않게 한다
+SeparateDefinitionBlocks: Always
+MaxEmptyLinesToKeep: 1
+KeepEmptyLinesAtTheStartOfBlocks: false
+
+# 짧은 것은 한 줄로 허용 (접근자, 이른 반환)
+AllowShortFunctionsOnASingleLine: Inline
+AllowShortIfStatementsOnASingleLine: WithoutElse
+AllowShortLoopsOnASingleLine: true
+AllowShortBlocksOnASingleLine: Empty
+AllowShortCaseLabelsOnASingleLine: false
+
+# 포인터·참조는 타입 쪽에 붙인다 (float* p)
+PointerAlignment: Left
+ReferenceAlignment: Left
+DerivePointerAlignment: false
+
+AlignAfterOpenBracket: Align
+AlignTrailingComments: true
+AlignConsecutiveAssignments: false
+AlignConsecutiveDeclarations: false
+BinPackArguments: true
+BinPackParameters: true
+BreakConstructorInitializers: BeforeComma
+ConstructorInitializerAllOnOneLineOrOnePerLine: false
+
+SpaceAfterCStyleCast: false
+SpaceBeforeParens: ControlStatements
+SpacesInParentheses: false
+SpacesBeforeTrailingComments: 3
+Cpp11BracedListStyle: false
+
+SortIncludes: false
+FixNamespaceComments: true
+LineEnding: CRLF
